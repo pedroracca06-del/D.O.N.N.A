@@ -2987,7 +2987,7 @@ async function _voiceUnderstand(text) {
     method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({text})
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || 'NOVA could not understand that command');
+  if (!res.ok) throw new Error((data.error || 'NOVA could not understand that command') + (data.code ? ' (' + data.code + ')' : ''));
   if (['log_trade','add_reflection','add_premarket_plan'].indexOf(data.intent) >= 0) _voiceRenderConfirmation(data);
   else _voiceApplyImmediate(data);
 }

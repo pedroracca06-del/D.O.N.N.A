@@ -18,6 +18,16 @@ from .base import AdapterResult, ProviderAdapter, ProviderError
 
 def _raise_provider_error(kind: str, cause: BaseException) -> None:
     classification = classify_provider_error(kind)
+    # One redacted line in the server log so a failure class like
+    # INVALID_PROVIDER_RESPONSE can be told apart (retired model vs bad
+    # request vs network). Logs the HTTP status, the exception class and the
+    # provider's own error message, which names the problem (for example
+    # "model: ... not found") and never contains the API key. No prompt or
+    # user text is logged.
+    status = getattr(cause, 'status_code', None)
+    detail = str(getattr(cause, 'message', '') or cause)[:240].replace('\n', ' ')
+    print(f'[intelligence] provider error kind={kind} status={status} '
+          f'type={type(cause).__name__} model={config.NOVA_AI_MODEL} detail={detail}', flush=True)
     raise ProviderError(classification.error_code, classification.retryable) from cause
 
 

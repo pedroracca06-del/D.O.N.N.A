@@ -17,7 +17,16 @@ class CommandValidationError(ValueError):
 
 
 class CommandUnavailable(RuntimeError):
-    """The existing NOVA intelligence gateway could not answer."""
+    """The existing NOVA intelligence gateway could not answer.
+
+    ``code`` is the gateway's own error code (for example CIRCUIT_OPEN or
+    AUTH_FAILED). It names a failure class, never a secret, so it is safe to
+    show the user and makes 'unavailable' diagnosable.
+    """
+
+    def __init__(self, message: str, code: str | None = None):
+        super().__init__(message)
+        self.code = code
 
 
 _SCHEMAS = {
@@ -114,5 +123,6 @@ def understand_command(text: str) -> dict:
     if not response.success:
         if response.error_code == 'MALFORMED_OUTPUT':
             raise CommandValidationError('model output failed command schema')
-        raise CommandUnavailable(response.user_message or 'NOVA command understanding is unavailable')
+        raise CommandUnavailable(response.user_message or 'NOVA command understanding is unavailable',
+                                 code=response.error_code)
     return validate_command_intent(response.structured_data)
