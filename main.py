@@ -2846,9 +2846,10 @@ async def assistant_command(request: Request):
         raise HTTPException(status_code=400, detail='text is too long')
     try:
         return understand_command(text)
-    except CommandUnavailable:
+    except CommandUnavailable as exc:
         return Response(
-            content=json.dumps({'error': 'NOVA command understanding is unavailable'}),
+            content=json.dumps({'error': str(exc) or 'NOVA command understanding is unavailable',
+                                'code': getattr(exc, 'code', None)}),
             status_code=503,
             media_type='application/json',
         )
