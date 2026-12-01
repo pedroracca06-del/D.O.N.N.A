@@ -255,7 +255,8 @@ document.querySelectorAll('.tab-btn[data-page]').forEach(btn => {
     // Keeps the accessible "you are here" state in sync with the visual one.
     btn.setAttribute('aria-current', 'page');
     document.getElementById('page-' + btn.dataset.page).classList.add('active');
-    if (btn.dataset.page === 'journal') { refreshJournal(); refreshJournalWorkspace(); switchJournalView('dashboard'); }
+    if (btn.dataset.page === 'journal') { refreshJournal(); refreshJournalWorkspace(); switchJournalView('dashboard'); refreshDecisionPipeline().then(_jnRenderDecisions); }
+    if (btn.dataset.page === 'pipeline') { refreshDecisionPipeline(); }
     if (btn.dataset.page === 'settings') { refreshSettings(); }
     if (btn.dataset.page === 'assistant') { refreshNovaIntelligence(); }
   });
@@ -298,11 +299,475 @@ function buildStrip(items) {
   }).join('');
 }
 function updateStrip(items) {
-  const el = document.getElementById('liveStrip');
-  if (!el) return;
   const newHtml = buildStrip(items);
-  // Only rebuild (and reset animation) if content actually changed
-  if (el.innerHTML !== newHtml) el.innerHTML = newHtml;
+  // Legacy strip (hidden per page) + the Mission Control LIVE line mirror
+  // the same real /dashboard-data live_strip items.
+  ['liveStrip', 'mcLiveStrip'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const html = newHtml || (id === 'mcLiveStrip' ? '<span class="ticker-item">No live items yet.</span>' : '');
+    // Only rebuild (and reset animation) if content actually changed
+    if (el.innerHTML !== html) el.innerHTML = html;
+  });
+}
+
+// ════════ MISSION CONTROL CLOCK (client-side, America/New_York) ════════
+function _mcTickClock() {
+  const el = document.getElementById('mcClock');
+  if (!el) return;
+  const t = new Date().toLocaleTimeString('en-US', {timeZone:'America/New_York', hour12:false, hour:'2-digit', minute:'2-digit', second:'2-digit'});
+  el.innerHTML = t + '<small>ET</small>';
+}
+_mcTickClock();
+
+// ════════ NOVA CORE (Mission Control hero, 2026-11-30) ════════
+// Inputs -> synthesis -> outputs, drawn from data already on the page
+// (_lastDashData from /dashboard-data, _journalData from /journal/data).
+// No new fetch, no new timer: renders on the existing refresh cycle; the
+// globe animates on requestAnimationFrame only while Overview is visible.
+const _MC_LIVE_MS = 5 * 60 * 1000, _MC_STALE_MS = 30 * 60 * 1000;
+
+function _mcEsc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function _mcAge(ts) {
+  const t = ts ? Date.parse(ts) : NaN;
+  if (!isFinite(t)) return {state:'nofresh', label:'age unknown', ms:Infinity};
+  const ms = Math.max(0, Date.now() - t);
+  const m = Math.floor(ms / 60000);
+  const label = m < 1 ? 'just now' : (m < 60 ? m + 'm ago' : Math.floor(m / 60) + 'h ' + (m % 60) + 'm ago');
+  return {state: ms < _MC_LIVE_MS ? 'live' : (ms < _MC_STALE_MS ? 'stale' : 'old'), label, ms};
+}
+function _mcCase(s) { s = String(s || '').replace(/_/g, ' ').toLowerCase(); return s ? s.charAt(0).toUpperCase() + s.slice(1) : ''; }
+function _mcNum(n, d) { return (typeof n === 'number' && isFinite(n)) ? n.toLocaleString('en-US', {minimumFractionDigits:d||0, maximumFractionDigits:d||0}) : null; }
+function _mcMins(m) { if (typeof m !== 'number' || !isFinite(m)) return ''; if (m < 60) return m + 'm'; const h = Math.floor(m / 60); return h < 48 ? h + 'h ' + (m % 60) + 'm' : Math.floor(h / 24) + 'd'; }
+
+function _mcCoreModel() {
+  const d = _lastDashData || {};
+  const risk = d.risk || {}, intel = d.intelligence || {};
+  const snap = risk.market_snapshot || {};
+  const snapAge = _mcAge(snap._updated_at || risk.last_updated);
+  const instruments = Object.keys(snap).filter(k => k.charAt(0) !== '_' && k.indexOf('SESSION') === -1 && snap[k] && typeof snap[k].last === 'number');
+  const nq = snap.NQ || {};
+  const news = Array.isArray(d.news) ? d.news : [];
+  const cal = d.calendar || {};
+  const events = Array.isArray(cal.events) ? cal.events : [];
+  const upcoming = events.filter(e => typeof e.minutes_to_event === 'number' && e.minutes_to_event >= 0);
+  const liq = (intel.liquidity || {}).nq || {};
+  const levels = Array.isArray(liq.levels) ? liq.levels : [];
+  const untapped = levels.filter(l => l.status === 'UNTAPPED');
+  const part = intel.participation || {};
+  const pnq = part.nq || {};
+  const syn = intel.synthesis || {};
+  const mr2 = intel.mr2 || {};
+  const closed = (typeof _jnClosed === 'function' && _journalData) ? _jnClosed(_journalData.trades || []) : [];
+  const inputs = [
+    {key:'px', label:'Futures & indexes', value: instruments.length ? instruments.length + ' instruments' : 'No quotes',
+      sub: nq.last != null ? 'NQ ' + _mcNum(nq.last, 2) + (typeof nq.pct === 'number' ? ' · ' + (nq.pct >= 0 ? '+' : '') + nq.pct.toFixed(2) + '%' : '') : 'NQ not reported',
+      state: instruments.length ? snapAge.state : 'empty', age: snapAge.label},
+    {key:'news', label:'Headlines', value: news.length ? news.length + ' live' : 'Feed quiet',
+      sub: news.length ? String(news[0].headline || news[0].title || '').slice(0, 46) : 'No articles returned this cycle',
+      state: news.length ? snapAge.state : 'empty', age: news.length ? snapAge.label : ''},
+    {key:'cal', label:'Macro calendar', value: events.length ? events.length + ' events' : 'No events',
+      sub: upcoming.length ? (cal.next_event || upcoming[0].title) + ' in ' + _mcMins(cal.minutes_to_event != null ? cal.minutes_to_event : upcoming[0].minutes_to_event) : 'Nothing scheduled ahead',
+      state: events.length ? 'live' : 'empty', age: cal.source || ''},
+    {key:'liq', label:'Liquidity map', value: levels.length ? levels.length + ' NQ levels' : 'No levels',
+      sub: levels.length ? untapped.length + ' untapped' + (untapped[0] ? ' · draw ' + untapped[0].label + ' ' + _mcNum(untapped[0].price, 2) : '') : 'Structure not computed',
+      state: levels.length ? snapAge.state : 'empty', age: snapAge.label},
+    {key:'part', label:'Participation', value: typeof pnq.rvol === 'number' ? 'RVOL ' + pnq.rvol.toFixed(2) + 'x' : 'Not measured',
+      sub: part.session_type ? _mcCase(part.session_type) + (part.breadth_signal ? ' · breadth ' + _mcCase(part.breadth_signal).toLowerCase() : '') : 'No volume read yet',
+      state: typeof pnq.rvol === 'number' ? snapAge.state : 'empty', age: snapAge.label},
+  ];
+  const wins = closed.filter(t => _jnPnl(t) > 0).length;
+  const outputs = [
+    {key:'thesis', label:'Thesis', value: syn.thesis_state ? _mcCase(syn.thesis_state) : 'No thesis',
+      sub: syn.primary_driver ? 'Driver ' + String(syn.primary_driver).toLowerCase() + (syn.confidence ? ' · ' + String(syn.confidence).toLowerCase() + ' confidence' : '') : 'Synthesis has not run',
+      state: syn.thesis_state ? snapAge.state : 'empty', age: snapAge.label},
+    {key:'mr2', label:'Market reality', value: mr2.state ? _mcCase(mr2.state) : 'Not scored',
+      sub: typeof mr2.score === 'number' ? 'Score ' + (mr2.score > 0 ? '+' : '') + mr2.score + ' · ' + (mr2.bull_fact_count || 0) + ' bull / ' + (mr2.bear_fact_count || 0) + ' bear facts' : 'No facts scored',
+      state: mr2.state ? snapAge.state : 'empty', age: snapAge.label},
+    {key:'risk', label:'Risk posture', value: risk.macro_risk ? 'Macro ' + String(risk.macro_risk).toLowerCase() : 'Unknown',
+      sub: risk.headline_risk ? 'Headline ' + String(risk.headline_risk).toLowerCase() + (risk.red_folder_week ? ' · red-folder week' : '') : 'No headline read',
+      state: risk.macro_risk ? snapAge.state : 'empty', age: snapAge.label},
+    {key:'jn', label:'Journal', value: closed.length ? closed.length + (closed.length === 1 ? ' closed trade' : ' closed trades') : 'No closed trades',
+      sub: closed.length ? wins + (wins === 1 ? ' win · ' : ' wins · ') + (closed.length - wins) + ' losing or flat' : 'Log a trade to start the record',
+      state: _journalData ? (closed.length ? 'live' : 'empty') : 'nofresh', age: ''},
+  ];
+  const facts = (mr2.bull_fact_count || 0) + (mr2.bear_fact_count || 0);
+  return {inputs, outputs, syn, mr2, facts, snapAge, hasData: !!_lastDashData};
+}
+
+function _mcNodeHtml(n) {
+  return '<div class="mc-node ' + n.state + '" data-node="' + n.key + '">' +
+    '<div class="mc-node-l"><span class="d"></span>' + _mcEsc(n.label) + (n.age ? '<em>' + _mcEsc(n.age) + '</em>' : '') + '</div>' +
+    '<div class="mc-node-v">' + _mcEsc(n.value) + '</div>' +
+    '<div class="mc-node-s">' + _mcEsc(n.sub) + '</div></div>';
+}
+
+let _mcCoreSig = '', _mcCoreBound = false;
+function _mcCoreRender() {
+  const root = document.getElementById('mcCore');
+  if (!root) return;
+  if (!_mcCoreBound) {
+    _mcCoreBound = true;
+    document.addEventListener('click', e => { if (e.target.closest && e.target.closest('.tab-btn')) setTimeout(() => { _mcCoreDrawFlows(); if (typeof _mcStreamKick === 'function') _mcStreamKick(); }, 80); });
+    window.addEventListener('resize', () => setTimeout(_mcCoreDrawFlows, 80));
+    document.addEventListener('visibilitychange', () => { if (typeof _mcStreamKick === 'function') _mcStreamKick(); });
+  }
+  const m = _mcCoreModel();
+  const sig = JSON.stringify([m.inputs, m.outputs]);
+  if (sig !== _mcCoreSig) {
+    _mcCoreSig = sig;
+    document.getElementById('mcCoreIn').innerHTML = m.inputs.map(_mcNodeHtml).join('');
+    document.getElementById('mcCoreOut').innerHTML = m.outputs.map(_mcNodeHtml).join('');
+    const s = m.syn || {};
+    document.getElementById('mcCoreState').innerHTML = m.hasData ?
+      '<b>' + _mcEsc(s.thesis_state ? _mcCase(s.thesis_state) : 'No thesis yet') + '</b>' +
+      '<span>' + _mcEsc(m.facts ? m.facts + ' facts weighed' : 'synthesis engine') + (s.primary_driver ? ' · driver ' + _mcEsc(String(s.primary_driver).toLowerCase()) : '') + '</span>' :
+      '<b>Connecting</b><span>waiting for the first data cycle</span>';
+    const live = m.inputs.filter(n => n.state === 'live').length;
+    setText('mcCoreSub', m.hasData ? live + ' of ' + m.inputs.length + ' inputs live · market data ' + m.snapAge.label : 'Waiting for the first data cycle');
+    _mcCoreDrawFlows();
+    if (window._mcGlobe) window._mcGlobe.pulse();
+  }
+  _mcGlobeBoot();
+  if (typeof _mcStreamCycle === 'function') _mcStreamCycle(m);
+  if (typeof _niRenderMind === 'function') _niRenderMind();
+}
+
+// Curved flow lines from each input to the globe and from the globe to each
+// output. Only 'live' nodes get travelling particles; stale ones flow slowly;
+// empty / unknown ones are a still dashed line.
+function _mcCoreDrawFlows() {
+  const root = document.getElementById('mcCore'), svg = document.getElementById('mcCoreFlows');
+  const globe = document.getElementById('mcCoreGlobe');
+  if (!root || !svg || !globe || !root.offsetWidth) return;
+  const rb = root.getBoundingClientRect(), gb = globe.getBoundingClientRect();
+  const cx = gb.left - rb.left + gb.width / 2, cy = gb.top - rb.top + gb.height * .46;
+  const r = Math.min(gb.width, gb.height) * .30;
+  svg.setAttribute('viewBox', '0 0 ' + rb.width + ' ' + rb.height);
+  let out = '';
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  root.querySelectorAll('.mc-node').forEach((el, i) => {
+    const b = el.getBoundingClientRect();
+    const isOut = !!el.closest('.out');
+    const ny = b.top - rb.top + b.height / 2;
+    const nx = isOut ? b.left - rb.left : b.right - rb.left;
+    const ang = (ny - cy) / Math.max(1, r * 2.2);
+    const gx = cx + (isOut ? 1 : -1) * r * Math.cos(Math.max(-1.1, Math.min(1.1, ang)));
+    const gy = cy + r * Math.sin(Math.max(-1.1, Math.min(1.1, ang)));
+    const mx = (nx + gx) / 2;
+    const d = isOut ? 'M' + gx.toFixed(1) + ',' + gy.toFixed(1) + ' C' + mx.toFixed(1) + ',' + gy.toFixed(1) + ' ' + mx.toFixed(1) + ',' + ny.toFixed(1) + ' ' + nx.toFixed(1) + ',' + ny.toFixed(1)
+                    : 'M' + nx.toFixed(1) + ',' + ny.toFixed(1) + ' C' + mx.toFixed(1) + ',' + ny.toFixed(1) + ' ' + mx.toFixed(1) + ',' + gy.toFixed(1) + ' ' + gx.toFixed(1) + ',' + gy.toFixed(1);
+    const st = (el.className.match(/(live|stale|old|empty|nofresh)/) || [])[1] || 'nofresh';
+    out += '<path class="mc-flow ' + st + '" data-k="' + (el.getAttribute('data-node') || i) + '" d="' + d + '"></path>';
+    if (!reduce && (st === 'live' || st === 'stale')) {
+      const n = st === 'live' ? 3 : 1, dur = st === 'live' ? 2.6 + (i % 3) * .5 : 7;
+      for (let k = 0; k < n; k++) {
+        out += '<circle class="mc-spark ' + st + '" r="' + (st === 'live' ? 2 : 1.6) + '"><animateMotion dur="' + dur.toFixed(2) + 's" begin="' + (-(dur / n) * k - i * .37).toFixed(2) + 's" repeatCount="indefinite" path="' + d + '"></animateMotion></circle>';
+      }
+    }
+  });
+  svg.innerHTML = out;
+}
+
+// ── NOVA core stream ──
+// Every data cycle, the real items NOVA just read travel in along the input
+// flows as labelled packets, get absorbed by the core (ingest pulse + log
+// line), and NOVA's current conclusions travel out to the outputs. Nothing is
+// invented: each packet is a value from the current /dashboard-data payload,
+// re-read once per refresh, and packets are spread across the 30s cycle.
+// Items that changed since the previous cycle are marked NEW and go first.
+// No timers: one requestAnimationFrame loop that runs only while Overview is
+// visible, at desktop width, with motion allowed, and packets are queued.
+const _MC_TAG = {px:'PX', news:'NEWS', cal:'CAL', liq:'LIQ', part:'VOL'};
+let _mcStreamData = null, _mcStreamQ = [], _mcStreamFly = [], _mcStreamSeen = new Set(), _mcStreamRaf = 0;
+let _mcStreamNext = 0, _mcStreamGap = 900, _mcStreamRead = 0, _mcStreamTotal = 0, _mcStreamFresh = 0;
+let _mcStreamOuts = [], _mcStreamOutI = 0, _mcStreamSince = 0, _mcStreamAt = null, _mcStreamLines = [];
+
+function _mcStreamItems() {
+  const d = _lastDashData || {};
+  const risk = d.risk || {}, intel = d.intelligence || {};
+  const snap = risk.market_snapshot || {};
+  const by = {px:[], news:[], cal:[], liq:[], part:[]};
+  Object.keys(snap).filter(k => k.charAt(0) !== '_' && k.indexOf('SESSION') === -1 && snap[k] && typeof snap[k].last === 'number').slice(0, 8).forEach(k => {
+    const q = snap[k];
+    by.px.push(k + ' ' + _mcNum(q.last, 2) + (typeof q.pct === 'number' ? ' ' + (q.pct >= 0 ? '+' : '') + q.pct.toFixed(2) + '%' : ''));
+  });
+  (Array.isArray(d.news) ? d.news : []).slice(0, 6).forEach(n => {
+    const h = String(n.headline || n.title || '').trim();
+    if (h) by.news.push(h.length > 40 ? h.slice(0, 39).trim() + '…' : h);
+  });
+  const events = Array.isArray((d.calendar || {}).events) ? d.calendar.events : [];
+  events.filter(e => typeof e.minutes_to_event === 'number' && e.minutes_to_event >= 0).slice(0, 3)
+    .forEach(e => by.cal.push(String(e.title || e.event || 'Event').slice(0, 28) + ' in ' + _mcMins(e.minutes_to_event)));
+  const levels = (((intel.liquidity || {}).nq || {}).levels);
+  (Array.isArray(levels) ? levels : []).slice(0, 4).forEach(l => {
+    if (l && l.label) by.liq.push(l.label + ' ' + (_mcNum(l.price, 2) || '') + ' ' + String(l.status || '').toLowerCase());
+  });
+  const part = intel.participation || {}, pnq = part.nq || {};
+  if (typeof pnq.rvol === 'number') by.part.push('RVOL ' + pnq.rvol.toFixed(2) + 'x' + (part.session_type ? ' · ' + _mcCase(part.session_type).toLowerCase() : ''));
+  const keys = ['px', 'news', 'liq', 'cal', 'part'], out = [];
+  for (let i = 0; i < 8; i++) keys.forEach(k => { if (by[k][i]) out.push({k, text: by[k][i]}); });
+  return out;
+}
+
+function _mcStreamCycle(m) {
+  const d = _lastDashData;
+  if (!d || d === _mcStreamData) return;
+  _mcStreamData = d;
+  const items = _mcStreamItems(), seen = new Set(), first = _mcStreamSeen.size === 0;
+  items.forEach(it => { const s = it.k + '|' + it.text; it.fresh = !first && !_mcStreamSeen.has(s); seen.add(s); });
+  _mcStreamSeen = seen;
+  items.sort((a, b) => (b.fresh ? 1 : 0) - (a.fresh ? 1 : 0));
+  _mcStreamOuts = ((m && m.outputs) || []).filter(o => o.state !== 'empty').map(o => ({k: o.key, text: o.label + ' · ' + o.value}));
+  _mcStreamQ = items; _mcStreamTotal = items.length; _mcStreamFresh = items.filter(i => i.fresh).length;
+  _mcStreamRead = 0; _mcStreamSince = 0; _mcStreamOutI = 0; _mcStreamNext = 0;
+  _mcStreamAt = new Date();
+  _mcStreamGap = Math.max(520, Math.min(2000, 25000 / Math.max(1, items.length)));
+  _mcStreamLog();
+  _mcStreamKick();
+}
+
+function _mcStreamOn() {
+  const page = document.getElementById('page-dashboard'), svg = document.getElementById('mcCoreFlows');
+  return !!(page && svg && !document.hidden && page.classList.contains('active') && svg.getBoundingClientRect().width > 0);
+}
+
+function _mcStreamKick() {
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const page = document.getElementById('page-dashboard'), svg = document.getElementById('mcCoreFlows');
+  const narrow = page && page.classList.contains('active') && svg && svg.getBoundingClientRect().width === 0;
+  if (reduce || narrow) {
+    // same information, no motion: the cycle counts as read at once
+    if (_mcStreamQ.length) { _mcStreamRead = _mcStreamTotal; _mcStreamQ = []; _mcStreamLog(); }
+    return;
+  }
+  if (!_mcStreamRaf && _mcStreamOn() && (_mcStreamQ.length || _mcStreamFly.length)) _mcStreamRaf = requestAnimationFrame(_mcStreamTick);
+}
+
+function _mcStreamLaunch(layer, it, dir, now) {
+  const el = document.createElement('div');
+  el.className = 'mc-tok ' + dir + (it.fresh ? ' fr' : '');
+  el.innerHTML = '<i></i><b>' + (dir === 'out' ? 'OUT' : (it.fresh ? 'NEW ' : '') + (_MC_TAG[it.k] || '')) + '</b>' + _mcEsc(it.text);
+  layer.appendChild(el);
+  _mcStreamFly.push({el, k: it.k, text: it.text, fresh: !!it.fresh, dir, t0: now, dur: dir === 'in' ? 4300 : 3300});
+  const node = document.querySelector('#mcCore .mc-node[data-node="' + it.k + '"]');
+  if (node && dir === 'in') { node.classList.remove('emit'); void node.offsetWidth; node.classList.add('emit'); }
+}
+
+function _mcEase(t) { return t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+
+function _mcStreamTick(now) {
+  _mcStreamRaf = 0;
+  if (!_mcStreamOn()) return;   // resumes on the next tab click, focus or data cycle
+  let layer = document.getElementById('mcCoreStream');
+  const root = document.getElementById('mcCore'), svg = document.getElementById('mcCoreFlows');
+  if (!root || !svg) return;
+  if (!layer) { layer = document.createElement('div'); layer.id = 'mcCoreStream'; layer.className = 'mc-stream'; layer.setAttribute('aria-hidden', 'true'); root.appendChild(layer); }
+  if (!_mcStreamNext || now - _mcStreamNext > 4000) _mcStreamNext = now;
+  if (_mcStreamQ.length && now >= _mcStreamNext) {
+    _mcStreamLaunch(layer, _mcStreamQ.shift(), 'in', now);
+    _mcStreamNext = now + _mcStreamGap;
+  }
+  for (let i = _mcStreamFly.length - 1; i >= 0; i--) {
+    const f = _mcStreamFly[i];
+    const path = svg.querySelector('path[data-k="' + f.k + '"]');
+    const p = Math.min(1, Math.max(0, (now - f.t0) / f.dur));
+    if (path) {
+      const pt = path.getPointAtLength(_mcEase(p) * path.getTotalLength());
+      let op, sc;
+      if (f.dir === 'in') { op = Math.min(1, p / .12) * (p > .78 ? Math.max(0, (1 - p) / .22) : 1); sc = p > .7 ? 1 - (p - .7) * 2 : 1; }
+      else { op = Math.min(1, p / .2) * (p > .86 ? Math.max(0, (1 - p) / .14) : 1); sc = p < .3 ? .4 + p * 2 : 1; }
+      f.el.style.opacity = op.toFixed(3);
+      f.el.style.transform = 'translate(' + pt.x.toFixed(1) + 'px,' + pt.y.toFixed(1) + 'px) translate(-50%,-50%) scale(' + sc.toFixed(3) + ')';
+    }
+    if (p >= 1 || !path) {
+      f.el.remove();
+      _mcStreamFly.splice(i, 1);
+      if (f.dir === 'in') {
+        _mcStreamRead++; _mcStreamSince++;
+        if (window._mcGlobe) window._mcGlobe.pulse(f.fresh ? .55 : .28);
+        _mcStreamLog('READ', f.text, f.fresh);
+        const inFlight = _mcStreamFly.some(x => x.dir === 'in');
+        if (_mcStreamOuts.length && (_mcStreamSince >= 3 || (!_mcStreamQ.length && !inFlight))) {
+          _mcStreamSince = 0;
+          _mcStreamLaunch(layer, _mcStreamOuts[_mcStreamOutI++ % _mcStreamOuts.length], 'out', now);
+        }
+      } else {
+        const node = document.querySelector('#mcCore .mc-node[data-node="' + f.k + '"]');
+        if (node) { node.classList.remove('hit'); void node.offsetWidth; node.classList.add('hit'); }
+        _mcStreamLog('OUT', f.text, false, true);
+      }
+    }
+  }
+  if (_mcStreamQ.length || _mcStreamFly.length) _mcStreamRaf = requestAnimationFrame(_mcStreamTick);
+}
+
+function _mcStreamLog(tag, text, fresh, isOut) {
+  if (tag) { _mcStreamLines.push({tag, text, fresh, isOut}); if (_mcStreamLines.length > 3) _mcStreamLines.shift(); }
+  let el = document.getElementById('mcCoreLog');
+  if (!el) {
+    const g = document.getElementById('mcCoreGlobe');
+    if (!g) return;
+    el = document.createElement('div'); el.id = 'mcCoreLog'; el.className = 'mc-core-log'; el.setAttribute('aria-hidden', 'true');
+    g.appendChild(el);
+  }
+  if (!_mcStreamAt) { el.innerHTML = ''; return; }
+  let et = '';
+  try { et = _mcStreamAt.toLocaleTimeString('en-US', {hour12:false, timeZone:'America/New_York'}); } catch (e) { et = _mcStreamAt.toLocaleTimeString(); }
+  el.innerHTML = '<div class="h">CYCLE ' + et + ' ET · <b>' + _mcStreamRead + '/' + _mcStreamTotal + '</b> READ' +
+    (_mcStreamFresh ? ' · ' + _mcStreamFresh + ' NEW' : '') + '</div>' +
+    _mcStreamLines.map((l, i) => '<div class="r' + (l.isOut ? ' o' : '') + (l.fresh ? ' fr' : '') + (tag && i === _mcStreamLines.length - 1 ? ' nw' : '') + '"><em>' +
+      (l.fresh ? 'NEW' : l.tag) + '</em>' + _mcEsc(l.text) + '</div>').join('');
+}
+
+// ── particle globe (three.js, self-hosted under /static) ──
+let _mcGlobeState = 'idle';
+function _mcGlobeBoot() {
+  if (_mcGlobeState !== 'idle') return;
+  const canvas = document.getElementById('mcCoreCanvas');
+  if (!canvas) return;
+  _mcGlobeState = 'loading';
+  import('/static/vendor/three.module.min.js').then(THREE => {
+    _mcGlobeState = 'ready';
+    window._mcGlobe = _mcGlobeCreate(THREE, canvas);
+  }).catch(err => {
+    _mcGlobeState = 'failed';
+    console.error('NOVA core globe unavailable:', err);
+    const g = document.getElementById('mcCoreGlobe');
+    if (g) g.classList.add('no-3d');
+  });
+}
+
+function _mcGlobeCreate(THREE, canvas) {
+  const host = canvas.parentElement;
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const renderer = new THREE.WebGLRenderer({canvas, antialias:true, alpha:true});
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(36, 1, .1, 50);
+  camera.position.set(0, 0, 4.1);
+  const light = document.documentElement.getAttribute('data-theme') === 'light';
+
+  // soft round sprite
+  const sc = document.createElement('canvas'); sc.width = sc.height = 64;
+  const sx = sc.getContext('2d');
+  const gr = sx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.35, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  sx.fillStyle = gr; sx.fillRect(0, 0, 64, 64);
+  const sprite = new THREE.CanvasTexture(sc);
+
+  // shell: fibonacci sphere with slight jitter
+  const N = 2600, pos = new Float32Array(N * 3), col = new Float32Array(N * 3);
+  const ga = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < N; i++) {
+    const y = 1 - (i / (N - 1)) * 2, rr = Math.sqrt(1 - y * y), th = ga * i;
+    const j = 1 + (Math.random() - .5) * .025;
+    pos[i*3] = Math.cos(th) * rr * j; pos[i*3+1] = y * j; pos[i*3+2] = Math.sin(th) * rr * j;
+    const c = .62 + Math.random() * .38;
+    col[i*3] = c; col[i*3+1] = c * .97; col[i*3+2] = c * .91;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const mat = new THREE.PointsMaterial({size:.042, map:sprite, vertexColors:true, transparent:true, opacity: light ? .9 : .95,
+    depthWrite:false, blending: light ? THREE.NormalBlending : THREE.AdditiveBlending, color: light ? 0x334155 : 0xffffff});
+  const shell = new THREE.Points(geo, mat);
+  scene.add(shell);
+
+  // inner haze: a sparse volume so the sphere reads as having depth
+  const M = 700, ip = new Float32Array(M * 3);
+  for (let i = 0; i < M; i++) {
+    const u = Math.random(), v = Math.random(), r = Math.cbrt(Math.random()) * .9;
+    const th = 2 * Math.PI * u, ph = Math.acos(2 * v - 1);
+    ip[i*3] = r * Math.sin(ph) * Math.cos(th); ip[i*3+1] = r * Math.cos(ph); ip[i*3+2] = r * Math.sin(ph) * Math.sin(th);
+  }
+  const igeo = new THREE.BufferGeometry(); igeo.setAttribute('position', new THREE.BufferAttribute(ip, 3));
+  const imat = new THREE.PointsMaterial({size:.02, map:sprite, transparent:true, opacity:.28, depthWrite:false,
+    blending: light ? THREE.NormalBlending : THREE.AdditiveBlending, color: light ? 0x64748b : 0x7c9bb0});
+  const inner = new THREE.Points(igeo, imat);
+  scene.add(inner);
+
+  // core glow: one large soft sprite behind the shell
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({map:sprite, color: light ? 0x94a3b8 : 0x6f9bb3, transparent:true,
+    opacity: light ? .12 : .10, depthWrite:false, blending: light ? THREE.NormalBlending : THREE.AdditiveBlending}));
+  glow.scale.set(2.6, 2.6, 1);
+  scene.add(glow);
+
+  // outbound stream: particles leave the right side of the shell and drift
+  // toward the outputs column, fading as they go
+  const S = 240, spos = new Float32Array(S * 3), sage = new Float32Array(S), sv = new Float32Array(S * 3);
+  function seed(i, a0) {
+    const th = (Math.random() - .5) * 1.6, ph = (Math.random() - .5) * 1.4;
+    spos[i*3] = Math.cos(ph) * Math.cos(th); spos[i*3+1] = Math.sin(ph); spos[i*3+2] = Math.cos(ph) * Math.sin(th);
+    sv[i*3] = .25 + Math.random() * .35; sv[i*3+1] = (Math.random() - .5) * .08; sv[i*3+2] = (Math.random() - .5) * .08;
+    sage[i] = a0;
+  }
+  for (let i = 0; i < S; i++) seed(i, Math.random() * 3);
+  const sgeo = new THREE.BufferGeometry(); sgeo.setAttribute('position', new THREE.BufferAttribute(spos, 3));
+  const smat = new THREE.PointsMaterial({size:.03, map:sprite, transparent:true, opacity:.5, depthWrite:false,
+    blending: light ? THREE.NormalBlending : THREE.AdditiveBlending, color: light ? 0x475569 : 0xf1e3c4});
+  const stream = new THREE.Points(sgeo, smat);
+  stream.rotation.x = .32;
+  scene.add(stream);
+  let lastT = 0;
+
+  // equator ring, signal green, very faint
+  const ringPts = [];
+  for (let i = 0; i <= 160; i++) { const a = i / 160 * Math.PI * 2; ringPts.push(new THREE.Vector3(Math.cos(a) * 1.18, 0, Math.sin(a) * 1.18)); }
+  const ring = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(ringPts),
+    new THREE.LineBasicMaterial({color: 0xd5a150, transparent:true, opacity:.16}));
+  ring.rotation.x = .38; ring.rotation.z = -.12;
+  scene.add(ring);
+
+  let w = 0, h = 0, pulseT = -10, pulseA = 1, t0 = performance.now(), raf = 0;
+  function resize() {
+    const b = host.getBoundingClientRect();
+    if (!b.width || !b.height || (b.width === w && b.height === h)) return;
+    w = b.width; h = b.height;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h; camera.updateProjectionMatrix();
+    _mcCoreDrawFlows();
+  }
+  function visible() {
+    const page = document.getElementById('page-dashboard');
+    return !document.hidden && page && page.classList.contains('active');
+  }
+  function frame(now) {
+    raf = 0;
+    resize();
+    const t = (now - t0) / 1000;
+    shell.rotation.y = t * .09; shell.rotation.x = .32 + Math.sin(t * .21) * .04;
+    inner.rotation.y = -t * .05;
+    ring.rotation.y = t * .12;
+    const dt = Math.min(.05, Math.max(0, t - lastT)); lastT = t;
+    for (let i = 0; i < S; i++) {
+      sage[i] += dt;
+      if (sage[i] > 3) seed(i, 0);
+      spos[i*3] += sv[i*3] * dt; spos[i*3+1] += sv[i*3+1] * dt; spos[i*3+2] += sv[i*3+2] * dt;
+    }
+    sgeo.attributes.position.needsUpdate = true;
+    const p = Math.max(0, 1 - (t - pulseT) / 1.6) * pulseA;
+    const breathe = 1 + Math.sin(t * .9) * .008 + p * .05;
+    shell.scale.setScalar(breathe);
+    mat.size = .042 + p * .014;
+    ring.material.opacity = .16 + p * .4;
+    smat.opacity = .45 + p * .35;
+    glow.material.opacity = (light ? .12 : .10) + p * .12;
+    renderer.render(scene, camera);
+    if (!reduce) schedule();
+  }
+  function schedule() { if (!raf && visible()) raf = requestAnimationFrame(frame); }
+  document.addEventListener('visibilitychange', schedule);
+  document.addEventListener('click', e => { if (e.target.closest && e.target.closest('.tab-btn')) setTimeout(() => { resize(); schedule(); _mcCoreDrawFlows(); }, 60); });
+  window.addEventListener('resize', () => { w = 0; schedule(); });
+  raf = requestAnimationFrame(frame);
+  return { pulse(a) {
+    const now = (performance.now() - t0) / 1000;
+    const left = Math.max(0, 1 - (now - pulseT) / 1.6) * pulseA;
+    const amp = typeof a === 'number' ? a : 1;
+    if (amp >= left) { pulseA = amp; pulseT = now; }   // a small ingest pulse never cuts a big one short
+    if (reduce) requestAnimationFrame(frame); else schedule();
+  } };
 }
 
 // ════════ DASHBOARD ENGINE ════════
@@ -316,8 +781,10 @@ function renderDashboard() {
   // ── Live strip + session (shared topbar)
   if (_lastDashData) {
     setText('sessionVal', risk.nova_session || risk.donna_session || '—');
+    setText('mcSession', risk.nova_session || risk.donna_session || '—');
     updateStrip((_lastDashData.live_strip) || []);
   }
+  _mcCoreRender();
   const stripEl = document.querySelector('.ticker-wrap');
   if (stripEl) {
     const ml = (se.macro_risk || risk.macro_risk || '').toLowerCase();
@@ -528,6 +995,7 @@ function renderDashboard() {
 
   // ── Footer ──
   setText('lastUpdated', `Last sync: ${new Date().toLocaleTimeString('en-US', {hour12:true, hour:'2-digit', minute:'2-digit', second:'2-digit'})} ET`);
+  setText('mcSync', 'SYNC ' + new Date().toLocaleTimeString('en-US', {timeZone:'America/New_York', hour12:false, hour:'2-digit', minute:'2-digit', second:'2-digit'}));
 }
 
 async function fetchStateEngine() {
@@ -540,6 +1008,10 @@ async function fetchStateEngine() {
 }
 
 function dashClock() {
+  // Same pre-existing 1s tick drives the Mission Control top-bar clock --
+  // no new timer registration.
+  _mcTickClock();
+  if (typeof _mkTickTimelineNow === 'function') _mkTickTimelineNow();
   const el = document.getElementById('dbSessionLabel');
   if (!el) return;
   const se = _dbStateEngine || {};
@@ -843,6 +1315,13 @@ let _mkQuotesFailed = false;
 let _mkQuotesAt = null;        // when the merge last succeeded
 let _mkIndexRows = null;       // /major-indexes rows, for equity-index direction
 let _mkSym = 'NQ';             // Market Structure instrument
+let _mkFieldPrev = {};
+let _mkFieldScale = 0.01;
+let _mkWireItems = [];
+let _mkWireSourceState = {};
+let _mkWireBootstrapped = false;
+let _mkLiquidityPrev = {};
+let _mkJustSwept = {};
 const _MK_GROUPS = {
   NQ: 'Futures', ES: 'Futures',
   NASDAQ: 'Index', 'S&P 500': 'Index', SPX: 'Index', DJIA: 'Index', RUSSELL: 'Index',
@@ -937,7 +1416,7 @@ const _OV_CONN = {
 function _ovSetConnection(state) {
   const s = _OV_CONN[state] || _OV_CONN.connecting;
   // Journal carries the same genuine connection state in its identity row.
-  ['sidebarStatus', 'ovIdentityStatus', 'jnIdentityStatus'].forEach(id => {
+  ['sidebarStatus', 'ovIdentityStatus', 'jnIdentityStatus', 'mcConn'].forEach(id => {
     const el = document.getElementById(id);
     if (!el) return;
     el.classList.remove('connecting', 'online', 'offline');
@@ -1390,7 +1869,7 @@ function renderNews(d) {
     return `<div class="news-numbered-item">
       <div class="news-num">${i+1}.</div>
       <div class="news-body">
-        <div style="margin-bottom:5px"><span style="display:inline-block;padding:2px 8px;border-radius:5px;font-family:Space Mono,monospace;font-size:8px;font-weight:700;letter-spacing:1px;text-transform:uppercase;${tSty}">${tag}</span></div>
+        <div style="margin-bottom:5px"><span style="display:inline-block;padding:2px 8px;border-radius:5px;font-family:var(--font-mono);font-size:8px;font-weight:700;letter-spacing:1px;text-transform:uppercase;${tSty}">${tag}</span></div>
         <div class="news-headline">${n.headline || '—'}</div>
         <div class="news-meta">${n.source || '—'}${ts ? ' · ' + ts : ''}</div>
         ${n.summary && n.summary !== n.headline ? `<div class="news-summary">${n.summary}</div>` : ''}
@@ -1826,6 +2305,7 @@ async function refreshSettings() {
 
   _stRenderIntegrations(env);
   _stRenderSystem(env, health);
+  if (typeof _stRenderRoom === 'function') _stRenderRoom(env, health);
   setText('setCountEditable', '2');
 
   _stCloseConfirm();
@@ -1896,8 +2376,34 @@ const niSeeSub   = document.getElementById('niSeeSub');
 const niSourcesEl= document.getElementById('niSources');
 const niMemoryEl = document.getElementById('niMemory');
 
+const voiceMic = document.getElementById('voiceMic');
+const voiceHud = document.getElementById('voiceHud');
+const voiceWaveform = document.getElementById('voiceWaveform');
+const voiceElapsed = document.getElementById('voiceElapsed');
+const voiceState = document.getElementById('voiceState');
+const voiceTranscript = document.getElementById('voiceTranscript');
+const voiceConfirmCard = document.getElementById('voiceConfirmCard');
+const voiceFields = document.getElementById('voiceFields');
+const voiceConfirm = document.getElementById('voiceConfirm');
+const voiceEdit = document.getElementById('voiceEdit');
+const voiceCancel = document.getElementById('voiceCancel');
+const voiceReadAloud = document.getElementById('voiceReadAloud');
+const voiceStopSpeaking = document.getElementById('voiceStopSpeaking');
+const voiceHint = document.getElementById('voiceHint');
+
 let _niBusy = false;
 let _niSourceState = [];
+let _voiceSttConfigured = false;
+let _voiceRecorder = null;
+let _voiceStream = null;
+let _voiceChunks = [];
+let _voiceStarted = 0;
+let _voiceFrame = 0;
+let _voiceCap = 0;
+let _voiceAudioContext = null;
+let _voiceAnalyser = null;
+let _voiceIntent = null;
+const _voiceReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // Each entry is a context source the assistant prompt is built from, paired
 // with the route that actually serves it. Availability and age come from
@@ -1977,6 +2483,246 @@ function _niClassify(ok, ts) {
 }
 
 // ── context rail ──────────────────────────────────────────────────────────
+// ── NOVA's mind (NOVA Intelligence hero) ──
+// The thesis NOVA holds right now sits between its bull case and its bear
+// case (synthesis engine scores + evidence), surrounded by the eight context
+// sources the assistant can read, coloured by the freshness niRefreshSources()
+// measured. Packets flow from available sources into the core; when you ask,
+// they speed up for a few seconds. That shows context OFFERED to the request,
+// never a claim about which source NOVA used (the chat route does not say).
+// requestAnimationFrame only, and only while NOVA Intelligence is visible.
+const _niM = {raf: 0, askT: -1e9, bound: false, pk: [], last: 0, W: 0, H: 0};
+
+function _niMindData() {
+  const intel = ((_lastDashData || {}).intelligence) || {};
+  return {syn: intel.synthesis || null, mr2: intel.mr2 || null, part: intel.participation || null};
+}
+
+function _niCleanEv(s) { return String(s || '').replace(/^(Bull|Bear) case:[ ]*/i, '').replace(/ -- /g, ' · '); }
+
+function _niRenderMind() {
+  if (!document.getElementById('niMindCanvas')) return;
+  if (!_niM.bound) {
+    _niM.bound = true;
+    const mark = () => { _niM.askT = performance.now(); _niMindKick(); };
+    document.addEventListener('click', e => {
+      if (!e.target.closest) return;
+      if (e.target.closest('#assistantSend') || e.target.closest('#page-assistant .ni-sg')) mark();
+      if (e.target.closest('.tab-btn')) requestAnimationFrame(_niMindKick);
+    });
+    document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target && e.target.id === 'assistantInput') mark(); });
+    document.addEventListener('visibilitychange', _niMindKick);
+  }
+  const d = _niMindData(), syn = d.syn, esc = _mcEsc;
+  const set = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
+  if (!syn || !syn.thesis_state) {
+    set('niThesis', 'No thesis yet');
+    set('niThesisSub', 'the synthesis engine has not produced a read');
+    set('niBull', ''); set('niBear', ''); set('niCond', '');
+  } else {
+    const meta = syn.meta || {};
+    set('niThesis', esc(_mcCase(syn.thesis_state)));
+    set('niThesisSub', esc((syn.primary_driver ? 'driver ' + String(syn.primary_driver).toLowerCase() : 'no single driver') +
+      (syn.confidence ? ' · ' + String(syn.confidence).toLowerCase() + ' confidence' : '')));
+    const facts = (d.mr2 && d.mr2.nq_facts) || {};
+    const bullF = Object.keys(facts).map(k => facts[k]).filter(f => f && f.signal === 'BULL').slice(0, 4);
+    const bearF = Object.keys(facts).map(k => facts[k]).filter(f => f && f.signal === 'BEAR').slice(0, 2);
+    const fact = (txt, val, cls) => '<div class="ni-fact"><span>' + esc(txt) + '</span><b class="' + cls + '">' + esc(val) + '</b></div>';
+    const evs = list => (Array.isArray(list) ? list : []).slice(0, 2).map(e => '<div class="ni-ev">' + esc(_niCleanEv(e)) + '</div>').join('');
+    set('niBull', '<h3>BULL CASE<b>' + esc(meta.bull_score != null ? meta.bull_score : '–') + '</b></h3>' +
+      (evs(syn.confirming_evidence) || '<div class="ni-ev none">No confirming evidence listed.</div>') +
+      bullF.map(f => fact(f.note, '+' + (f.pts || 0), 'up')).join(''));
+    const p = d.part || {}, pnq = p.nq || {};
+    let bearExtra = bearF.map(f => fact(f.note, '−' + Math.abs(f.pts || 0), 'dn')).join('');
+    if (typeof pnq.rvol === 'number') bearExtra += fact('volume vs normal', 'RVOL ' + pnq.rvol.toFixed(2) + 'x', pnq.rvol < 1 ? 'dn' : 'up');
+    if (p.breadth_signal) bearExtra += fact('breadth', String(p.breadth_signal).toLowerCase(), /diverg|weak/i.test(p.breadth_signal) ? 'dn' : '');
+    if (p.session_type) bearExtra += fact('session type', _mcCase(p.session_type).toLowerCase(), '');
+    set('niBear', '<h3>BEAR CASE<b>' + esc(meta.bear_score != null ? meta.bear_score : '–') + '</b></h3>' +
+      (evs(syn.conflicting_evidence) || '<div class="ni-ev none">No conflicting evidence listed.</div>') + bearExtra);
+    set('niCond', syn.thesis_condition ? '<b>HOW IT RESOLVES</b>' + esc(syn.thesis_condition) : '');
+  }
+  _niRenderReality(d.mr2);
+  _niMindKick();
+}
+
+function _niRenderReality(m) {
+  const host = document.getElementById('niReality');
+  if (!host) return;
+  if (!m || !m.state) { host.innerHTML = '<div class="ni-rail-empty">Market reality has not been scored yet.</div>'; return; }
+  const L = m.nq_levels || {}, price = Number(m.nq_price);
+  const rows = [['VWAP', L.vwap], ['IB high', L.ib_high], ['IB mid', L.ib_mid], ['Daily open', L.daily_open], ['Session high', L.session_high], ['Session low', L.session_low]]
+    .filter(r => typeof r[1] === 'number');
+  const lo = Math.min.apply(null, rows.map(r => r[1]).concat(isFinite(price) ? [price] : []));
+  const hi = Math.max.apply(null, rows.map(r => r[1]).concat(isFinite(price) ? [price] : []));
+  const x = v => (hi > lo ? (v - lo) / (hi - lo) * 100 : 50).toFixed(1);
+  const sc = typeof m.score === 'number' ? m.score : null;
+  host.innerHTML = '<div class="ni-score"><b class="' + (sc > 0 ? 'up' : (sc < 0 ? 'dn' : '')) + '">' + (sc == null ? '–' : (sc > 0 ? '+' : '') + sc) + '</b><span>' +
+    _mcEsc(_mcCase(m.state).toLowerCase()) + ' · ' + (m.bull_fact_count || 0) + ' bull / ' + (m.bear_fact_count || 0) + ' bear facts</span></div>' +
+    rows.map(r => '<div class="ni-lv"><span class="n">' + r[0] + '</span><span class="tr"><i style="left:' + x(r[1]) + '%"></i>' +
+      (isFinite(price) ? '<b style="left:' + x(price) + '%"></b>' : '') + '</span><span class="px">' + _mcNum(r[1], 2) + '</span></div>').join('') +
+    (isFinite(price) ? '<div class="ni-lv now"><span class="n">NQ now</span><span class="tr"></span><span class="px">' + _mcNum(price, 2) + '</span></div>' : '');
+}
+
+function _niMindOn() {
+  const page = document.getElementById('page-assistant'), cv = document.getElementById('niMindCanvas');
+  return !!(page && cv && !document.hidden && page.classList.contains('active') && cv.clientWidth > 0);
+}
+function _niMindKick() {
+  if (!_niMindOn()) return;
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduce) { _niMindFrame(performance.now(), true); return; }
+  if (!_niM.raf) _niM.raf = requestAnimationFrame(_niMindFrame);
+}
+
+function _niMindFrame(now, still) {
+  _niM.raf = 0;
+  if (!_niMindOn()) return;
+  const cv = document.getElementById('niMindCanvas'), g = cv.getContext('2d');
+  const dpr = Math.min(2, window.devicePixelRatio || 1), W = cv.clientWidth, H = cv.clientHeight;
+  if (W !== _niM.W || H !== _niM.H) { _niM.W = W; _niM.H = H; cv.width = W * dpr; cv.height = H * dpr; }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const light = document.documentElement.getAttribute('data-theme') === 'light';
+  const t = now / 1000, cx = W / 2, cy = H * .37, R = Math.min(W * (W < 560 ? .38 : .24), H * .30);
+  const glow = (x, y, r, col, a) => { const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, 'rgba(' + col + ',' + a + ')'); gr.addColorStop(.3, 'rgba(' + col + ',' + (a * .4) + ')'); gr.addColorStop(1, 'rgba(' + col + ',0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
+  g.clearRect(0, 0, W, H);
+  const d = _niMindData(), meta = (d.syn && d.syn.meta) || {};
+  const bs = Number(meta.bull_score || 0), rs = Number(meta.bear_score || 0);
+  const bias = (bs + rs) ? (bs - rs) / (bs + rs) : 0;
+  const bx = cx + bias * R * .6 + (still ? 0 : Math.sin(t * 1.3) * 4);
+  g.globalCompositeOperation = light ? 'source-over' : 'lighter';
+  if (d.syn) {
+    let gr = g.createLinearGradient(cx - R * 1.9, 0, bx, 0); gr.addColorStop(0, 'rgba(119,203,128,0)'); gr.addColorStop(1, 'rgba(119,203,128,.55)');
+    g.strokeStyle = gr; g.lineWidth = 2; g.beginPath(); g.moveTo(cx - R * 1.9, cy); g.lineTo(bx, cy); g.stroke();
+    gr = g.createLinearGradient(bx, 0, cx + R * 1.9, 0); gr.addColorStop(0, 'rgba(208,96,95,.55)'); gr.addColorStop(1, 'rgba(208,96,95,0)');
+    g.strokeStyle = gr; g.beginPath(); g.moveTo(bx, cy); g.lineTo(cx + R * 1.9, cy); g.stroke(); g.lineWidth = 1;
+  }
+  g.strokeStyle = 'rgba(78,122,146,.2)'; g.beginPath(); g.ellipse(cx, cy, R, R * .72, 0, 0, 7); g.stroke();
+  const src = (typeof _niSourceState !== 'undefined' && _niSourceState.length) ? _niSourceState
+    : NI_SOURCES.map(s => ({name: s[0], ok: false, cls: 'off', label: 'not read'}));
+  const pos = src.map((s, i) => { const a = -Math.PI / 2 + i / src.length * Math.PI * 2 + .2; return [cx + Math.cos(a) * R, cy + Math.sin(a) * R * .72]; });
+  const asking = now - _niM.askT < 3200;
+  glow(cx, cy, 90, '78,122,146', light ? .16 : .32);
+  glow(cx, cy, 34 + (still ? 0 : (asking ? 10 * Math.sin(t * 8) : 3 * Math.sin(t * 2))), '213,161,80', asking ? .55 : .28);
+  const live = src.map((s, i) => i).filter(i => src[i].ok);
+  if (!still && live.length && now - _niM.last > (asking ? 90 : 650)) { _niM.last = now; _niM.pk.push({i: live[Math.floor(Math.random() * live.length)], t: now, d: asking ? 650 : 1500}); }
+  _niM.pk = _niM.pk.filter(k => now - k.t < k.d);
+  _niM.pk.forEach(k => { const u = (now - k.t) / k.d, e = u * u * (3 - 2 * u), p = pos[k.i]; if (!p) return;
+    glow(p[0] + (cx - p[0]) * e, p[1] + (cy - p[1]) * e, 7, src[k.i].cls === 'stale' ? '213,161,80' : '119,203,128', .9 * (1 - u * .5)); });
+  g.globalCompositeOperation = 'source-over';
+  const COL = {on: '119,203,128', stale: '213,161,80', off: '90,102,115'};
+  src.forEach((s, i) => { const p = pos[i], x = p[0], y = p[1], c = COL[s.cls] || COL.off;
+    g.strokeStyle = 'rgba(' + c + ',' + (s.cls === 'off' ? .3 : .25) + ')';
+    g.setLineDash(s.cls === 'on' ? [] : [3, 4]); g.beginPath(); g.moveTo(x, y); g.lineTo(cx, cy); g.stroke(); g.setLineDash([]);
+    g.fillStyle = 'rgb(' + c + ')'; g.beginPath(); g.arc(x, y, 3.4, 0, 7); g.fill();
+    if (s.cls !== 'off' && !light) { g.globalCompositeOperation = 'lighter'; glow(x, y, 12, c, .35); g.globalCompositeOperation = 'source-over'; }
+    if (W < 560) return;   // phones: dots only, the sources are listed as text below
+    g.font = '500 9.5px "JetBrains Mono", monospace';
+    const left = x < cx - 5, right = x > cx + 5;
+    g.textAlign = left ? 'right' : (right ? 'left' : 'center');
+    const dx = left ? -10 : (right ? 10 : 0), dy = (!left && !right) ? (y < cy ? -12 : 16) : 3;
+    g.fillStyle = light ? 'rgba(15,23,42,.85)' : 'rgba(230,233,236,.85)';
+    g.fillText(String(s.name).replace(' posture', '').toUpperCase(), x + dx, y + dy);
+    g.fillStyle = 'rgba(' + c + ',.95)'; g.fillText(s.label, x + dx, y + dy + 12); });
+  g.textAlign = 'left';
+  if (!still) _niM.raf = requestAnimationFrame(_niMindFrame);
+}
+
+// ── Settings: machine room ──
+// NOVA's server and everything it is wired to, drawn from the same /check-env
+// and /system-health reads as the lists below. Green = key present, grey
+// dashed = not set, gold = local file or built-in source. "Present" is the
+// only claim /check-env supports; the legend says so. Packets move only on
+// paths that are actually wired. requestAnimationFrame only, only while
+// Settings is visible.
+const _stR = {raf: 0, nodes: [], pk: [], last: 0, W: 0, H: 0, bound: false};
+
+function _stRenderRoom(env, health) {
+  if (!document.getElementById('stRoomCanvas')) return;
+  env = env || {}; health = health || {};
+  const files = ['risk_file_exists', 'alerts_file_exists', 'assistant_file_exists', 'settings_file_exists', 'macro_events_file_exists'];
+  const present = files.filter(k => env[k]).length;
+  const key = (k, label, v) => ({k: label, s: v + (env[k] ? '' : ' · not set'), st: env[k] ? 'on' : 'off'});
+  _stR.nodes = [
+    Object.assign(key('anthropic_key_found', 'Anthropic', 'ANTHROPIC_API_KEY'), {a: -2.6, r: 1}),
+    Object.assign(key('openai_stt_configured', 'OpenAI Whisper', 'OPENAI_API_KEY · voice'), {a: -2.05, r: 1}),
+    Object.assign(key('finnhub_found', 'Finnhub', 'FINNHUB_API_KEY · news'), {a: -1.0, r: 1}),
+    Object.assign(key('fmp_found', 'FMP', 'FMP_API_KEY'), {a: -.45, r: 1}),
+    Object.assign(key('alpha_vantage_found', 'Alpha Vantage', 'ALPHA_VANTAGE_API_KEY'), {a: .1, r: 1}),
+    Object.assign(key('telegram_found', 'Telegram', 'TELEGRAM_BOT_TOKEN · alerts'), {a: .65, r: 1}),
+    Object.assign(key('discord_macro_channel_set', 'Discord macro', 'DISCORD_CHANNEL_MACRO'), {a: 1.2, r: 1}),
+    {k: 'Macro calendar', s: (health.forex_factory_macro_layer || 'calendar') + ' · built in', st: 'local', a: 2.0, r: 1},
+    {k: 'Cached feeds', s: (health.cache_keys || []).length + ' keys', st: (health.cache_keys || []).length ? 'local' : 'off', a: 2.55, r: 1},
+    {k: 'State files', s: present + ' of ' + files.length + ' present', st: present ? 'local' : 'off', a: 3.05, r: .62}
+  ];
+  if (!_stR.bound) {
+    _stR.bound = true;
+    document.addEventListener('click', e => { if (e.target.closest && e.target.closest('.tab-btn')) requestAnimationFrame(_stRoomKick); });
+    document.addEventListener('visibilitychange', _stRoomKick);
+  }
+  _stRoomKick();
+}
+
+function _stRoomOn() {
+  const page = document.getElementById('page-settings'), cv = document.getElementById('stRoomCanvas');
+  return !!(page && cv && !document.hidden && page.classList.contains('active') && cv.clientWidth > 0);
+}
+function _stRoomKick() {
+  if (!_stRoomOn()) return;
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduce) { _stRoomFrame(performance.now(), true); return; }
+  if (!_stR.raf) _stR.raf = requestAnimationFrame(_stRoomFrame);
+}
+
+function _stRoomFrame(now, still) {
+  _stR.raf = 0;
+  if (!_stRoomOn()) return;
+  const cv = document.getElementById('stRoomCanvas'), g = cv.getContext('2d');
+  const dpr = Math.min(2, window.devicePixelRatio || 1), W = cv.clientWidth, H = cv.clientHeight;
+  if (W !== _stR.W || H !== _stR.H) { _stR.W = W; _stR.H = H; cv.width = W * dpr; cv.height = H * dpr; }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const light = document.documentElement.getAttribute('data-theme') === 'light';
+  const t = now / 1000, cx = W / 2, cy = H * .5, R = Math.min(W * .36, H * .40);
+  const glow = (x, y, r, col, a) => { const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, 'rgba(' + col + ',' + a + ')'); gr.addColorStop(.3, 'rgba(' + col + ',' + (a * .4) + ')'); gr.addColorStop(1, 'rgba(' + col + ',0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
+  const COL = {on: '119,203,128', local: '213,161,80', warn: '208,96,95', off: '90,102,115'};
+  const N = _stR.nodes;
+  g.clearRect(0, 0, W, H);
+  const pos = N.map(n => [cx + Math.cos(n.a) * R * n.r * 1.25, cy + Math.sin(n.a) * R * n.r * .82]);
+  if (!light) { g.globalCompositeOperation = 'lighter'; glow(cx, cy, 110, '78,122,146', .22); g.globalCompositeOperation = 'source-over'; }
+  const curve = (i, s) => { const p = pos[i], mx = (cx + p[0]) / 2, u = 1 - s;
+    return [u * u * u * p[0] + 3 * u * u * s * mx + 3 * u * s * s * mx + s * s * s * cx, u * u * u * p[1] + 3 * u * u * s * p[1] + 3 * u * s * s * cy + s * s * s * cy]; };
+  N.forEach((n, i) => { const p = pos[i], mx = (cx + p[0]) / 2;
+    g.strokeStyle = n.st === 'off' ? 'rgba(90,102,115,.55)' : 'rgba(' + COL[n.st] + ',.38)'; g.setLineDash(n.st === 'off' ? [3, 5] : []);
+    g.beginPath(); g.moveTo(cx, cy); g.bezierCurveTo(mx, cy, mx, p[1], p[0], p[1]); g.stroke(); g.setLineDash([]); });
+  const wired = N.map((n, i) => i).filter(i => N[i].st === 'on' || N[i].st === 'local');
+  if (!still && wired.length && now - _stR.last > 420) { _stR.last = now; _stR.pk.push({i: wired[Math.floor(Math.random() * wired.length)], t: now, inb: Math.random() < .7}); }
+  _stR.pk = _stR.pk.filter(k => now - k.t < 1300);
+  if (!light) g.globalCompositeOperation = 'lighter';
+  _stR.pk.forEach(k => { const u = (now - k.t) / 1300, e = u * u * (3 - 2 * u), q = curve(k.i, k.inb ? e : 1 - e); glow(q[0], q[1], 7, COL[N[k.i].st], .9); });
+  g.globalCompositeOperation = 'source-over';
+  g.fillStyle = light ? '#ffffff' : '#0b1018'; g.strokeStyle = 'rgba(213,161,80,.6)'; g.lineWidth = 1;
+  g.fillRect(cx - 86, cy - 36, 172, 72); g.strokeRect(cx - 86, cy - 36, 172, 72);
+  for (let r = 0; r < 4; r++) {
+    g.fillStyle = 'rgba(119,203,128,' + (still ? .6 : (.35 + .35 * Math.max(0, Math.sin(t * 3 + r)))) + ')'; g.fillRect(cx - 74, cy - 22 + r * 12, 4, 4);
+    g.fillStyle = 'rgba(138,148,159,.3)'; g.fillRect(cx - 64, cy - 21 + r * 12, 52, 2); }
+  g.textAlign = 'left'; g.font = '500 10px "JetBrains Mono", monospace'; g.fillStyle = light ? '#0f172a' : '#f1ece2'; g.fillText('NOVA SERVER', cx - 2, cy - 12);
+  g.font = '400 9px "JetBrains Mono", monospace'; g.fillStyle = '#8a949f'; g.fillText('FastAPI', cx - 2, cy + 2); g.fillText('reachable', cx - 2, cy + 16);
+  N.forEach((n, i) => { const p = pos[i], x = p[0], y = p[1], c = COL[n.st];
+    if (n.st !== 'off' && !light) { g.globalCompositeOperation = 'lighter'; glow(x, y, 16, c, .4); g.globalCompositeOperation = 'source-over'; }
+    g.fillStyle = 'rgb(' + c + ')'; g.beginPath(); g.arc(x, y, 4, 0, 7); g.fill();
+    if (n.st === 'off') { g.strokeStyle = 'rgb(' + c + ')'; g.beginPath(); g.arc(x, y, 8, 0, 7); g.stroke(); }
+    const left = x < cx; g.textAlign = left ? 'right' : 'left'; const dx = left ? -12 : 12;
+    g.font = '500 10px "JetBrains Mono", monospace'; g.fillStyle = n.st === 'off' ? (light ? '#475569' : '#8a949f') : (light ? '#0f172a' : '#e6e9ec');
+    g.fillText(n.k.toUpperCase(), x + dx, y - 2);
+    g.font = '400 9px "JetBrains Mono", monospace'; g.fillStyle = n.st === 'off' ? (light ? '#64748b' : '#5b6570') : 'rgba(' + c + ',.95)';
+    g.fillText(n.s, x + dx, y + 11); });
+  g.textAlign = 'left';
+  if (!still) _stR.raf = requestAnimationFrame(_stRoomFrame);
+}
+
 async function niRefreshSources() {
   const results = await Promise.all(NI_SOURCES.map(async ([name, route]) => {
     try {
@@ -2019,6 +2765,7 @@ async function niRefreshSources() {
       niFresh.textContent = 'All ' + _niSourceState.length + ' sources available';
     }
   }
+  if (typeof _niRenderMind === 'function') _niRenderMind();
 }
 
 // ── working memory (real GET /assistant-data) ─────────────────────────────
@@ -2066,6 +2813,352 @@ async function niRefreshMemory() {
   }
 }
 
+function _voiceRememberToggle(el, key, defaultValue) {
+  if (!el) return;
+  try {
+    const saved = localStorage.getItem(key);
+    el.checked = saved === null ? defaultValue : saved === 'true';
+  } catch (e) {
+    el.checked = defaultValue;
+  }
+  el.addEventListener('change', () => {
+    try { localStorage.setItem(key, String(el.checked)); } catch (e) { /* storage may be blocked */ }
+  });
+}
+
+_voiceRememberToggle(voiceReadAloud, 'nova.voice.readAloud', false);
+
+function _voiceSetState(text) {
+  if (voiceState) voiceState.textContent = text;
+}
+
+function _voiceSyncMic() {
+  if (!voiceMic) return;
+  voiceMic.disabled = !_voiceSttConfigured || _niBusy;
+  voiceMic.title = _voiceSttConfigured ? 'Voice command · Ctrl+Shift+Space' : 'Voice needs OPENAI_API_KEY on the server';
+}
+
+async function voiceRefreshConfig() {
+  try {
+    const res = await fetch('/check-env');
+    const data = res.ok ? await res.json() : {};
+    _voiceSttConfigured = data.openai_stt_configured === true;
+  } catch (e) {
+    _voiceSttConfigured = false;
+  }
+  _voiceSyncMic();
+  if (voiceHint) voiceHint.hidden = _voiceSttConfigured;
+  if (!_voiceRecorder) _voiceSetState(_voiceSttConfigured ? 'Standby' : 'Voice unavailable');
+}
+
+function _voiceDrawWaveform() {
+  if (!voiceWaveform) return;
+  const ctx = voiceWaveform.getContext('2d');
+  if (!ctx) return;
+  const styles = getComputedStyle(document.documentElement);
+  const cream = styles.getPropertyValue('--mc-white').trim() || '#f1ece2';
+  const gold = styles.getPropertyValue('--gold').trim() || '#d5a150';
+  const w = voiceWaveform.width;
+  const h = voiceWaveform.height;
+  ctx.clearRect(0, 0, w, h);
+  ctx.strokeStyle = cream;
+  ctx.lineWidth = 1.4;
+  ctx.shadowColor = gold;
+  ctx.shadowBlur = 9;
+  if (_voiceReducedMotion) {
+    ctx.fillStyle = cream;
+    for (let x = 5; x < w; x += 14) {
+      const barHeight = 8 + ((x / 14) % 4) * 4;
+      ctx.fillRect(x, (h - barHeight) / 2, 2, barHeight);
+    }
+    ctx.shadowBlur = 0;
+    return;
+  }
+  ctx.beginPath();
+  if (!_voiceAnalyser) {
+    for (let x = 0; x <= w; x += 18) {
+      const y = h / 2 + ((x / 18) % 3 - 1) * 3;
+      if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+  } else {
+    const data = new Uint8Array(_voiceAnalyser.fftSize);
+    _voiceAnalyser.getByteTimeDomainData(data);
+    for (let i = 0; i < data.length; i++) {
+      const x = i / (data.length - 1) * w;
+      const y = (data[i] / 255) * h;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+  }
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+}
+
+function _voiceTick() {
+  if (!_voiceRecorder || _voiceRecorder.state !== 'recording') return;
+  const seconds = Math.min(60, Math.floor((Date.now() - _voiceStarted) / 1000));
+  if (voiceElapsed) voiceElapsed.textContent = '00:' + String(seconds).padStart(2, '0');
+  _voiceDrawWaveform();
+  _voiceFrame = requestAnimationFrame(_voiceTick);
+}
+
+function _voiceReleaseHardware() {
+  if (_voiceFrame) cancelAnimationFrame(_voiceFrame);
+  _voiceFrame = 0;
+  if (_voiceCap) clearTimeout(_voiceCap);
+  _voiceCap = 0;
+  if (_voiceStream) _voiceStream.getTracks().forEach(track => track.stop());
+  _voiceStream = null;
+  if (_voiceAudioContext) _voiceAudioContext.close().catch(() => {});
+  _voiceAudioContext = null;
+  _voiceAnalyser = null;
+}
+
+function voiceStopRecording() {
+  if (!_voiceRecorder || _voiceRecorder.state !== 'recording') return;
+  _voiceSetState('Transcribing');
+  voiceMic.setAttribute('aria-pressed', 'false');
+  voiceMic.setAttribute('aria-label', 'Start voice command');
+  voiceMic.disabled = true;
+  _voiceRecorder.stop();
+  _voiceReleaseHardware();
+}
+
+function _voiceFieldLabel(key) {
+  return key.replace(/_/g, ' ').replace(/\\b\\w/g, c => c.toUpperCase());
+}
+
+function _voiceSummary(intent) {
+  const data = intent.data || {};
+  if (intent.intent === 'log_trade') return [data.instrument, data.direction, data.entry ? 'entry ' + data.entry : '', data.exit ? 'exit ' + data.exit : '', data.realized_pnl !== null ? 'P and L ' + data.realized_pnl : '', data.trade_date].filter(Boolean).join(', ');
+  if (intent.intent === 'add_reflection') return ['Reflection', data.period, data.title, data.summary].filter(Boolean).join(', ');
+  if (intent.intent === 'add_premarket_plan') return ['Pre-market plan', data.date, data.bias, data.game_plan].filter(Boolean).join(', ');
+  return '';
+}
+
+function _voiceRenderConfirmation(intent) {
+  _voiceIntent = intent;
+  voiceFields.textContent = '';
+  Object.entries(intent.data || {}).filter(([, value]) => value !== '' && value !== null).forEach(([key, value]) => {
+    const field = niEl('div', 'voice-field');
+    field.appendChild(niEl('b', null, _voiceFieldLabel(key)));
+    field.appendChild(niEl('span', null, String(value)));
+    voiceFields.appendChild(field);
+  });
+  const labels = {log_trade:'Save trade',add_reflection:'Save reflection',add_premarket_plan:'Save plan'};
+  voiceConfirm.textContent = labels[intent.intent] || 'Confirm';
+  voiceConfirmCard.hidden = false;
+  _voiceSetState('Ready to confirm');
+  voiceSpeak(_voiceSummary(intent));
+}
+
+function _voiceNavigate(data) {
+  const target = document.querySelector('.tab-btn[data-page="' + data.page + '"]');
+  if (target) target.click();
+  if (data.page === 'journal' && data.journal_tab) switchJournalView(data.journal_tab);
+}
+
+function _voiceApplyImmediate(intent) {
+  const data = intent.data || {};
+  if (intent.intent === 'navigate') {
+    _voiceNavigate(data);
+    voiceTranscript.textContent = 'Opened ' + data.page + (data.journal_tab ? ' · ' + data.journal_tab : '') + '.';
+    _voiceSetState('Ready');
+  } else if (intent.intent === 'journal_filter') {
+    _voiceNavigate({page:'journal',journal_tab:'trades'});
+    if (data.book) _jnMode = data.book;
+    _jnPeriod = data.period;
+    if (_journalData) renderJournal(_journalData);
+    voiceTranscript.textContent = 'Journal filtered to ' + (data.book || 'current book') + ' · ' + data.period + '.';
+    _voiceSetState('Ready');
+  } else if (intent.intent === 'ask') {
+    _voiceNavigate({page:'assistant',journal_tab:''});
+    _voiceSetState('Ready');
+    sendChat(data.message);
+  } else if (intent.intent === 'refuse_order') {
+    voiceTranscript.textContent = "NOVA doesn't place orders.";
+    _voiceSetState('Ready');
+    voiceSpeak("NOVA doesn't place orders.");
+  }
+}
+
+async function _voiceUnderstand(text) {
+  _voiceSetState('Understanding');
+  const res = await fetch('/assistant/command', {
+    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({text})
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'NOVA could not understand that command');
+  if (['log_trade','add_reflection','add_premarket_plan'].indexOf(data.intent) >= 0) _voiceRenderConfirmation(data);
+  else _voiceApplyImmediate(data);
+}
+
+async function _voiceTranscribeRecording(blob) {
+  const form = new FormData();
+  const extension = blob.type.indexOf('ogg') >= 0 ? 'ogg' : (blob.type.indexOf('mp4') >= 0 ? 'mp4' : 'webm');
+  form.append('audio', blob, 'nova-command.' + extension);
+  try {
+    const res = await fetch('/assistant/transcribe', { method: 'POST', body: form });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Voice transcription failed');
+    const text = typeof data.text === 'string' ? data.text.trim() : '';
+    if (!text) throw new Error('No speech was detected.');
+    voiceTranscript.textContent = text;
+    await _voiceUnderstand(text);
+  } catch (err) {
+    _voiceSetState('Ready');
+    voiceTranscript.textContent = err && err.message ? err.message : 'Voice transcription failed';
+  } finally {
+    _voiceRecorder = null;
+    _voiceSyncMic();
+  }
+}
+
+async function voiceStartRecording() {
+  if (!_voiceSttConfigured || _niBusy || _voiceRecorder) {
+    if (!_voiceSttConfigured) {
+      voiceHud.hidden = false;
+      _voiceSetState('Voice unavailable');
+      voiceTranscript.textContent = 'Voice needs OPENAI_API_KEY on the server';
+    }
+    return;
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+    voiceHud.hidden = false;
+    _voiceSetState('Ready');
+    voiceTranscript.textContent = 'This browser does not support microphone recording.';
+    return;
+  }
+  try {
+    _voiceStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const preferred = 'audio/webm;codecs=opus';
+    const options = MediaRecorder.isTypeSupported(preferred) ? { mimeType: preferred } : undefined;
+    _voiceChunks = [];
+    _voiceRecorder = options ? new MediaRecorder(_voiceStream, options) : new MediaRecorder(_voiceStream);
+    _voiceRecorder.addEventListener('dataavailable', event => {
+      if (event.data && event.data.size) _voiceChunks.push(event.data);
+    });
+    _voiceRecorder.addEventListener('stop', () => {
+      const blob = new Blob(_voiceChunks, { type: _voiceRecorder.mimeType || 'audio/webm' });
+      _voiceTranscribeRecording(blob);
+    }, { once: true });
+
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (AudioContextClass) {
+      _voiceAudioContext = new AudioContextClass();
+      _voiceAnalyser = _voiceAudioContext.createAnalyser();
+      _voiceAnalyser.fftSize = 256;
+      _voiceAudioContext.createMediaStreamSource(_voiceStream).connect(_voiceAnalyser);
+    }
+    _voiceIntent = null;
+    voiceConfirmCard.hidden = true;
+    voiceHud.hidden = false;
+    voiceTranscript.textContent = 'Listening for a command…';
+    _voiceStarted = Date.now();
+    if (voiceElapsed) voiceElapsed.textContent = '00:00';
+    voiceMic.setAttribute('aria-pressed', 'true');
+    voiceMic.setAttribute('aria-label', 'Stop voice command');
+    _voiceSetState('Listening');
+    _voiceRecorder.start();
+    _voiceDrawWaveform();
+    _voiceFrame = requestAnimationFrame(_voiceTick);
+    _voiceCap = setTimeout(voiceStopRecording, 60000);
+  } catch (err) {
+    _voiceReleaseHardware();
+    _voiceRecorder = null;
+    voiceHud.hidden = false;
+    _voiceSetState('Ready');
+    voiceTranscript.textContent = (
+      err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')
+        ? 'Microphone access was denied. Allow microphone access in your browser site settings, then try again.'
+        : 'The microphone could not be started.'
+    );
+    _voiceSyncMic();
+  }
+}
+
+function voiceSpeak(text) {
+  if (!voiceReadAloud || !voiceReadAloud.checked || !window.speechSynthesis || !text) return;
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(text);
+  if (voiceStopSpeaking) voiceStopSpeaking.disabled = false;
+  utterance.addEventListener('end', () => { if (voiceStopSpeaking) voiceStopSpeaking.disabled = true; });
+  utterance.addEventListener('error', () => { if (voiceStopSpeaking) voiceStopSpeaking.disabled = true; });
+  window.speechSynthesis.speak(utterance);
+}
+
+function _voiceReset(hide) {
+  _voiceIntent = null;
+  if (voiceConfirmCard) voiceConfirmCard.hidden = true;
+  if (hide && voiceHud) voiceHud.hidden = true;
+  _voiceSetState('Standby');
+}
+
+async function voiceConfirmAction() {
+  if (!_voiceIntent) return;
+  const intent = _voiceIntent;
+  const d = intent.data || {};
+  let route = '';
+  let payload = {};
+  if (intent.intent === 'log_trade') {
+    route = '/journal/add';
+    payload = {
+      ticker:d.instrument, direction:d.direction, entry_price:d.entry, exit_price:d.exit,
+      size:d.size, trade_date:d.trade_date, entry_time:d.entry_time, exit_time:d.exit_time,
+      realized_pnl:d.realized_pnl, outcome:d.outcome, setup_type:d.setup, notes:d.notes,
+    };
+  } else if (intent.intent === 'add_reflection') {
+    route = '/journal/workspace/reflections';
+    payload = d;
+  } else if (intent.intent === 'add_premarket_plan') {
+    route = '/journal/workspace/plans';
+    payload = d;
+  } else return;
+  Object.keys(payload).forEach(key => { if (payload[key] === '' || payload[key] === null) delete payload[key]; });
+  voiceConfirm.disabled = true;
+  _voiceSetState('Saving');
+  try {
+    const res = await fetch(route, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    const result = await res.json().catch(() => ({}));
+    if (!res.ok || result.status !== 'ok') throw new Error(result.detail || 'Save failed.');
+    voiceConfirmCard.hidden = true;
+    voiceTranscript.textContent = intent.intent === 'log_trade' ? 'Trade saved to Journal.' : (intent.intent === 'add_reflection' ? 'Reflection saved to Journal.' : 'Pre-market plan saved to Journal.');
+    _voiceSetState('Ready');
+    voiceSpeak(voiceTranscript.textContent);
+    if (intent.intent === 'log_trade') refreshJournal(); else refreshJournalWorkspace();
+    _voiceIntent = null;
+  } catch (err) {
+    _voiceSetState('Ready to confirm');
+    voiceTranscript.textContent = err && err.message ? err.message : 'Save failed.';
+  } finally {
+    voiceConfirm.disabled = false;
+  }
+}
+
+function voiceEditAction() {
+  if (!_voiceIntent) return;
+  const intent = _voiceIntent;
+  const d = intent.data || {};
+  if (intent.intent === 'log_trade') {
+    const setValue = (id, value) => { const el=document.getElementById(id); if(el) el.value=value === null ? '' : (value || ''); };
+    setValue('jTicker',d.instrument);setValue('jEntry',d.entry);setValue('jExit',d.exit);setValue('jSize',d.size);
+    setValue('jDate',d.trade_date);setValue('jEntryTime',d.entry_time);setValue('jExitTime',d.exit_time);
+    setValue('jRealizedPnl',d.realized_pnl);setValue('jSetup',d.setup);setValue('jNotes',d.notes);
+    if (d.direction) setDir(d.direction);if(d.outcome) setOutcome(d.outcome);setTradeMode('LIVE');
+    setText('jModalTitle','LOG TRADE');setText('jSubmitBtn','LOG TRADE');openJModal();
+  } else if (intent.intent === 'add_reflection') {
+    _voiceNavigate({page:'journal',journal_tab:'reflections'});
+    const map={jReflectionPeriod:'period',jReflectionDate:'date',jReflectionRating:'rating',jReflectionTitle:'title',jReflectionSummary:'summary',jReflectionWentWell:'went_well',jReflectionLessons:'lessons',jReflectionImprovement:'improvement'};
+    Object.entries(map).forEach(([id,key])=>{const el=document.getElementById(id);if(el)el.value=d[key] === null ? '' : (d[key] || '');});
+    const first=document.getElementById('jReflectionTitle');if(first)first.focus();
+  } else if (intent.intent === 'add_premarket_plan') {
+    _voiceNavigate({page:'journal',journal_tab:'plans'});
+    const map={jPlanDate:'date',jPlanBook:'book',jPlanAccount:'account',jPlanBias:'bias',jPlanEvents:'events',jPlanLevels:'levels',jPlanGame:'game_plan',jPlanInvalidation:'invalidation',jPlanRisk:'risk_limit'};
+    Object.entries(map).forEach(([id,key])=>{const el=document.getElementById(id);if(el)el.value=d[key] || '';});
+    const first=document.getElementById('jPlanGame');if(first)first.focus();
+  }
+  _voiceReset(true);
+}
+
 function refreshNovaIntelligence() {
   niRefreshSources();
   niRefreshMemory();
@@ -2077,12 +3170,16 @@ function niHideIdle() {
 }
 
 function niScroll() { niLog.scrollTop = niLog.scrollHeight; }
+function niTime() { return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
 
 function niAppendQuestion(text) {
   niHideIdle();
   const turn = niEl('div', 'ni-turn');
   const q = niEl('div', 'ni-q');
-  q.appendChild(niEl('span', 'ni-who', 'You'));
+  const who = niEl('span', 'ni-who');
+  who.appendChild(niEl('b', null, 'You'));
+  who.appendChild(niEl('time', null, niTime()));
+  q.appendChild(who);
   q.appendChild(document.createTextNode(String(text)));
   turn.appendChild(q);
   niLog.appendChild(turn);
@@ -2096,6 +3193,7 @@ function niAppendPending() {
   const a = niEl('div', 'ni-a');
   const head = niEl('div', 'ni-a-head');
   head.appendChild(niEl('span', 'ni-a-who', 'NOVA'));
+  head.appendChild(niEl('time', 'ni-time', niTime()));
   const think = niEl('span', 'ni-thinking');
   think.appendChild(niEl('i'));
   think.appendChild(niEl('i'));
@@ -2183,6 +3281,7 @@ function niFillAnswer(card, reply, contextSources, knowledgeSources, knowledgePr
   card.textContent = '';
   const head = niEl('div', 'ni-a-head');
   head.appendChild(niEl('span', 'ni-a-who', 'NOVA'));
+  head.appendChild(niEl('time', 'ni-time', niTime()));
   head.appendChild(niEl('span', 'ni-kind infer', 'NOVA inference'));
   card.appendChild(head);
 
@@ -2209,6 +3308,7 @@ function niFillAnswer(card, reply, contextSources, knowledgeSources, knowledgePr
   note.appendChild(niEl('span', null,
     'The intelligence layer returns no claim-level source references. The context strip shows request inclusion only.'));
   card.appendChild(note);
+  voiceSpeak(reply);
   niScroll();
 }
 
@@ -2237,6 +3337,7 @@ function niSetBusy(busy) {
   niAskBtn.disabled = busy;
   niAskBtn.textContent = busy ? 'Asking…' : 'Ask';
   document.querySelectorAll('#page-assistant .ni-sg').forEach(b => { b.disabled = busy; });
+  _voiceSyncMic();
 }
 
 async function sendChat(overrideMsg) {
@@ -2320,6 +3421,25 @@ async function sendChat(overrideMsg) {
 
 if (niAskBtn) niAskBtn.addEventListener('click', () => sendChat());
 if (niInput) niInput.addEventListener('keydown', e => { if (e.key === 'Enter') sendChat(); });
+if (voiceMic) voiceMic.addEventListener('click', () => {
+  if (_voiceRecorder && _voiceRecorder.state === 'recording') voiceStopRecording();
+  else voiceStartRecording();
+});
+if (voiceConfirm) voiceConfirm.addEventListener('click', voiceConfirmAction);
+if (voiceEdit) voiceEdit.addEventListener('click', voiceEditAction);
+if (voiceCancel) voiceCancel.addEventListener('click', () => _voiceReset(true));
+if (voiceStopSpeaking) voiceStopSpeaking.addEventListener('click', () => {
+  window.speechSynthesis.cancel();
+  voiceStopSpeaking.disabled = true;
+});
+// Ctrl+Shift+Space toggles the same global control from every page.
+document.addEventListener('keydown', event => {
+  if (event.ctrlKey && event.shiftKey && event.code === 'Space') {
+    event.preventDefault();
+    if (_voiceRecorder && _voiceRecorder.state === 'recording') voiceStopRecording();
+    else voiceStartRecording();
+  }
+});
 document.querySelectorAll('#page-assistant .ni-sg').forEach(btn => {
   btn.addEventListener('click', () => sendChat(btn.dataset.cmd));
 });
@@ -2642,7 +3762,7 @@ function _jnRenderRail(stats, closed) {
   const al = lossPnls.length ? grossLosses / lossPnls.length : null;
   if (!total) setCell('jnAvgWL', '—', 'No closed trades yet');
   else setCell('jnAvgWL',
-    (aw ? _jnMoney(aw) : '—') + ' / ' + (al ? '-$' + Math.abs(al).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}) : '—'),
+    (aw ? '+$' + Math.round(aw).toLocaleString('en-US') : '—') + ' / ' + (al ? '-$' + Math.round(Math.abs(al)).toLocaleString('en-US') : '—'),
     `${wins} win${wins === 1 ? '' : 's'} · ${losses} loss${losses === 1 ? '' : 'es'}`);
 
   // Win rate NEVER appears without its sample size, and a small sample is
@@ -2653,6 +3773,23 @@ function _jnRenderRail(stats, closed) {
     const low = total < _JN_LOW_SAMPLE;
     setCell('jnWinRate', wr.toFixed(total < 10 ? 0 : 1) + '%',
       `n=${total}` + (low ? ' · low sample, not yet meaningful' : ''), low ? 'lowsample' : '');
+  }
+
+  // Expectancy = average net result per closed trade in this population.
+  if (!total) setCell('jnExpectancy', '—', 'No closed trades yet');
+  else {
+    const ex = net / total;
+    setCell('jnExpectancy', _jnMoney(ex), 'per trade · n=' + total, total < _JN_LOW_SAMPLE ? 'lowsample' : _jnPnlClass(ex));
+  }
+  // Max drawdown: deepest fall from a running peak of the dated cumulative curve.
+  const dated = closed.filter(t => _jnValidDate(t.trade_date)).slice()
+    .sort((a, b) => a.trade_date < b.trade_date ? -1 : (a.trade_date > b.trade_date ? 1 : 0));
+  if (!dated.length) setCell('jnMaxDd', '—', total ? 'No dated trades' : 'No closed trades yet');
+  else {
+    let run = 0, peak = 0, dd = 0;
+    dated.forEach(t => { run += _jnPnl(t); peak = Math.max(peak, run); dd = Math.min(dd, run - peak); });
+    setCell('jnMaxDd', dd < 0 ? '-$' + Math.abs(dd).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}) : '$0.00',
+      dd < 0 ? 'peak to trough · ' + dated.length + ' trades' : 'No drawdown from peak yet', dd < 0 ? 'down' : 'flat');
   }
 
   const note = document.getElementById('jnRailNote');
@@ -3169,6 +4306,191 @@ function _jnBindEquityInteraction(host, points) {
   });
 }
 
+// ════════ MISSION CONTROL JOURNAL PANELS (2026-11-30) ════════
+// All three read only the same closed-trade population the rest of the
+// dashboard uses. No invented values: thresholds render honest empty states.
+
+// Underwater drawdown: distance below the running peak at each session,
+// aligned to the equity chart's own x mapping (viewBox 700 wide, x 48..680).
+function _jnRenderUnderwater(days, daily) {
+  const host = document.getElementById('jnUnderwater');
+  if (!host) return;
+  if (!days.length) { host.innerHTML = ''; return; }
+  let running = 0, peak = 0;
+  const dd = [0].concat(days.map(d => { running += daily[d]; peak = Math.max(peak, running); return running - peak; }));
+  const maxDd = Math.min(0, ...dd);
+  const n = dd.length;
+  const x = i => 48 + i * (632 / Math.max(1, n - 1));
+  if (maxDd > -0.005) {
+    host.innerHTML = '<div class="jn-uw-head"><span>Drawdown</span><b>No drawdown from peak yet</b></div>';
+    return;
+  }
+  const barW = Math.max(2, Math.min(10, 632 / n * 0.45));
+  const bars = dd.map((v, i) => v < 0 ? '<rect x="' + (x(i) - barW / 2).toFixed(1) + '" y="2" width="' + barW.toFixed(1) + '" height="' + Math.max(1.5, v / maxDd * 40).toFixed(1) + '"><title>' + _jnEsc((i ? days[i - 1] : 'Start') + ' · ' + _jnMoney(v) + ' from peak') + '</title></rect>' : '').join('');
+  host.innerHTML = '<div class="jn-uw-head"><span>Drawdown</span><b class="down">max ' + _jnEsc(_jnMoney(maxDd)) + '</b></div>' +
+    '<svg viewBox="0 0 700 44" preserveAspectRatio="none" role="img" aria-label="Drawdown from running peak, deepest ' + _jnEsc(_jnMoney(maxDd)) + '">' +
+    '<line class="jn-eq-grid" x1="48" y1="1.5" x2="680" y2="1.5"></line>' + bars + '</svg>';
+}
+
+// Small deterministic PRNG so the resampled fan does not reshuffle on every
+// 60s refresh -- it only changes when the underlying trades change.
+function _jnRng(seed) {
+  let s = (seed >>> 0) || 1;
+  return function() { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+const _JN_MC_MIN = 30, _JN_MC_PATHS = 300, _JN_MC_AHEAD = 50, _JN_MC_GHOSTS = 80, _JN_MC_H = 320;
+function _jnRenderMonteCarlo(rows) {
+  const host = document.getElementById('jnMc');
+  if (!host) return;
+  const seq = (rows || []).filter(t => _jnValidDate(t.trade_date)).slice()
+    .sort((a, b) => a.trade_date < b.trade_date ? -1 : (a.trade_date > b.trade_date ? 1 : 0)).map(_jnPnl);
+  const n = seq.length;
+  if (n < _JN_MC_MIN) {
+    setText('jnMcMeta', n + ' of ' + _JN_MC_MIN + ' closed trades');
+    host.innerHTML = '<div class="jn-mc-empty"><div class="jn-mc-empty-n"><b>' + n + '</b> / ' + _JN_MC_MIN + '</div>' +
+      '<div class="jn-mc-empty-t">Not enough closed trades yet. Once this book has ' + _JN_MC_MIN + ', this panel reshuffles and resamples your real trades ' +
+      'to show the range of equity curves your results could have produced -- and the spread of the next ' + _JN_MC_AHEAD + ' trades.</div>' +
+      '<div class="jn-mc-prog"><i style="width:' + Math.min(100, n / _JN_MC_MIN * 100).toFixed(1) + '%"></i></div></div>';
+    return;
+  }
+  const total = seq.reduce((s, v) => s + v, 0);
+  const rnd = _jnRng(n * 7919 + Math.round(total * 100));
+  const cum = a => { let r = 0; return [0].concat(a.map(v => (r += v))); };
+  const real = cum(seq);
+  const ghosts = [];
+  for (let k = 0; k < _JN_MC_GHOSTS; k++) {
+    const s = seq.slice();
+    for (let i = s.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); const t = s[i]; s[i] = s[j]; s[j] = t; }
+    ghosts.push(cum(s));
+  }
+  const ahead = [];
+  for (let k = 0; k < _JN_MC_PATHS; k++) {
+    let v = total; const p = [v];
+    for (let i = 0; i < _JN_MC_AHEAD; i++) { v += seq[Math.floor(rnd() * n)]; p.push(v); }
+    ahead.push(p);
+  }
+  const finals = ahead.map(p => p[_JN_MC_AHEAD]).sort((a, b) => a - b);
+  const q1 = finals[Math.floor(_JN_MC_PATHS * .25)], q3 = finals[Math.floor(_JN_MC_PATHS * .75)];
+  const upShare = finals.filter(v => v > total).length / _JN_MC_PATHS;
+  let lo = 0, hi = 0;
+  [real].concat(ghosts, ahead).forEach(p => p.forEach(v => { if (v < lo) lo = v; if (v > hi) hi = v; }));
+  const span = Math.max(1, hi - lo);
+  const W = 1000, H = _JN_MC_H, split = 560;
+  const y = v => 14 + (1 - (v - lo) / span) * (H - 32);
+  const xp = i => 40 + i * ((split - 40) / n);
+  const xf = i => split + i * ((W - 12 - split) / _JN_MC_AHEAD);
+  const path = (p, xfn) => 'M' + p.map((v, i) => xfn(i).toFixed(1) + ',' + y(v).toFixed(1)).join('L');
+  const cls = f => f >= q3 ? 'hi' : (f <= q1 ? 'lo' : 'mid');
+  const tag = (txt, tx, ty, c) => '<g class="jn-mc-tag ' + c + '"><rect x="' + (tx - 4) + '" y="' + (ty - 11) + '" width="' + (txt.length * 6.6 + 8) + '" height="15"></rect><text x="' + tx + '" y="' + ty + '">' + _jnEsc(txt) + '</text></g>';
+  setText('jnMcMeta', n + ' closed trades · ' + _JN_MC_PATHS + ' resamples × ' + _JN_MC_AHEAD + ' trades');
+  host.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Your real equity path against reshuffled and resampled versions of the same ' + n + ' trades">' +
+    '<line class="jn-eq-grid" x1="40" y1="' + y(0).toFixed(1) + '" x2="' + (W - 12) + '" y2="' + y(0).toFixed(1) + '"></line>' +
+    '<line class="jn-mc-split" x1="' + split + '" y1="6" x2="' + split + '" y2="' + (H - 12) + '"></line>' +
+    '<text class="jn-mc-zone" x="40" y="10">PAST · YOUR ' + n + ' TRADES, REORDERED</text>' +
+    '<text class="jn-mc-zone" x="' + (split + 8) + '" y="10">NEXT ' + _JN_MC_AHEAD + ' · RESAMPLED</text>' +
+    '<g class="jn-mc-ghosts">' + ghosts.map(p => '<path d="' + path(p, xp) + '"></path>').join('') + '</g>' +
+    '<g class="jn-mc-fan">' + ahead.map(p => '<path class="' + cls(p[_JN_MC_AHEAD]) + '" d="' + path(p, xf) + '"></path>').join('') + '</g>' +
+    '<path class="jn-mc-real" d="' + path(real, xp) + '"></path>' +
+    '<circle class="jn-mc-now" cx="' + split + '" cy="' + y(total).toFixed(1) + '" r="3.5"></circle>' +
+    tag('NOW ' + _jnMoney(total), split - 118, Math.max(24, y(total) - 12), 'now') +
+    tag('P75 ' + _jnMoney(q3), W - 118, Math.max(24, y(q3) - 6), 'hi') +
+    tag('P25 ' + _jnMoney(q1), W - 118, Math.min(H - 6, y(q1) + 18), 'lo') + '</svg>' +
+    '<div class="jn-mc-legend"><span class="real">your real path</span><span class="hi">top 25%</span><span class="mid">middle 50%</span><span class="lo">bottom 25%</span>' +
+    '<em>Resamples ending above today: <b class="' + (upShare >= .5 ? 'up' : 'down') + '">' + Math.round(upShare * 100) + '%</b> · not a forecast</em></div>';
+}
+
+// Monthly heatmap: net P&L per calendar month, one row per year.
+function _jnRenderHeatmap(days, daily) {
+  const host = document.getElementById('jnHeat');
+  if (!host) return;
+  if (!days.length) { setText('jnHeatMeta', 'No months'); host.innerHTML = '<div class="jn-none">No monthly results yet.</div>'; return; }
+  const months = {};
+  days.forEach(d => { const k = d.slice(0, 7); months[k] = (months[k] || 0) + daily[d]; });
+  const keys = Object.keys(months).sort();
+  const years = [];
+  keys.forEach(k => { const yr = k.slice(0, 4); if (years.indexOf(yr) === -1) years.push(yr); });
+  const mx = Math.max(1, ...keys.map(k => Math.abs(months[k])));
+  const green = keys.filter(k => months[k] > 0).length;
+  setText('jnHeatMeta', green + ' of ' + keys.length + ' months green');
+  const M = ['J','F','M','A','M','J','J','A','S','O','N','D'];
+  let h = '<span></span>' + M.map(m => '<span class="h">' + m + '</span>').join('') + '<span class="h t">Year</span>';
+  years.forEach(yr => {
+    let t = 0;
+    h += '<span class="yr">' + yr + '</span>';
+    for (let m = 1; m <= 12; m++) {
+      const k = yr + '-' + String(m).padStart(2, '0');
+      if (!Object.prototype.hasOwnProperty.call(months, k)) { h += '<span class="c"></span>'; continue; }
+      const v = months[k]; t += v;
+      const a = (0.14 + Math.min(1, Math.abs(v) / mx) * 0.7).toFixed(2);
+      h += '<span class="c ' + _jnPnlClass(v) + '" style="--a:' + a + '" title="' + _jnEsc(k + ' · ' + _jnMoney(v)) + '">' + _jnEsc(_jnMoneyAxis(v)) + '</span>';
+    }
+    h += '<span class="tot ' + _jnPnlClass(t) + '">' + _jnEsc(_jnMoneyAxis(t)) + '</span>';
+  });
+  const best = keys.reduce((m, k) => months[k] > months[m] ? k : m, keys[0]);
+  const worst = keys.reduce((m, k) => months[k] < months[m] ? k : m, keys[0]);
+  const mName = k => new Date(Date.UTC(+k.slice(0, 4), +k.slice(5, 7) - 1, 1)).toLocaleDateString('en-US', {month:'short', year:'numeric', timeZone:'UTC'});
+  const avg = keys.reduce((s, k) => s + months[k], 0) / keys.length;
+  const whole = v => (v < 0 ? '-$' : '+$') + Math.round(Math.abs(v)).toLocaleString('en-US');
+  const stat = (label, val, sub, cls, dot) => '<div class="jn-heat-s"><span><i class="' + dot + '"></i>' + label + '</span><b class="' + cls + '">' + _jnEsc(val) + '</b><em>' + _jnEsc(sub) + '</em></div>';
+  host.innerHTML = '<div class="jn-heat-grid' + (years.length < 3 ? ' tall' : '') + '">' + h + '</div>' +
+    '<div class="jn-heat-stats">' +
+    stat('Best', whole(months[best]), mName(best), _jnPnlClass(months[best]), 'up') +
+    stat('Worst', whole(months[worst]), mName(worst), _jnPnlClass(months[worst]), 'down') +
+    stat('Green', green + ' / ' + keys.length, 'avg ' + whole(avg), '', 'gold') +
+    '</div>';
+}
+
+// ════════ JOURNAL: NOVA decision panels (Mission Control layout) ════════
+// Draws from _pipelineChains, filled by refreshDecisionPipeline() -- the
+// same recorded audit the Pipeline page shows. Nothing is invented: with no
+// recorded decisions both panels say so and show the empty instruments.
+function _jnRenderDecisions() {
+  const dec = document.getElementById('jnDec'), recent = document.getElementById('jnRecent');
+  if (!dec || !recent || typeof _plAggregate !== 'function') return;
+  const page = document.getElementById('page-pipeline');
+  const state = page ? page.dataset.plState : '';
+  if (state === 'error') {
+    setText('jnDecMeta', 'unavailable');
+    dec.innerHTML = '<div class="jn-err">Recorded decisions could not be loaded.</div>';
+    recent.innerHTML = '<div class="jn-err">Recorded decisions could not be loaded.</div>';
+    return;
+  }
+  const chains = _pipelineChains || [];
+  const s = _plAggregate(chains);
+  setText('jnDecMeta', s.total ? 'last ' + s.total + ' recorded' : 'nothing recorded yet');
+  setText('jnRecentMeta', s.total ? Math.min(8, s.total) + ' of ' + s.total : 'gate by gate');
+  if (!s.total) {
+    dec.innerHTML = '<div class="jn-dec-k"><span>Recorded</span><b>0</b></div>' +
+      '<div class="jn-dec-track empty"></div>' +
+      '<div class="jn-dec-empty">NOVA records one decision for every signal it evaluates: each gate passed or failed, then accepted or rejected. None have been recorded yet, so there is nothing to count.</div>';
+    recent.innerHTML = '<div class="jn-dec-empty">The latest decisions will list here, each with one square per gate: green passed, red failed.</div>';
+    return;
+  }
+  const accPct = Math.round(s.accepted / s.total * 100);
+  const top = s.reasons.slice(0, 4);
+  dec.innerHTML =
+    '<div class="jn-dec-kpis"><div class="jn-dec-k"><span>Recorded</span><b>' + s.total + '</b></div>' +
+    '<div class="jn-dec-k"><span>Rejected</span><b>' + s.rejected + '</b></div>' +
+    '<div class="jn-dec-k"><span>Accepted</span><b class="up">' + s.accepted + '</b></div></div>' +
+    '<div class="jn-dec-track" role="img" aria-label="' + (100 - accPct) + '% rejected, ' + accPct + '% accepted">' +
+    '<i class="rej" style="width:' + (100 - accPct) + '%"></i><i class="acc" style="width:' + accPct + '%"></i></div>' +
+    '<div class="jn-dec-sub"><span>' + s.rejected + ' rejected · ' + (100 - accPct) + '%</span><span class="up">' + s.accepted + ' accepted · ' + accPct + '%</span></div>' +
+    (top.length ? '<div class="jn-dec-why"><div class="jn-dec-wh">Why they get rejected</div>' + top.map((r, i) => {
+      const pct = s.rejected ? Math.round(r.count / s.rejected * 100) : 0;
+      return '<div class="jn-dec-r' + (i === 0 ? ' top' : '') + '"><div class="n"><b>' + _jnEsc(r.gate) + '</b><span>' + _jnEsc(r.reason) + '</span></div>' +
+        '<div class="tb"><i style="width:' + pct + '%"></i></div><em>' + r.count + '</em><em class="p">' + pct + '%</em></div>';
+    }).join('') + '</div>' : '');
+  recent.innerHTML = chains.slice(0, 8).map(c => {
+    const d = _plDecision(c), acc = d === 'ACCEPTED';
+    const dir = String(c.direction || '').toUpperCase();
+    return '<div class="jn-rd"><span class="t">' + _jnEsc(String(_plTime(c.timestamp_et)).slice(0, 5)) + '</span><span class="sym">' + _jnEsc(c.symbol || '—') + '</span>' +
+      '<span class="dir ' + (dir === 'LONG' ? 'up' : (dir === 'SHORT' ? 'down' : '')) + '">' + _jnEsc(dir || '—') + '</span>' +
+      '<span class="gr">' + _jnEsc(c.grade || '—') + '</span>' + _plGateChips(c.gates) +
+      '<span class="res ' + (acc ? 'acc' : 'rej') + '">' + _jnEsc(d) + (acc ? '' : '<i>' + _jnEsc(c.rejection_gate || '') + '</i>') + '</span></div>';
+  }).join('');
+}
+
 function _jnRenderDashboard(rows, allTrades, accounts) {
   const controls = document.getElementById('jDashboardControls');
   if (controls) {
@@ -3225,14 +4547,37 @@ function _jnRenderDashboard(rows, allTrades, accounts) {
       const span = Math.max(1, max - min);
       const x = i => 48 + i * (632 / (values.length - 1));
       const y = v => flatRange ? 109 : 184 - ((v - min) / span) * 150;
-      const points = values.map((v, i) => x(i).toFixed(1) + ',' + y(v.value).toFixed(1)).join(' ');
-      const zeroY = y(0).toFixed(1);
-      const area = '48,' + zeroY + ' ' + points + ' ' + x(values.length - 1).toFixed(1) + ',' + zeroY;
+      // Quadratic-through-midpoints smoothing: control points sit on the
+      // real data (x(i), y(value)), curve segments join at midpoints, so
+      // the line flows continuously without inventing a value between two
+      // genuine points. Straight-line fallback below 3 points.
+      const _jnEqSmooth = pts => {
+        // Straight segment: "M x,y x,y" (implicit lineto) keeps the exact
+        // point list the single-session render-state test pins.
+        if (pts.length < 3) return 'M' + pts.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
+        let d = 'M' + pts[0][0] + ',' + pts[0][1];
+        for (let i = 0; i < pts.length - 2; i++) {
+          const mx = (pts[i][0] + pts[i + 1][0]) / 2, my = (pts[i][1] + pts[i + 1][1]) / 2;
+          d += 'Q' + pts[i][0] + ',' + pts[i][1] + ' ' + mx + ',' + my;
+        }
+        const n = pts.length;
+        return d + 'Q' + pts[n - 2][0] + ',' + pts[n - 2][1] + ' ' + pts[n - 1][0] + ',' + pts[n - 1][1];
+      };
+      const linePts = values.map((v, i) => [+x(i).toFixed(1), +y(v.value).toFixed(1)]);
+      // Running peak of the real cumulative series -- the area shades the
+      // genuine gap between "here" and "the best it's been so far", i.e.
+      // actual drawdown, not a flat fill down to zero.
+      let _peakRunning = -Infinity;
+      const peakPts = values.map((v, i) => { _peakRunning = Math.max(_peakRunning, v.value); return [+x(i).toFixed(1), +y(_peakRunning).toFixed(1)]; });
+      const linePath = _jnEqSmooth(linePts);
+      const areaPath = linePath + 'L' + peakPts.slice().reverse().map(p => p.join(',')).join('L') + 'Z';
+      const finalVal = values[values.length - 1].value;
+      const lineCls = flatRange ? 'flat' : (finalVal > 0 ? 'up' : (finalVal < 0 ? 'down' : 'flat'));
       const interactivePoints = values.slice(1).map((v, index) => ({...v, x:x(index + 1)}));
       equity.innerHTML = '<svg viewBox="0 0 700 205" role="img" aria-label="Interactive cumulative P and L from ' + _jnEsc(days[0]) + ' through ' + _jnEsc(days[days.length-1]) + '">' +
         '<line class="jn-eq-grid" x1="48" y1="34" x2="680" y2="34"></line><line class="jn-eq-grid" x1="48" y1="109" x2="680" y2="109"></line><line class="jn-eq-grid" x1="48" y1="184" x2="680" y2="184"></line>' +
         '<text class="jn-eq-axis" x="2" y="38">' + _jnEsc(_jnMoney(max)) + '</text><text class="jn-eq-axis" x="18" y="188">' + _jnEsc(_jnMoney(min)) + '</text>' +
-        '<polygon class="jn-eq-area" points="' + area + '"></polygon><polyline class="jn-eq-line" points="' + points + '"></polyline>' +
+        '<path class="jn-eq-area" d="' + areaPath + '"></path><path class="jn-eq-line ' + lineCls + '" d="' + linePath + '"></path>' +
         '<line class="jn-eq-guide" x1="48" y1="28" x2="48" y2="184" hidden></line>' +
         '<rect class="jn-eq-hit" x="48" y="28" width="632" height="156"></rect>' +
         values.map((v,i) => '<circle class="jn-eq-dot" cx="' + x(i).toFixed(1) + '" cy="' + y(v.value).toFixed(1) + '" r="3"' + (i ? ' data-eq-index="' + (i - 1) + '" tabindex="0" role="button" aria-label="' + _jnEsc(v.date + ', session P and L ' + _jnMoney(v.sessionPnl) + ', cumulative P and L ' + _jnMoney(v.value)) + '"' : '') + '><title>' + _jnEsc(v.date + ' · ' + _jnMoney(v.value)) + '</title></circle>').join('') + '</svg>' +
@@ -3245,6 +4590,12 @@ function _jnRenderDashboard(rows, allTrades, accounts) {
       }
     }
   }
+
+  // Guarded like _jnBindEquityInteraction: the render-state test harness
+  // loads only the core renderers, and these panels are optional extras.
+  if (typeof _jnRenderUnderwater === 'function') _jnRenderUnderwater(days, daily);
+  if (typeof _jnRenderMonteCarlo === 'function') _jnRenderMonteCarlo(rows);
+  if (typeof _jnRenderHeatmap === 'function') _jnRenderHeatmap(days, daily);
 
   const recentDays = days.slice(-9);
   setText('jnDashDailyMeta', recentDays.length ? recentDays.length + ' sessions' : 'No sessions');
@@ -3317,11 +4668,19 @@ function _jnRenderDashboard(rows, allTrades, accounts) {
   const modelTotals = {}, modelCounts = {};
   rows.forEach(t => { const m=String(t.setup_type||'').toUpperCase(); if(models.indexOf(m)>=0){modelTotals[m]=(modelTotals[m]||0)+_jnPnl(t);modelCounts[m]=(modelCounts[m]||0)+1;} });
   const modelMax = Math.max(1,...models.map(m=>Math.abs(modelTotals[m]||0)));
-  setHtml('jnModels', models.map(m => '<div class="jn-model-row"><span>' + (m==='POWELL_10AM'?'Powell 10AM':m) + ' · n=' + (modelCounts[m]||0) + '</span><b class="' + _jnPnlClass(modelTotals[m]||0) + '">' + (modelCounts[m] ? _jnEsc(_jnMoney(modelTotals[m])) : '—') + '</b><div class="jn-model-track"><div class="jn-model-fill" style="width:' + (modelCounts[m] ? Math.abs(modelTotals[m])/modelMax*100 : 0).toFixed(1) + '%"></div></div></div>').join(''));
+  const modelHtml = models.map(m => '<div class="jn-model-row"><span>' + (m==='POWELL_10AM'?'Powell 10AM':m) + ' · n=' + (modelCounts[m]||0) + '</span><b class="' + _jnPnlClass(modelTotals[m]||0) + '">' + (modelCounts[m] ? _jnEsc(_jnMoney(modelTotals[m])) : '—') + '</b><div class="jn-model-track"><div class="jn-model-fill" style="width:' + (modelCounts[m] ? Math.abs(modelTotals[m])/modelMax*100 : 0).toFixed(1) + '%"></div></div></div>').join('');
+  // Same population split by instrument and direction, so the panel shows
+  // where results actually came from even before any trade carries a model tag.
+  const split = (fn) => { const g = {}; rows.forEach(t => { const k = fn(t); if (!k) return; g[k] = g[k] || {n:0, net:0}; g[k].n++; g[k].net += _jnPnl(t); }); return g; };
+  const splitHtml = (title, g) => { const ks = Object.keys(g).sort((x, y) => g[y].n - g[x].n); if (!ks.length) return '';
+    const mx = Math.max(1, ...ks.map(k => Math.abs(g[k].net)));
+    return '<div class="jn-split"><div class="jn-split-h">' + title + '</div>' + ks.map(k => '<div class="jn-split-r"><span>' + _jnEsc(k) + ' · n=' + g[k].n + '</span><b class="' + _jnPnlClass(g[k].net) + '">' + _jnEsc(_jnMoney(g[k].net)) + '</b><div class="jn-week-track"><div class="jn-week-fill ' + _jnPnlClass(g[k].net) + '" style="width:' + (Math.abs(g[k].net) / mx * 100).toFixed(1) + '%"></div></div></div>').join('') + '</div>'; };
+  setHtml('jnModels', modelHtml + (rows.length ? '<div class="jn-splits">' + splitHtml('By instrument', split(t => String(t.ticker || '').trim().toUpperCase())) + splitHtml('By direction', split(t => _jnDir(t))) + '</div>' : ''));
 }
 
 function renderJournal(data) {
   _journalData = data;
+  if (typeof _mcCoreRender === 'function') setTimeout(_mcCoreRender, 0);
   // Personal records are the default performance population. Entries emitted
   // by the retired execution subsystem remain available as a labelled archive
   // but can no longer silently alter the user's performance figures.
@@ -3457,7 +4816,7 @@ function renderJournal(data) {
 // Honest failure state for every Journal region.
 function _jnRenderFailure(msg) {
   const text = msg || 'Journal unavailable — the last request failed.';
-  ['jnNetPnl', 'jnWeekPnl', 'jnProfitFactor', 'jnAvgWL', 'jnWinRate'].forEach(id => {
+  ['jnNetPnl', 'jnWeekPnl', 'jnProfitFactor', 'jnAvgWL', 'jnWinRate', 'jnExpectancy', 'jnMaxDd'].forEach(id => {
     const v = document.getElementById(id), s = document.getElementById(id + 'Sub');
     if (v) { v.textContent = '—'; v.className = 'v'; }
     if (s) s.textContent = 'Unavailable';
@@ -3528,7 +4887,7 @@ function renderSignalFeed(data) {
       <span class="sf-time">${timeStr}</span>
       <span class="sf-symbol">${sym}</span>
       <span class="sf-cmd ${cmdKey}">${s.nova_cmd || 'WAIT'}</span>
-      ${dir ? `<span style="font-family:'Space Mono',monospace;font-size:9px;color:${dir==='LONG'?'var(--green)':'var(--red)'}">${dirIcon} ${dir}</span>` : ''}
+      ${dir ? `<span style="font-family:var(--font-mono);font-size:9px;color:${dir==='LONG'?'var(--green)':'var(--red)'}">${dirIcon} ${dir}</span>` : ''}
     </div>
     <span class="sf-grade ${grade}">Grade ${grade}${sessQ ? ` · Q${sessQ}` : ''}</span>
   </div>
@@ -3584,11 +4943,11 @@ function renderTradeDetail(data, idx) {
 
   // Header
   document.getElementById(\'jtdTitle\').innerHTML =
-    `<span style="font-family:\'Rajdhani\',sans-serif;font-size:18px;font-weight:700">${t.ticker||\'—\'}</span>` +
+    `<span style="font-family:var(--font-display);font-size:18px;font-weight:700">${t.ticker||\'—\'}</span>` +
     `<span style="color:${dirColor};font-weight:700">${dirIcon} ${dir}</span>` +
-    (t.setup_type ? `<span style="font-family:\'Space Mono\',monospace;font-size:9px;color:var(--muted2)">${t.setup_type.replace(/_/g,\' \')}</span>` : \'\') +
-    (grade ? `<span style="font-family:\'Space Mono\',monospace;font-size:9px;color:var(--gold)">Grade ${grade}</span>` : \'\') +
-    `<span style="font-family:\'Space Mono\',monospace;font-size:9px;color:${pnlColor};font-weight:700">${pnlStr}</span>`;
+    (t.setup_type ? `<span style="font-family:var(--font-mono);font-size:9px;color:var(--muted2)">${t.setup_type.replace(/_/g,\' \')}</span>` : \'\') +
+    (grade ? `<span style="font-family:var(--font-mono);font-size:9px;color:var(--gold)">Grade ${grade}</span>` : \'\') +
+    `<span style="font-family:var(--font-mono);font-size:9px;color:${pnlColor};font-weight:700">${pnlStr}</span>`;
 
   let html = \'\';
 
@@ -3706,7 +5065,7 @@ function _novaReviewError(msg) {
   // or trade-detail modal, unlike writing into a nova-gen-/nova-body- element.
   const el = document.createElement(\'div\');
   el.textContent = msg;
-  el.style.cssText = \'position:fixed;bottom:20px;right:20px;z-index:2000;background:rgba(192,57,43,.95);color:#fff;padding:10px 16px;border-radius:8px;font-family:"Space Mono",monospace;font-size:11px;max-width:360px;box-shadow:0 4px 16px rgba(0,0,0,.3)\';
+  el.style.cssText = \'position:fixed;bottom:20px;right:20px;z-index:2000;background:rgba(192,57,43,.95);color:#fff;padding:10px 16px;border-radius:8px;font-family:var(--font-mono);font-size:11px;max-width:360px;box-shadow:0 4px 16px rgba(0,0,0,.3)\';
   document.body.appendChild(el);
   setTimeout(() => el.remove(), 6000);
 }
@@ -4330,10 +5689,27 @@ function _mkRenderRail(risk, session) {
   set('mkMarketRisk', badge((risk || {}).market_news_risk));
   const ep = document.getElementById('mkEventPhase');
   if (ep) {
-    const phase = (risk || {}).event_phase || '—';
-    const nxt = (risk || {}).next_event || '';
-    ep.innerHTML = _mkEsc(phase) + '<small id="mkNextEvent">' + _mkEsc(nxt) + '</small>';
+    ep.textContent = (risk || {}).event_phase || '—';
   }
+  const warnings = Array.isArray((risk || {}).active_warnings) ? risk.active_warnings : [];
+  const note = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = value || ''; };
+  note('mkMacroNote', (risk || {}).red_folder_week ? 'red-folder week' : '');
+  note('mkHeadlineNote', warnings[1] || (risk || {}).last_headline || '');
+  note('mkMarketNote', warnings[0] || (risk || {}).last_market_headline || '');
+  note('mkEventNote', String((risk || {}).event_phase || '').toUpperCase() === 'NONE' ? 'no event in progress' : 'event timing active');
+  const events = (((_lastDashData || {}).calendar || {}).events || []).filter(e =>
+    typeof e.minutes_to_event === 'number' && e.minutes_to_event >= 0)
+    .sort((a, b) => a.minutes_to_event - b.minutes_to_event);
+  const next = events[0] || null;
+  const count = document.getElementById('mkNextEventCount');
+  const nextEl = document.getElementById('mkNextEvent');
+  if (count) {
+    const m = next ? next.minutes_to_event : null;
+    count.textContent = m == null ? '—' : (m < 60 ? m + 'm' : (m < 2880 ? Math.floor(m / 60) + 'h ' + (m % 60) + 'm' : Math.floor(m / 1440) + 'd'));
+  }
+  if (nextEl) nextEl.textContent = next
+    ? (next.title || 'Scheduled event') + (next.time_et ? ' · ' + next.time_et + ' ET' : '')
+    : ((risk || {}).next_event || 'No scheduled event');
 }
 
 function _mkRenderPulse() {
@@ -4610,7 +5986,8 @@ function _mkRenderNews(dash) {
   });
   const dayName = ds => {
     const parts = ds.split('-').map(Number);
-    const dt = new Date(parts[0], parts[1] - 1, parts[2]);
+    // noon UTC is the same calendar day in New York whatever the browser's own zone
+    const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2], 12));
     return new Intl.DateTimeFormat('en-US', {weekday:'short', month:'short', day:'numeric', timeZone:'America/New_York'}).format(dt);
   };
   const redWeek = riskState.red_folder_week === true;
@@ -4815,6 +6192,544 @@ function _mkRenderProv() {
     item('Risk', 'News Guard');
 }
 
+function _mkRenderField(dash) {
+  const host = document.getElementById('mkField');
+  const meta = document.getElementById('mkFieldMeta');
+  const focus = document.getElementById('mkFieldFocus');
+  if (!host) return;
+  const st = _mkQuoteState();
+  const rows = (_mkQuotes || []).slice().sort((a, b) => (_mkPctNum(a.pct) || 0) - (_mkPctNum(b.pct) || 0));
+  if (meta) meta.textContent = rows.length + ' instrument' + (rows.length === 1 ? '' : 's') + ' · sorted by session move';
+  const wm = (dash || {}).what_matters_now || {};
+  const watch = Array.isArray(wm.watch) ? wm.watch.map(_mkNorm) : [];
+  if (focus) focus.innerHTML = wm.headline
+    ? '<span class="label">FOCUS</span><b>' + _mkEsc(wm.headline) + '</b><em>' +
+      (watch.length ? 'watch ' + watch.map(_mkEsc).join(' · ') : _mkEsc(wm.focus_reason || '')) + '</em>'
+    : '<span class="label">FOCUS</span><b>No dominant cross-asset force detected</b>';
+  if (st === 'loading') { host.innerHTML = '<div class="mk-skel-rows"><i></i><i></i><i></i></div>'; return; }
+  if (st === 'error' || st === 'empty') {
+    host.innerHTML = '<div class="mk-note"><b>Cross-asset field ' + (st === 'error' ? 'unavailable' : 'empty') + '</b>No move is drawn without a returned price.</div>';
+    return;
+  }
+  const scale = Math.max.apply(null, rows.map(r => Math.abs(_mkPctNum(r.pct) || 0)).concat([0.01]));
+  const old = _mkFieldPrev;
+  const first = Object.keys(old).length === 0;
+  host.innerHTML = rows.map(r => {
+    const sym = _mkNorm(r.symbol), value = _mkPctNum(r.pct) || 0;
+    const prev = old[sym], dir = value > 0 ? 'up' : (value < 0 ? 'dn' : 'flat');
+    const flipped = prev != null && prev !== 0 && value !== 0 && Math.sign(prev) !== Math.sign(value);
+    const start = first || prev == null ? Math.abs(value) / scale * 50 : Math.abs(prev) / _mkFieldScale * 50;
+    const end = Math.abs(value) / scale * 50;
+    return '<div class="mk-field-row' + (watch.indexOf(sym) !== -1 ? ' watch' : '') + (flipped ? ' sign-flip' : '') + '" data-mk-field="' + _mkEsc(sym) + '" data-start="' + (prev == null ? value : prev) + '" data-end="' + value + '" data-width="' + end.toFixed(2) + '">' +
+      '<span class="sym">' + _mkEsc(sym) + '</span><span class="mk-field-track"><i class="mk-field-bar ' + dir + '" style="width:' + Math.min(50, start).toFixed(2) + '%"></i></span>' +
+      '<span class="mk-field-pct ' + dir + '">' + (value > 0 ? '+' : '') + value.toFixed(2) + '%</span>' +
+      '<span class="mk-field-price">' + _mkFmt(r.last, 2) + '</span></div>';
+  }).join('');
+  const animate = !first && typeof requestAnimationFrame === 'function';
+  if (animate) requestAnimationFrame(() => {
+    host.querySelectorAll('[data-mk-field]').forEach(row => {
+      const bar = row.querySelector('.mk-field-bar'), value = row.querySelector('.mk-field-pct');
+      if (bar) bar.style.width = row.dataset.width + '%';
+      if (!value) return;
+      const start = Number(row.dataset.start), end = Number(row.dataset.end), began = performance.now();
+      const tick = now => {
+        const p = Math.min(1, (now - began) / 550), n = start + (end - start) * (1 - Math.pow(1 - p, 3));
+        value.textContent = (n > 0 ? '+' : '') + n.toFixed(2) + '%';
+        if (p < 1) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+  });
+  _mkFieldPrev = rows.reduce((out, r) => { out[_mkNorm(r.symbol)] = _mkPctNum(r.pct) || 0; return out; }, {});
+  _mkFieldScale = scale;
+}
+
+let _mkWireLiqBooted = false;
+function _mkLvlName(label) {
+  const l = String(label || '');
+  const map = {monthly_open:'MO OPEN', weekly_open:'WK OPEN', daily_open:'DAY OPEN'};
+  return map[l.toLowerCase()] || l.replace(/_/g, ' ').toUpperCase();
+}
+
+function _mkWireTime(epochSeconds) {
+  const d = epochSeconds ? new Date(Number(epochSeconds) * 1000) : new Date();
+  if (isNaN(d.getTime())) return '—';
+  try { return d.toLocaleTimeString('en-US', {timeZone:'America/New_York', hour:'2-digit', minute:'2-digit', hour12:false}); }
+  catch (e) { return '—'; }
+}
+
+function _mkCollectWire(dash) {
+  if (!dash) return;
+  const initial = !_mkWireBootstrapped, added = [];
+  const observe = (key, signature, item, showInitial, boot) => {
+    const had = Object.prototype.hasOwnProperty.call(_mkWireSourceState, key);
+    const prior = _mkWireSourceState[key];
+    _mkWireSourceState[key] = signature;
+    if (boot === undefined ? initial : boot) { if (showInitial) added.push({...item, animate:false}); return; }
+    if ((!had || prior !== signature) && item) added.push({...item, animate:true});
+  };
+  const risk = dash.risk || {};
+  [['macro_risk','Macro'],['headline_risk','Headline'],['market_news_risk','Market']].forEach(([field, label]) => {
+    const value = String(risk[field] || '').trim();
+    if (value) observe('risk:' + field, value, {type:'risk', tag:'RISK', time:_mkWireTime(), text:label + ' risk · ' + value.toUpperCase()}, true);
+  });
+  (Array.isArray(risk.active_warnings) ? risk.active_warnings : []).forEach(w => {
+    const text = String(w || '').trim();
+    if (text) observe('warning:' + text, text, {type:'risk', tag:'RISK', time:_mkWireTime(), text}, true);
+  });
+  const sig = dash.session_significance || {};
+  if (sig.label) {
+    const signature = [sig.label, sig.nq_points, sig.es_points].join('|');
+    const moves = ['NQ ' + _mkSigned(sig.nq_points, 1) + ' pts', 'ES ' + _mkSigned(sig.es_points, 1) + ' pts'].join(' · ');
+    observe('session', signature, {type:'sess', tag:'SESS', time:_mkWireTime(), text:String(sig.label).replace('NOTABLE','Notable') + ' · ' + moves}, true);
+  }
+  const lq = ((_lastLiquidity || {}).nq) || {};
+  const levels = Array.isArray(lq.levels) ? lq.levels : [];
+  const liqBoot = !_mkWireLiqBooted;
+  // distance_pts = level - price: positive means the level sits above price
+  const where = d => _mkFmt(Math.abs(Number(d || 0)), 1) + ' pts ' + (Number(d || 0) >= 0 ? 'above' : 'below');
+  levels.forEach(level => {
+    const label = String(level.label || 'Level'), status = String(level.status || '').toUpperCase();
+    const key = 'liquidity:' + label, previous = _mkWireSourceState[key];
+    const text = _mkLvlName(label) + ' ' + _mkFmt(level.price, 2) + ' ' + status.toLowerCase() + ' · ' + where(level.distance_pts);
+    observe(key, status + '|' + level.price, {type:'liq', tag:'LIQ', time:_mkWireTime(), text}, status === 'SWEPT', liqBoot);
+    if (!liqBoot && previous && previous.indexOf('UNTAPPED|') === 0 && status === 'SWEPT') _mkJustSwept[label] = true;
+  });
+  const draw = lq.primary_draw;
+  if (draw && draw.label) {
+    const signature = [draw.label, draw.price, draw.status].join('|');
+    observe('liquidity:draw', signature, {type:'liq', tag:'LIQ', time:_mkWireTime(), text:'Primary draw · ' + _mkLvlName(draw.label) + ' ' + _mkFmt(draw.price, 2) + ' ' + String(draw.status || '').toLowerCase() + ' · ' + where(draw.distance_pts)}, true, liqBoot);
+  }
+  if (levels.length) _mkWireLiqBooted = true;
+  const events = (((dash || {}).calendar || {}).events || []).slice();
+  events.forEach(e => {
+    const identity = [e.date, e.time_et, e.title].join('|'), actual = String(e.actual == null ? 'Pending' : e.actual);
+    const released = actual.trim() && actual.toLowerCase() !== 'pending' && actual !== '—';
+    observe('release:' + identity, actual, {type:'cal', tag:'CAL', time:e.time_et || _mkWireTime(), text:(e.currency ? e.currency + ' · ' : '') + (e.title || 'Economic release') + ' actual ' + actual + (e.forecast ? ' · forecast ' + e.forecast : '')}, initial && released);
+  });
+  const next = events.filter(e => typeof e.minutes_to_event === 'number' && e.minutes_to_event >= 0).sort((a,b) => a.minutes_to_event - b.minutes_to_event)[0];
+  if (next) {
+    const identity = [next.date, next.time_et, next.title].join('|'), m = next.minutes_to_event;
+    const cd = m < 60 ? m + 'm' : (m < 2880 ? Math.floor(m / 60) + 'h ' + (m % 60) + 'm' : Math.floor(m / 1440) + 'd');
+    observe('calendar:next', identity, {type:'cal', tag:'CAL', time:_mkWireTime(), text:'Next · ' + (next.title || 'Scheduled event') + (next.time_et ? ' ' + next.time_et + ' ET' : '') + ' · in ' + cd}, true);
+  }
+  (Array.isArray(dash.news) ? dash.news : []).forEach(n => {
+    const identity = String(n.url || n.headline || n.id || '').trim();
+    if (!identity) return;
+    const signature = [n.headline, n.summary, n.severity, n.published_at].join('|');
+    observe('news:' + identity, signature, {type:'news', tag:'NEWS', time:_mkWireTime(n.published_at), text:String(n.headline || 'Untitled headline')}, true);
+  });
+  if (initial) _mkWireItems = added.slice(-30).reverse();
+  else if (added.length) _mkWireItems = added.reverse().concat(_mkWireItems).slice(0, 30);
+  _mkWireBootstrapped = true;
+}
+
+function _mkRenderWire(dash) {
+  const host = document.getElementById('mkWire');
+  if (!host) return;
+  _mkCollectWire(dash);
+  if (!_mkWireItems.length) { host.innerHTML = '<div class="mk-note"><b>No wire events yet</b>The current payload contains no headline, warning, release, session move, or liquidity change.</div>'; return; }
+  host.innerHTML = _mkWireItems.map(item => '<div class="mk-wire-row' + (item.animate ? ' is-new' : '') + '">' +
+    '<span class="mk-wire-time">' + _mkEsc(item.time) + '</span><span class="mk-wire-tag ' + _mkEsc(item.type) + '">' + _mkEsc(item.tag) + '</span>' +
+    '<span class="mk-wire-text">' + _mkEsc(item.text) + '</span></div>').join('');
+  _mkWireItems.forEach(item => { item.animate = false; });
+}
+
+function _mkRenderLiquidityMap() {
+  const host = document.getElementById('mkLiquidityMap');
+  const meta = document.getElementById('mkLiquidityMeta');
+  if (!host) return;
+  const nq = ((_lastLiquidity || {}).nq) || null;
+  if (!nq || nq.price == null) { host.innerHTML = '<div class="mk-note"><b>Liquidity map unavailable</b>No NQ price reference was returned.</div>'; if (meta) meta.textContent = 'unavailable'; return; }
+  const levels = (Array.isArray(nq.levels) ? nq.levels.slice() : []);
+  const rows = levels.concat([{label:'NQ NOW', price:nq.price, status:'NOW', distance_pts:0}]).sort((a,b) => Number(b.price || 0) - Number(a.price || 0));
+  const max = Math.max.apply(null, levels.map(l => Math.abs(Number(l.distance_pts || 0))).concat([1]));
+  const draw = nq.primary_draw && nq.primary_draw.label ? ' · draw ' + nq.primary_draw.label : '';
+  if (meta) meta.textContent = levels.filter(l => String(l.status).toUpperCase() === 'UNTAPPED').length + ' untapped · ' + levels.filter(l => String(l.status).toUpperCase() === 'SWEPT').length + ' swept' + draw;
+  host.innerHTML = rows.map(level => {
+    const label = _mkLvlName(level.label);
+    const status = String(level.status || '').toUpperCase(), cls = status === 'NOW' ? 'now' : status.toLowerCase();
+    const dist = Number(level.distance_pts || 0), width = Math.abs(dist) / max * 100;
+    return '<div class="mk-liq-row ' + cls + (_mkJustSwept[level.label] ? ' just-swept' : '') + '">' +
+      '<span class="mk-liq-name">' + _mkEsc(label) + '</span><span class="mk-liq-status">' + (status === 'NOW' ? '' : _mkEsc(status.toLowerCase())) + '</span>' +
+      '<span class="mk-liq-price">' + _mkFmt(level.price, 2) + '</span><span class="mk-liq-track"><i style="width:' + width.toFixed(1) + '%"></i></span>' +
+      '<span class="mk-liq-distance">' + (status === 'NOW' ? '' : (dist > 0 ? '+' : '') + _mkFmt(dist, 1)) + '</span></div>';
+  }).join('');
+  _mkJustSwept = {};
+  _mkLiquidityPrev = levels.reduce((out, level) => { out[level.label] = String(level.status || '').toUpperCase(); return out; }, {});
+}
+
+function _mkRenderDrivers(dash) {
+  const host = document.getElementById('mkDrivers');
+  if (!host) return;
+  const movers = (dash || {}).market_movers_engine || {};
+  const render = item => '<div class="mk-driver"><b>' + _mkEsc(item.ticker || '—') + '</b><span>' + _mkEsc(item.catalyst || item.company || 'Driver') +
+    (item.impact ? '<i>' + _mkEsc(String(item.impact).toUpperCase()) + '</i>' : '') + '<em>' + _mkEsc(item.why_it_matters || '') + '</em></span></div>';
+  const leaders = Array.isArray(movers.leaders) ? movers.leaders : [], threats = Array.isArray(movers.threats) ? movers.threats : [];
+  host.innerHTML = leaders.length || threats.length
+    ? leaders.map(render).join('') + (threats.length ? '<div class="mk-driver-sub">Threats</div>' + threats.map(render).join('') : '')
+    : '<div class="mk-note"><b>No index drivers returned</b>The market movers engine has not produced a current list.</div>';
+}
+
+// ════════ MARKETS: News field (galaxy) + Now reading + Thought stream ════════
+// Every star is one item NOVA read this cycle: headlines, calendar events,
+// NQ liquidity levels, cross-asset quotes, index drivers and risk warnings,
+// grouped by what they move. Nothing is invented: an empty source draws no
+// stars. A gold beam marks the item NOVA is reading; the Now reading panel
+// shows it as text and the Thought stream logs each read and each new item.
+// Timing runs on requestAnimationFrame only (no timers), and only while the
+// News page is visible. Reduced motion: a still field, no auto-advance.
+const _GX_CL = {
+  macro:{name:'MACRO DATA', feeds:'macro risk · event phase'},
+  fed:{name:'FED & RATES', feeds:'rates · dollar · macro risk'},
+  mega:{name:'MEGACAP DRIVERS', feeds:'index drivers · NQ bias'},
+  liq:{name:'NQ LIQUIDITY', feeds:'thesis · structure'},
+  xa:{name:'CROSS-ASSET', feeds:'market reality'},
+  cmd:{name:'ENERGY & METALS', feeds:'cross-asset · inflation read'},
+  risk:{name:'RISK', feeds:'risk posture'},
+  mkt:{name:'MARKETS', feeds:'headline risk'},
+};
+const _GX_SLOTS = ['macro', 'fed', 'mega', 'liq', 'xa', 'cmd', 'risk', 'mkt'];
+const _GX_TERMS = new Set(['nq','es','spx','pmi','ism','jolts','cpi','pce','gdp','payrolls','yield','yields','fed','fomc','powell','nasdaq','ai','opec','opec+',
+  'vix','dollar','dxy','gold','oil','crude','nvda','msft','amzn','aapl','meta','tsla','googl','cloud','capex','tariff','tariffs','inflation','untapped','swept']);
+const _GX_LEVELS = new Set(['pdh','pdl','pwh','pwl','onh','onl','mo','open']);
+const _gx = {items:[], sig:'', prevSig:null, kinds:{}, queue:[], qi:0, cur:null, readT:0, nextAt:0, raf:0,
+  lines:[], linesDirty:false, cycleAt:null, typed:null, bound:false, W:0, H:0, rot:.25, last:0, dust:null};
+
+function _gxHash(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619); return h >>> 0; }
+function _gxRng(seed) { let s = (seed % 2147483646) + 1; return () => (s = s * 16807 % 2147483647) / 2147483647; }
+function _gxClassify(text) {
+  const t = String(text || '').toLowerCase();
+  if (/fed|fomc|powell|rate cut|rate hike|yield|treasur|bond|dollar/.test(t)) return 'fed';
+  if (/nvidia|nvda|microsoft|msft|apple|aapl|amazon|amzn|meta |alphabet|google|tesla|tsla|broadcom|megacap|magnificent|chipmaker|semiconductor/.test(t)) return 'mega';
+  if (/oil|opec|crude|gold|silver|copper|energy|natural gas/.test(t)) return 'cmd';
+  if (/cpi|pce|pmi|ism|payroll|jobs report|gdp|inflation|retail sales|jolts|jobless|unemployment|factory|manufacturing/.test(t)) return 'macro';
+  if (/war|sanction|tariff|attack|missile|geopolit|shutdown|default|crisis|selloff|sell-off|volatility|vix/.test(t)) return 'risk';
+  return 'mkt';
+}
+function _gxEt(d) {
+  try { return (d || new Date()).toLocaleTimeString('en-US', {timeZone:'America/New_York', hour12:false}); } catch (e) { return ''; }
+}
+
+function _gxBuild(dash) {
+  const out = [];
+  const add = it => { it.key = it.kind + '|' + it.id; out.push(it); };
+  const nowS = Date.now() / 1000;
+  (Array.isArray(dash.news) ? dash.news : []).slice(0, 40).forEach(n => {
+    const h = String(n.headline || n.title || '').trim();
+    if (!h) return;
+    const sev = String(n.severity || n.impact || '').toLowerCase();
+    const pub = Number(n.published_at || 0);
+    add({id: String(n.url || h), sig: h, kind:'NEWS', cl:_gxClassify(h + ' ' + (n.summary || '')), src:String(n.source || 'News feed').toUpperCase(),
+      title:h, body:String(n.summary || h).slice(0, 340), w: sev === 'high' ? 2.8 : (sev === 'medium' ? 2 : 1.4),
+      tone: sev === 'high' ? 'gold' : 'cream', age: pub ? Math.min(1, Math.max(0, nowS - pub) / 21600) : .5});
+  });
+  const cal = dash.calendar || {};
+  (Array.isArray(cal.events) ? cal.events : []).forEach(e => {
+    const m = e.minutes_to_event;
+    if (typeof m !== 'number' || m < -1440 || m > 10080) return;
+    const imp = String(e.importance || e.impact || 'low').toLowerCase();
+    const act = e.actual == null ? '' : String(e.actual);
+    const released = act && act.toLowerCase() !== 'pending' && act !== '—';
+    const name = (e.currency ? e.currency + ' · ' : '') + (e.title || 'Economic event');
+    add({id: [e.date, e.time_et, e.title].join('|'), sig: released ? act : 'pending', kind:'CAL', cl: /fed|fomc|powell|speaks|speech/i.test(e.title || '') ? 'fed' : 'macro',
+      src:String(cal.source || 'Calendar').toUpperCase(), title: name + (released ? ' · actual ' + act : ''),
+      body: (e.title || 'Event') + ' on ' + String(e.date || '').slice(5).replace('-', '/') + ' at ' + (e.time_et || 'all day') + ' ET. Forecast ' + (e.forecast || '—') + ', previous ' + (e.previous || '—') + ', actual ' + (released ? act : 'pending') + '. Impact ' + imp + '.',
+      w: imp === 'high' ? 3 : (imp === 'medium' ? 2 : 1.1), tone: imp === 'high' ? 'red' : (imp === 'medium' ? 'gold' : 'cream'), age: Math.min(1, Math.abs(m) / 4320)});
+  });
+  const lq = ((_lastLiquidity || {}).nq) || {};
+  const draw = (lq.primary_draw || {}).label;
+  (Array.isArray(lq.levels) ? lq.levels : []).forEach(l => {
+    const nm = (typeof _mkLvlName === 'function') ? _mkLvlName(l.label) : String(l.label || 'Level');
+    const st = String(l.status || '').toLowerCase(), d = Number(l.distance_pts || 0);
+    add({id: String(l.label), sig: st, kind:'LIQ', cl:'liq', src:'NOVA LIQUIDITY', title: nm + ' ' + _mkFmt(l.price, 2) + ' · ' + st,
+      body: nm + ' at ' + _mkFmt(l.price, 2) + ' is ' + st + ', ' + _mkFmt(Math.abs(d), 1) + ' pts ' + (d >= 0 ? 'above' : 'below') + ' NQ ' + _mkFmt(lq.price, 2) + '.' + (draw === l.label ? ' This is the primary draw.' : ''),
+      w: draw === l.label ? 3 : 1.6, tone: st === 'swept' ? 'dim' : 'gold', age: .2});
+  });
+  const seen = {};
+  (_mkQuotes || []).forEach(q => {
+    const sym = _mkNorm(q.symbol), pct = _mkPctNum(q.pct);
+    if (!sym || seen[sym] || pct == null || q.last == null) return;
+    seen[sym] = 1;
+    const cl = ['OIL', 'GOLD', 'SILVER', 'COPPER', 'NATGAS'].indexOf(sym) !== -1 ? 'cmd' : (['US10Y', 'DXY', 'TNX'].indexOf(sym) !== -1 ? 'fed' : 'xa');
+    const inverse = sym === 'VIX';
+    add({id: sym, sig: pct > 0 ? 'up' : (pct < 0 ? 'dn' : 'flat'), kind:'PX', cl, src:'FUTURES PULSE', title: sym + ' ' + _mkFmt(q.last, 2) + ' ' + (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%',
+      body: sym + ' last ' + _mkFmt(q.last, 2) + ', ' + (pct >= 0 ? 'up ' : 'down ') + Math.abs(pct).toFixed(2) + '% on the session.',
+      w: 1 + Math.min(2, Math.abs(pct) * 1.4), tone: (pct >= 0) !== inverse ? 'green' : 'red', age: .05});
+  });
+  const mv = dash.market_movers_engine || {};
+  const leaders = Array.isArray(mv.leaders) ? mv.leaders : [], threats = Array.isArray(mv.threats) ? mv.threats : [];
+  leaders.concat(threats).forEach((m, i) => {
+    if (!m || !m.ticker) return;
+    add({id: String(m.ticker), sig: String(m.impact || ''), kind:'DRV', cl:'mega', src:'MARKET MOVERS', title: m.ticker + ' · ' + (m.catalyst || m.company || 'driver'),
+      body: (m.company || m.ticker) + ' (' + m.ticker + '): ' + (m.catalyst || '') + '. ' + (m.why_it_matters || '') + (m.impact ? ' Impact ' + String(m.impact).toLowerCase() + '.' : ''),
+      w: /very/i.test(m.impact || '') ? 2.6 : 1.8, tone: i < leaders.length ? 'cream' : 'red', age: .3});
+  });
+  ((dash.risk || {}).active_warnings || []).forEach(wn => {
+    const t = String(wn || '').trim();
+    if (t) add({id: t, sig: t, kind:'RISK', cl:'risk', src:'RISK ENGINE', title: t, body: t + '. Flagged by the risk engine this cycle.', w: 2.4, tone:'red', age: .02});
+  });
+  return out;
+}
+
+function _gxPlace(it) {
+  const slot = _GX_SLOTS.indexOf(it.cl), a = slot / _GX_SLOTS.length * Math.PI * 2 + .3;
+  const r = _gxRng(_gxHash(it.key)), g = () => { let u = 0, v = 0; while (!u) u = r(); while (!v) v = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
+  const s = .12 + .04 * Math.min(1, it.w / 3);
+  it.p = {x: Math.cos(a) + g() * s, y: (slot % 2 ? -.12 : .12) + g() * s * .8, z: Math.sin(a) + g() * s};
+  it.tw = r() * 6.28;
+}
+
+function _mkRenderGalaxy(dash) {
+  if (!dash || !document.getElementById('mkGalaxy')) return;
+  if (!_gx.bound) {
+    _gx.bound = true;
+    document.addEventListener('click', e => { if (e.target.closest && e.target.closest('.tab-btn')) requestAnimationFrame(_gxKick); });
+    document.addEventListener('visibilitychange', _gxKick);
+    document.getElementById('mkGalaxy').addEventListener('click', _gxClick);
+  }
+  const items = _gxBuild(dash);
+  const sig = items.map(i => i.key + '=' + i.sig).join(';');
+  if (sig === _gx.sig) { _gxKick(); return; }
+  _gx.sig = sig;
+  const prev = _gx.prevSig, kinds = _gx.kinds, fresh = [];
+  const nextSig = {};
+  items.forEach(it => {
+    nextSig[it.key] = it.sig;
+    // a source's first appearance is its baseline (liquidity and quotes arrive on their own fetches)
+    if (prev && kinds[it.kind] && prev[it.key] !== it.sig) { it.fresh = true; it.age = 0; fresh.push(it); }
+  });
+  items.forEach(it => { kinds[it.kind] = true; _gxPlace(it); });
+  _gx.prevSig = nextSig;
+  _gx.items = items;
+  _gx.cycleAt = new Date();
+  _gx.queue = fresh.concat(items.filter(i => !i.fresh).sort((a, b) => (a.age - b.age) || (b.w - a.w)));
+  _gx.qi = 0; _gx.nextAt = 0;
+  fresh.slice(0, 6).forEach(it => { it.flyT = -1; _gxLog('NEW', 'n', String(it.src).toLowerCase() + ' · ' + it.title); });
+  const clusters = _GX_SLOTS.filter(k => items.some(i => i.cl === k)).length;
+  const meta = document.getElementById('mkGxMeta');
+  if (meta) meta.textContent = items.length ? items.length + ' items · ' + clusters + ' clusters' : 'no items';
+  const empty = document.getElementById('mkGxEmpty');
+  if (empty) {
+    empty.hidden = items.length > 0;
+    empty.textContent = items.length ? '' : 'Nothing to read yet. Stars appear as headlines, calendar events, levels and quotes arrive.';
+  }
+  if (!_gx.cur || items.indexOf(_gx.cur) === -1) _gx.cur = null;
+  _gxKick();
+}
+
+function _gxOn() {
+  const page = document.getElementById('page-news'), cv = document.getElementById('mkGalaxy');
+  return !!(page && cv && !document.hidden && page.classList.contains('active') && cv.clientWidth > 0);
+}
+function _gxReduce() { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }
+function _gxKick() {
+  if (!_gxOn()) return;
+  if (_gxReduce()) {
+    if (!_gx.cur && _gx.queue.length) _gxRead(_gx.queue[0], performance.now());
+    _gxFrame(performance.now(), true);
+    return;
+  }
+  if (!_gx.raf) _gx.raf = requestAnimationFrame(_gxFrame);
+}
+
+function _gxLog(tag, cls, text) {
+  _gx.lines.push('<div><span>' + _mkEsc(_gxEt()) + '</span><em class="' + cls + '">' + tag + '</em>' + _mkEsc(text) + '</div>');
+  if (_gx.lines.length > 24) _gx.lines.shift();
+  _gx.linesDirty = true;
+}
+
+function _gxRead(it, now) {
+  if (!it) return;
+  _gx.cur = it; _gx.readT = now;
+  const c = _GX_CL[it.cl] || _GX_CL.mkt;
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  set('mkReadSrc', it.src);
+  const tags = document.getElementById('mkReadTags');
+  if (tags) tags.innerHTML = (it.fresh ? '<span class="tag n">NEW</span>' : '') + '<span class="tag c">' + _mkEsc(c.name) + '</span><span class="tag">' + _mkEsc(it.kind) + '</span>';
+  set('mkReadTitle', it.title);
+  const idx = _gx.queue.indexOf(it) + 1 || 1, n = _gx.queue.length || 1;
+  set('mkReadN', 'item ' + idx + ' of ' + n);
+  set('mkReadCycle', _gx.cycleAt ? 'cycle ' + _gxEt(_gx.cycleAt) + ' ET' : '');
+  const bar = document.getElementById('mkReadBar');
+  if (bar) bar.style.width = (idx / n * 100).toFixed(1) + '%';
+  const words = String(it.body || '').split(' ').map(wd => {
+    const m = wd.match(/^([(]?)(.*?)([.,;:!?)]*)$/) || ['', '', wd, ''];
+    const bare = m[2].toLowerCase();
+    const cls = _GX_LEVELS.has(bare) ? 'chip g' : (_GX_TERMS.has(bare) ? 'chip' : '');
+    return cls ? _mkEsc(m[1]) + '<span class="' + cls + '">' + _mkEsc(m[2]) + '</span>' + _mkEsc(m[3]) : _mkEsc(wd);
+  });
+  _gx.typed = {words, k: _gxReduce() ? words.length : 0, t: now};
+  _gxType(now);
+  const feeds = document.getElementById('mkReadFeeds');
+  if (feeds) feeds.innerHTML = 'feeds <b>→ ' + _mkEsc(c.feeds.toUpperCase()) + '</b>';
+  _gxLog('READ', it.fresh ? 'n' : '', c.name.toLowerCase() + ' · ' + it.title);
+  _gx.linkAt = now + 1100; _gx.linkItem = it;
+}
+function _gxType(now) {
+  const ty = _gx.typed, el = document.getElementById('mkReadBody');
+  if (!ty || !el) return;
+  const k = Math.min(ty.words.length, ty.k);
+  el.innerHTML = '<span class="on">' + ty.words.slice(0, k).join(' ') + '</span> ' + ty.words.slice(k).join(' ');
+}
+
+function _gxClick(e) {
+  const cv = e.currentTarget, b = cv.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top;
+  let best = null, bd = 196;
+  _gx.items.forEach(it => { if (!it.q) return; const d = (it.q.x - x) * (it.q.x - x) + (it.q.y - y) * (it.q.y - y); if (d < bd) { bd = d; best = it; } });
+  if (!best) return;
+  const now = performance.now();
+  _gxRead(best, now);
+  _gx.nextAt = now + 6000;   // hold a clicked item a little longer
+  _gxKick();
+}
+
+const _GX_COL = {cream:[241,236,226], gold:[213,161,80], green:[119,203,128], red:[208,96,95], dim:[110,122,135]};
+const _GX_COL_L = {cream:[51,65,85], gold:[154,106,28], green:[47,125,58], red:[176,65,62], dim:[148,163,184]};
+
+function _gxFrame(now, still) {
+  _gx.raf = 0;
+  if (!_gxOn()) return;
+  const cv = document.getElementById('mkGalaxy'), g = cv.getContext('2d');
+  const dpr = Math.min(2, window.devicePixelRatio || 1), W = cv.clientWidth, H = cv.clientHeight;
+  if (W !== _gx.W || H !== _gx.H) { _gx.W = W; _gx.H = H; cv.width = W * dpr; cv.height = H * dpr; }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const light = document.documentElement.getAttribute('data-theme') === 'light';
+  const PAL = light ? _GX_COL_L : _GX_COL;
+  const dt = _gx.last ? Math.min(.05, (now - _gx.last) / 1000) : 0;
+  _gx.last = now;
+  if (!still) _gx.rot += dt * .035;
+  const t = now / 1000, rot = _gx.rot, cr = Math.cos(rot), sr = Math.sin(rot);
+  const proj = p => { const x = p.x * cr - p.z * sr, z = p.x * sr + p.z * cr, k = 3.4 / (3.4 + z + 1.1);
+    return {x: W * .5 + x * W * .40 * k, y: H * .5 + p.y * H * .42 * k + z * H * .30 * k, k, z}; };
+  // reading cadence
+  if (!still && _gx.queue.length && now >= _gx.nextAt) { _gxRead(_gx.queue[_gx.qi % _gx.queue.length], now); _gx.qi++; _gx.nextAt = now + 2600; }
+  if (_gx.linkItem && now >= _gx.linkAt) { const c = _GX_CL[_gx.linkItem.cl] || _GX_CL.mkt; _gxLog('LINK', 'l', _gx.linkItem.kind + ' → ' + c.feeds); _gx.linkItem = null; }
+  if (_gx.typed && _gx.typed.k < _gx.typed.words.length && now - _gx.typed.t > 45) { _gx.typed.k += 2; _gx.typed.t = now; _gxType(now); }
+  if (_gx.linesDirty) { const el = document.getElementById('mkStream'); if (el) el.innerHTML = _gx.lines.join(''); _gx.linesDirty = false; }
+
+  g.clearRect(0, 0, W, H);
+  g.globalCompositeOperation = light ? 'source-over' : 'lighter';
+  const glow = (x, y, r, col, a) => { if (r <= 0) return; const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, 'rgba(' + col + ',' + a + ')'); gr.addColorStop(.25, 'rgba(' + col + ',' + (a * .45) + ')'); gr.addColorStop(1, 'rgba(' + col + ',0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
+  if (!_gx.dust) { const r = _gxRng(91); _gx.dust = Array.from({length: 380}, () => ({x: (r() - .5) * 5, y: (r() - .5) * 3, z: (r() - .5) * 5, s: r()})); }
+  const dustCol = light ? '100,116,139' : '160,185,205';
+  _gx.dust.forEach(d => { const q = proj(d); g.fillStyle = 'rgba(' + dustCol + ',' + ((.05 + d.s * .12) * q.k) + ')'; g.fillRect(q.x, q.y, 1, 1); });
+  const C = proj({x: 0, y: 0, z: 0});
+  glow(C.x, C.y, 46, '78,122,146', light ? .18 : .35);
+  glow(C.x, C.y, 9, light ? '51,65,85' : '241,236,226', .9);
+  g.strokeStyle = 'rgba(213,161,80,.25)'; g.lineWidth = 1; g.beginPath(); g.ellipse(C.x, C.y, 26, 8, -.12, 0, 7); g.stroke();
+  const present = _GX_SLOTS.filter(k => _gx.items.some(i => i.cl === k));
+  const pc = {};
+  present.forEach(k => { const slot = _GX_SLOTS.indexOf(k), a = slot / _GX_SLOTS.length * Math.PI * 2 + .3;
+    pc[k] = proj({x: Math.cos(a), y: slot % 2 ? -.12 : .12, z: Math.sin(a)}); });
+  present.forEach(k => { const q = pc[k];
+    glow(q.x, q.y, 70 * q.k, '78,122,146', light ? .10 : .16); glow(q.x, q.y, 22 * q.k, light ? '51,65,85' : '241,236,226', light ? .10 : .22);
+    g.strokeStyle = 'rgba(78,122,146,.12)'; g.beginPath(); g.moveTo(C.x, C.y); g.lineTo(q.x, q.y); g.stroke(); });
+  // new items fly in from the left edge before settling into their cluster
+  _gx.items.forEach(it => {
+    if (it.flyT === -1) it.flyT = still ? 0 : now;
+    if (it.flyT > 0) { const u = Math.min(1, (now - it.flyT) / 1500), e = 1 - Math.pow(1 - u, 3);
+      it.from = it.from || {x: -2.6, y: -.9, z: .4};
+      const lerp = f => ({x: it.from.x + (it.p.x - it.from.x) * f, y: it.from.y + (it.p.y - it.from.y) * f, z: it.from.z + (it.p.z - it.from.z) * f});
+      it.pp = lerp(e); it.tail = lerp(Math.max(0, e - .16));
+      if (u >= 1) { it.flyT = 0; it.pp = null; it.tail = null; }
+    } });
+  const order = _gx.items.map(it => ({it, q: proj(it.pp || it.p)})).sort((a, b) => b.q.z - a.q.z);
+  order.forEach(({it, q}) => { const c = pc[it.cl]; if (!c) return;
+    g.strokeStyle = (light ? 'rgba(51,65,85,' : 'rgba(241,236,226,') + (.06 * q.k) + ')'; g.beginPath(); g.moveTo(q.x, q.y); g.lineTo(c.x, c.y); g.stroke(); });
+  order.forEach(({it, q}) => {
+    it.q = q;
+    const col = PAL[it.tone] || PAL.cream, fresh = 1 - it.age * .6, tw = still ? 1 : .85 + .15 * Math.sin(t * 2 + it.tw);
+    const isCur = it === _gx.cur, rr = (2.6 + it.w * 2.4) * q.k * (isCur ? 1.35 : 1);
+    glow(q.x, q.y, rr * 2.2, col.join(','), (light ? .45 : .7) * fresh * tw * (isCur ? 1.3 : 1));
+    g.fillStyle = 'rgba(' + col.join(',') + ',' + Math.min(1, .95 * fresh + .2) + ')';
+    g.beginPath(); g.arc(q.x, q.y, Math.max(.8, (.7 + it.w * .45) * q.k * (isCur ? 1.6 : 1)), 0, 7); g.fill();
+    if (it.pp && it.tail) { const q0 = proj(it.tail), tg = g.createLinearGradient(q0.x, q0.y, q.x, q.y);
+      tg.addColorStop(0, 'rgba(119,203,128,0)'); tg.addColorStop(1, 'rgba(119,203,128,.75)');
+      g.strokeStyle = tg; g.lineWidth = 1.6; g.beginPath(); g.moveTo(q0.x, q0.y); g.lineTo(q.x, q.y); g.stroke(); g.lineWidth = 1; }
+  });
+  // reading beam: core → current item, then a packet flows back into the core
+  const cur = _gx.cur;
+  if (cur && cur.q) { const q = cur.q, u = still ? 1 : Math.min(1, (now - _gx.readT) / 900), reach = Math.min(1, u * 2.2);
+    g.strokeStyle = 'rgba(213,161,80,' + (.6 * (1 - u * .35)) + ')'; g.lineWidth = 1.2;
+    g.beginPath(); g.moveTo(C.x, C.y); g.lineTo(C.x + (q.x - C.x) * reach, C.y + (q.y - C.y) * reach); g.stroke(); g.lineWidth = 1;
+    const back = still ? 0 : Math.max(0, Math.min(1, (now - _gx.readT - 900) / 1300));
+    if (back > 0 && back < 1) { const e = back * back * (3 - 2 * back); glow(q.x + (C.x - q.x) * e, q.y + (C.y - q.y) * e, 9, light ? '154,106,28' : '241,236,226', .9); }
+    g.strokeStyle = 'rgba(213,161,80,.8)'; g.beginPath(); g.arc(q.x, q.y, 11 + (still ? 0 : 4 * Math.sin(t * 5)), 0, 7); g.stroke(); }
+  g.globalCompositeOperation = 'source-over';
+  g.font = '500 9.5px "JetBrains Mono", monospace'; g.textBaseline = 'middle';
+  if (W >= 560) present.forEach(k => { const q = pc[k], n = _gx.items.filter(i => i.cl === k).length;
+    const x = q.x + 26 * q.k + 6, y = q.y - 22 * q.k;
+    g.fillStyle = light ? 'rgba(15,23,42,' + (.5 + .45 * q.k) + ')' : 'rgba(230,233,236,' + (.45 + .5 * q.k) + ')';
+    g.fillText(_GX_CL[k].name, x, y);
+    g.fillStyle = light ? 'rgba(71,85,105,.85)' : 'rgba(138,148,159,' + (.4 + .4 * q.k) + ')';
+    g.fillText(n + (n === 1 ? ' item' : ' items'), x, y + 12);
+    g.strokeStyle = 'rgba(138,148,159,.25)'; g.beginPath(); g.moveTo(q.x + 5, q.y - 4); g.lineTo(x - 4, y + 4); g.stroke(); });
+  g.fillStyle = light ? 'rgba(15,23,42,.8)' : 'rgba(241,236,226,.8)'; g.font = '500 9px "JetBrains Mono", monospace';
+  g.fillText('NOVA', C.x - 12, C.y + 22);
+  if (!still && !_gxReduce()) _gx.raf = requestAnimationFrame(_gxFrame);
+}
+
+// ════════ MARKETS: macro week strip (Mission Control) ════════
+const _MK_TL_START = 6 * 60, _MK_TL_END = 20 * 60;
+function _mkRenderTimeline(dash) {
+  const host = document.getElementById('mkTimeline');
+  if (!host) return;
+  const cal = (dash || {}).calendar || {};
+  const evs = Array.isArray(cal.events) ? cal.events : [];
+  const ny = new Date(new Date().toLocaleString('en-US', {timeZone: 'America/New_York'}));
+  const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const mon = new Date(ny); mon.setHours(0, 0, 0, 0); mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7));
+  const days = [0, 1, 2, 3, 4].map(i => { const d = new Date(mon); d.setDate(mon.getDate() + i); return d; });
+  const keys = days.map(ymd);
+  const span = _MK_TL_END - _MK_TL_START;
+  const pos = (dayIdx, mins) => ((dayIdx + Math.max(0, Math.min(1, (mins - _MK_TL_START) / span))) / days.length) * 100;
+  const minsOf = t => { const m = String(t || '').match(/^(\\d{1,2}):(\\d{2})/); return m ? (+m[1]) * 60 + (+m[2]) : null; };
+  const imp = e => { const v = String(e.importance || e.impact || '').toLowerCase(); return v === 'high' ? 'high' : (v === 'medium' ? 'medium' : 'low'); };
+  const inWeek = evs.filter(e => keys.indexOf(e.date) !== -1);
+  const counts = {high: 0, medium: 0, low: 0};
+  inWeek.forEach(e => counts[imp(e)]++);
+  const meta = document.getElementById('mkTimelineMeta');
+  if (meta) meta.textContent = inWeek.length ? inWeek.length + ' events this week · ' + counts.high + ' high · ' + counts.medium + ' medium · times ET' : 'No events this week';
+  if (!evs.length) { host.innerHTML = '<div class="mk-tl-empty">The calendar returned no events. When it does, the releases for this week appear here on one time strip.</div>'; return; }
+  const dayHtml = days.map((d, i) => '<div class="mk-tl-day' + (keys[i] === ymd(ny) ? ' today' : '') + '"><span>' +
+    d.toLocaleDateString('en-US', {weekday: 'short'}) + ' ' + d.getDate() + '</span></div>').join('');
+  const hours = [8, 10, 12, 14, 16, 18];
+  const ticks = inWeek.map(e => {
+    const di = keys.indexOf(e.date), m = minsOf(e.time_et);
+    const x = pos(di, m == null ? _MK_TL_START : m), k = imp(e);
+    const label = (e.date || '') + ' ' + (e.time_et || 'all day') + ' ET · ' + (e.currency || '') + ' · ' + (e.title || 'Event') + ' · ' + k;
+    return '<i class="mk-tl-ev ' + k + (m == null ? ' allday' : '') + (typeof e.minutes_to_event === 'number' && e.minutes_to_event < 0 ? ' past' : '') +
+      '" style="left:' + x.toFixed(2) + '%" title="' + _mkEsc(label) + '"></i>';
+  }).join('');
+  const nowIdx = keys.indexOf(ymd(ny)), nowMin = ny.getHours() * 60 + ny.getMinutes() + ny.getSeconds() / 60;
+  const nowHtml = nowIdx === -1 ? '' : '<b class="mk-tl-now" style="left:' + pos(nowIdx, nowMin).toFixed(2) + '%"><em>now</em></b>';
+  const grid = days.map((d, i) => hours.map(h => '<u style="left:' + pos(i, h * 60).toFixed(2) + '%"></u>').join('')).join('');
+  const upcoming = evs.filter(e => typeof e.minutes_to_event === 'number' && e.minutes_to_event >= 0)
+    .sort((a, b) => a.minutes_to_event - b.minutes_to_event).slice(0, 3);
+  const cd = m => m < 60 ? m + 'm' : (m < 2880 ? Math.floor(m / 60) + 'h ' + (m % 60) + 'm' : Math.floor(m / 1440) + 'd');
+  const next = upcoming.length ? upcoming.map((e, i) => '<div class="mk-tl-next' + (i === 0 ? ' first' : '') + '"><span class="c">in ' + cd(e.minutes_to_event) + '</span>' +
+    '<span class="i ' + imp(e) + '"></span><span class="t">' + _mkEsc((e.date || '').slice(5).replace('-', '/') + ' ' + (e.time_et || '')) + '</span>' +
+    '<span class="n">' + _mkEsc((e.currency ? e.currency + ' · ' : '') + (e.title || 'Event')) + '</span></div>').join('') :
+    '<div class="mk-tl-next"><span class="n">No upcoming events left this week.</span></div>';
+  host.innerHTML = '<div class="mk-tl-body"><div class="mk-tl-strip">' + dayHtml + '<div class="mk-tl-lane">' + grid + ticks + nowHtml + '</div></div>' +
+    '<div class="mk-tl-side"><div class="mk-tl-sh">Next up</div>' + next + '</div></div>' +
+    '<div class="mk-tl-legend"><span class="high">high impact</span><span class="medium">medium</span><span class="low">low</span><span class="axis">each day 06:00 to 20:00 ET</span></div>';
+}
+
+function _mkTickTimelineNow() {
+  const line = document.querySelector('#mkTimeline .mk-tl-now');
+  if (!line) return;
+  const ny = new Date(new Date().toLocaleString('en-US', {timeZone:'America/New_York'}));
+  const day = (ny.getDay() + 6) % 7;
+  if (day > 4) return;
+  const minute = ny.getHours() * 60 + ny.getMinutes() + ny.getSeconds() / 60;
+  const within = Math.max(0, Math.min(1, (minute - _MK_TL_START) / (_MK_TL_END - _MK_TL_START)));
+  line.style.left = ((day + within) / 5 * 100).toFixed(3) + '%';
+}
+
 function renderMarkets() {
   const clk = document.getElementById('mkClock');
   if (clk) {
@@ -4835,6 +6750,13 @@ function renderMarkets() {
   _mkRenderNews(dash);
   _mkRenderStructure();
   _mkRenderProv();
+  // Guarded: the markets render-state harness loads only the core renderers.
+  if (typeof _mkRenderField === 'function') _mkRenderField(dash);
+  if (typeof _mkRenderWire === 'function') _mkRenderWire(dash);
+  if (typeof _mkRenderLiquidityMap === 'function') _mkRenderLiquidityMap();
+  if (typeof _mkRenderDrivers === 'function') _mkRenderDrivers(dash);
+  if (typeof _mkRenderTimeline === 'function') _mkRenderTimeline(dash);
+  if (typeof _mkRenderGalaxy === 'function') _mkRenderGalaxy(dash);
 }
 
 // NQ/ES switch and row selection. Selecting an instrument retargets the ladder
@@ -4857,6 +6779,304 @@ document.addEventListener('keydown', (e) => {
   e.preventDefault();
   row.click();
 });
+
+// ================================================================
+// DECISION PIPELINE — read-only consumer of /api/decision-chain
+// ================================================================
+let _pipelineChains = [];
+let _pipelineSelectedId = '';
+
+function _plEsc(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function _plValue(value, fallback) {
+  const text = String(value == null ? '' : value).trim();
+  return text || fallback;
+}
+
+function _plEmpty(detail, className) {
+  return '<div class="pl-empty' + (className ? ' ' + className : '') + '">' +
+    '<strong>No decisions recorded yet.</strong><span>' + _plEsc(detail) + '</span></div>';
+}
+
+function _plIsAccepted(chain) {
+  return String((chain || {}).final_decision || '').toUpperCase() === 'ACCEPTED' || (chain || {}).all_pass === true;
+}
+
+function _plDecision(chain) {
+  const recorded = String((chain || {}).final_decision || '').toUpperCase();
+  if (recorded) return recorded;
+  return (chain || {}).all_pass === true ? 'ACCEPTED' : 'REJECTED';
+}
+
+function _plAggregate(chains) {
+  const total = chains.length;
+  const accepted = chains.reduce((count, chain) => count + (_plIsAccepted(chain) ? 1 : 0), 0);
+  const reasons = new Map();
+  const splits = { grade: new Map(), symbol: new Map() };
+  chains.forEach((chain, index) => {
+    const gate = _plValue(chain && chain.rejection_gate, '');
+    if (gate) {
+      const current = reasons.get(gate) || { gate: gate, count: 0, reason: '', firstIndex: index };
+      current.count += 1;
+      if (!current.reason) current.reason = _plValue(chain.rejection_reason, 'No rejection reason recorded.');
+      reasons.set(gate, current);
+    }
+    ['grade', 'symbol'].forEach(key => {
+      const label = _plValue(chain && chain[key], '').toUpperCase();
+      if (!label) return;
+      const current = splits[key].get(label) || { label: label, accepted: 0, rejected: 0, firstIndex: index };
+      current[_plIsAccepted(chain) ? 'accepted' : 'rejected'] += 1;
+      splits[key].set(label, current);
+    });
+  });
+  return {
+    total: total,
+    accepted: accepted,
+    rejected: total - accepted,
+    reasons: Array.from(reasons.values()).sort((a, b) => b.count - a.count || a.firstIndex - b.firstIndex),
+    byGrade: Array.from(splits.grade.values()).sort((a, b) => (b.accepted + b.rejected) - (a.accepted + a.rejected) || a.firstIndex - b.firstIndex),
+    bySymbol: Array.from(splits.symbol.values()).sort((a, b) => (b.accepted + b.rejected) - (a.accepted + a.rejected) || a.firstIndex - b.firstIndex),
+  };
+}
+
+function _plSplitTable(label, items) {
+  if (!items.length) return '';
+  const max = Math.max(...items.map(item => item.accepted + item.rejected));
+  return '<div class="pl-split"><strong>' + label + '</strong>' + items.map(item => {
+    const acceptedWidth = (item.accepted / max) * 100;
+    const rejectedWidth = (item.rejected / max) * 100;
+    const aria = item.label + ': ' + item.accepted + ' accepted, ' + item.rejected + ' rejected';
+    return '<div class="pl-split-row">' +
+      '<span class="pl-split-label" title="' + _plEsc(item.label) + '">' + _plEsc(item.label) + '</span>' +
+      '<span class="pl-split-track" role="img" aria-label="' + _plEsc(aria) + '">' +
+        '<i class="accepted" style="width:' + acceptedWidth + '%"></i>' +
+        '<i class="rejected" style="width:' + rejectedWidth + '%"></i>' +
+      '</span><span class="pl-split-count"><b>A ' + item.accepted + '</b> / R ' + item.rejected + '</span>' +
+    '</div>';
+  }).join('') + '</div>';
+}
+
+function _plRenderAnalytics() {
+  const funnel = document.getElementById('pipelineFunnel');
+  const scope = document.getElementById('pipelineFunnelScope');
+  const reasons = document.getElementById('pipelineReasons');
+  if (!funnel || !scope || !reasons) return;
+
+  const summary = _plAggregate(_pipelineChains);
+  scope.textContent = 'last ' + summary.total + ' recorded decision' + (summary.total === 1 ? '' : 's');
+  if (!summary.total) {
+    funnel.innerHTML = _plEmpty('Accepted and rejected shares will appear after a decision is recorded.');
+    reasons.innerHTML = _plEmpty('Rejection gates and their latest recorded reasons will appear here.');
+    return;
+  }
+
+  const acceptedPct = Math.round((summary.accepted / summary.total) * 100);
+  const rejectedPct = 100 - acceptedPct;
+  funnel.innerHTML =
+    '<div class="pl-funnel-kpis">' +
+      '<div><span>Recorded</span><strong>' + summary.total + '</strong></div>' +
+      '<div><span>Rejected</span><strong>' + summary.rejected + '</strong></div>' +
+      '<div><span>Accepted</span><strong class="accepted">' + summary.accepted + '</strong></div>' +
+    '</div>' +
+    '<div class="pl-funnel-track" role="img" aria-label="' + rejectedPct + '% rejected, ' + acceptedPct + '% accepted">' +
+      '<span class="rejected" style="width:' + rejectedPct + '%"></span>' +
+      '<span class="accepted" style="width:' + acceptedPct + '%"></span>' +
+    '</div>' +
+    '<div class="pl-funnel-legend"><span class="rejected">' + summary.rejected + ' rejected · ' + rejectedPct + '%</span>' +
+      '<span class="accepted">' + summary.accepted + ' accepted · ' + acceptedPct + '%</span></div>' +
+    '<div class="pl-splits">' + _plSplitTable('By grade', summary.byGrade) + _plSplitTable('By symbol', summary.bySymbol) + '</div>';
+
+  if (!summary.reasons.length) {
+    reasons.innerHTML = '<div class="pl-empty"><strong>No rejection gates recorded.</strong>' +
+      '<span>Gate counts will appear when a recorded decision is rejected.</span></div>';
+    return;
+  }
+  reasons.innerHTML = summary.reasons.map((item, index) => {
+    const pct = summary.rejected ? Math.round((item.count / summary.rejected) * 100) : 0;
+    return '<div class="pl-reason-row' + (index === 0 ? ' top' : '') + '">' +
+      '<div class="pl-reason-copy"><strong>' + _plEsc(item.gate) + '</strong><span>' + _plEsc(item.reason) + '</span></div>' +
+      '<div class="pl-reason-track"><span style="width:' + pct + '%"></span></div>' +
+      '<span class="pl-reason-count">' + item.count + '</span><span class="pl-reason-pct">' + pct + '%</span>' +
+    '</div>';
+  }).join('');
+}
+
+function _plGateNode(gate) {
+  const result = String((gate || {}).result || '').toUpperCase();
+  const state = result === 'PASS' ? 'pass' : result === 'FAIL' ? 'fail' : 'skip';
+  const layer = _plValue(gate && gate.layer, 'Layer not recorded');
+  const name = _plValue(gate && gate.gate, 'Unnamed gate');
+  const reason = _plValue(gate && gate.reason, 'No reason recorded.');
+  return '<article class="pl-node ' + state + '">' +
+    '<div class="pl-node-meta"><span class="pl-node-layer">' + _plEsc(layer) + '</span>' +
+      '<span class="pl-node-result">' + _plEsc(result || 'SKIP') + '</span></div>' +
+    '<strong class="pl-node-title" title="' + _plEsc(name) + '">' + _plEsc(name) + '</strong>' +
+    '<p class="pl-node-reason" title="' + _plEsc(reason) + '">' + _plEsc(reason) + '</p>' +
+  '</article>';
+}
+
+function _plGateChips(gates) {
+  if (!Array.isArray(gates) || !gates.length) return '<span class="pl-gate-none">no gates</span>';
+  return '<span class="pl-gate-chips" aria-label="Recorded gates">' + gates.map(gate => {
+    const result = String((gate || {}).result || 'SKIP').toUpperCase();
+    const state = result === 'PASS' ? 'pass' : result === 'FAIL' ? 'fail' : 'skip';
+    const label = _plValue(gate && gate.gate, 'Unnamed gate') + ': ' + result;
+    return '<i class="' + state + '" role="img" aria-label="' + _plEsc(label) + '" title="' + _plEsc(label) + '"></i>';
+  }).join('') + '</span>';
+}
+
+function _plTime(value) {
+  const text = _plValue(value, 'Time not recorded');
+  const match = text.match(/\\b(\\d{1,2}:\\d{2}(?::\\d{2})?)\\b/);
+  return match ? match[1] : text;
+}
+
+function renderDecisionPipeline(chain) {
+  const strip = document.getElementById('pipelineStrip');
+  const meta = document.getElementById('pipelineMeta');
+  const rejection = document.getElementById('pipelineRejection');
+  if (!strip || !meta || !rejection || !chain) return;
+
+  const symbol = _plValue(chain.symbol, 'Symbol not recorded');
+  const direction = _plValue(chain.direction, 'Direction not recorded');
+  const grade = _plValue(chain.grade, 'Grade not recorded');
+  const decision = _plDecision(chain);
+  const decisionState = decision === 'ACCEPTED' ? 'accepted' : decision === 'REJECTED' ? 'rejected' : 'skip';
+  const gates = Array.isArray(chain.gates) ? chain.gates : [];
+  const signalReason = [_plValue(chain.alert_type, ''), _plValue(chain.setup_type, '')].filter(Boolean).join(' · ');
+
+  meta.textContent = [symbol, direction, 'Grade ' + grade, _plValue(chain.timestamp_et, 'Time not recorded')].join(' · ');
+  strip.innerHTML =
+    '<article class="pl-node signal">' +
+      '<div class="pl-node-meta"><span class="pl-node-layer">Input</span></div>' +
+      '<strong class="pl-node-title" title="Signal received">Signal received</strong>' +
+      '<p class="pl-node-reason" title="' + _plEsc(signalReason || 'Signal metadata not recorded.') + '">' + _plEsc(signalReason || 'Signal metadata not recorded.') + '</p>' +
+    '</article>' +
+    (gates.length
+      ? gates.map(_plGateNode).join('')
+      : '<article class="pl-node skip"><div class="pl-node-meta"><span class="pl-node-layer">Audit</span><span class="pl-node-result">SKIP</span></div><strong class="pl-node-title" title="No gate evaluations recorded">No gate evaluations recorded</strong><p class="pl-node-reason" title="This chain contains no gate records.">This chain contains no gate records.</p></article>') +
+    '<article class="pl-node final ' + decisionState + '">' +
+      '<div class="pl-node-meta"><span class="pl-node-layer">Final decision</span></div>' +
+      '<strong class="pl-node-title" title="' + _plEsc(decision) + '">' + _plEsc(decision) + '</strong>' +
+      '<p class="pl-node-reason" title="' + _plEsc(decision === 'ACCEPTED' ? 'All recorded checks cleared.' : _plValue(chain.rejection_reason, 'No rejection reason recorded.')) + '">' + _plEsc(decision === 'ACCEPTED' ? 'All recorded checks cleared.' : _plValue(chain.rejection_reason, 'No rejection reason recorded.')) + '</p>' +
+    '</article>';
+
+  const rejectionText = [chain.rejection_gate, chain.rejection_reason].filter(Boolean).join(' · ');
+  rejection.hidden = !rejectionText;
+  rejection.textContent = rejectionText ? 'Rejected at ' + rejectionText : '';
+}
+
+function _plRenderList() {
+  const list = document.getElementById('pipelineList');
+  const count = document.getElementById('pipelineCount');
+  if (!list || !count) return;
+  count.textContent = _pipelineChains.length + (_pipelineChains.length === 1 ? ' chain' : ' chains');
+  list.innerHTML = _pipelineChains.map((chain, index) => {
+    const decision = _plDecision(chain);
+    const decisionState = decision === 'ACCEPTED' ? 'accepted' : decision === 'REJECTED' ? 'rejected' : '';
+    const direction = _plValue(chain.direction, '—').toUpperCase();
+    const directionState = direction === 'LONG' ? 'long' : direction === 'SHORT' ? 'short' : '';
+    const selected = String(chain.id || 'chain-' + index) === _pipelineSelectedId;
+    const rejectionGate = decision === 'REJECTED' ? _plValue(chain.rejection_gate, 'gate not recorded') : 'all recorded gates passed';
+    const label = [_plValue(chain.symbol, 'Unknown symbol'), _plValue(chain.direction, 'Unknown direction'),
+      'grade ' + _plValue(chain.grade, 'not recorded'), decision].join(', ');
+    return '<button type="button" class="pl-entry" data-pipeline-index="' + index + '"' +
+      ' aria-pressed="' + (selected ? 'true' : 'false') + '" aria-label="' + _plEsc(label) + '">' +
+      '<span class="pl-entry-time">' + _plEsc(_plTime(chain.timestamp_et)) + '</span>' +
+      '<span class="pl-entry-symbol">' + _plEsc(_plValue(chain.symbol, '—')) + '</span>' +
+      '<span class="pl-entry-direction ' + directionState + '">' + _plEsc(direction) + '</span>' +
+      '<span class="pl-entry-grade">' + _plEsc(_plValue(chain.grade, '—')) + '</span>' +
+      _plGateChips(chain.gates) +
+      '<span class="pl-entry-decision ' + decisionState + '"><strong>' + _plEsc(decision) + '</strong><small>' + _plEsc(rejectionGate) + '</small></span>' +
+    '</button>';
+  }).join('');
+}
+
+function selectDecisionChain(index) {
+  const chain = _pipelineChains[index];
+  if (!chain) return;
+  _pipelineSelectedId = String(chain.id || 'chain-' + index);
+  _plRenderList();
+  renderDecisionPipeline(chain);
+}
+
+async function refreshDecisionPipeline() {
+  const page = document.getElementById('page-pipeline');
+  const status = document.getElementById('pipelineStatus');
+  const strip = document.getElementById('pipelineStrip');
+  const list = document.getElementById('pipelineList');
+  const count = document.getElementById('pipelineCount');
+  const meta = document.getElementById('pipelineMeta');
+  const rejection = document.getElementById('pipelineRejection');
+  const funnel = document.getElementById('pipelineFunnel');
+  const reasons = document.getElementById('pipelineReasons');
+  const scope = document.getElementById('pipelineFunnelScope');
+  if (!page || !status || !strip || !list || !count || !meta || !rejection || !funnel || !reasons || !scope) return;
+
+  page.dataset.plState = 'loading';
+  status.className = 'pl-status';
+  status.textContent = 'Loading recorded decisions';
+  funnel.innerHTML = '<div class="pl-loading">Loading decision totals…</div>';
+  reasons.innerHTML = '<div class="pl-loading">Loading rejection gates…</div>';
+  strip.innerHTML = '<div class="pl-loading">Loading the decision trail…</div>';
+  list.innerHTML = '<div class="pl-loading">Loading recent decisions…</div>';
+  scope.textContent = 'loading recorded decisions';
+  count.textContent = '—';
+  rejection.hidden = true;
+
+  try {
+    const response = await fetch('/api/decision-chain?limit=500');
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const data = await response.json();
+    if (data && data.error) throw new Error(data.error);
+    _pipelineChains = data && Array.isArray(data.chains) ? data.chains : [];
+
+    if (!_pipelineChains.length) {
+      _pipelineSelectedId = '';
+      page.dataset.plState = 'empty';
+      status.className = 'pl-status ok';
+      status.textContent = '0 recorded decisions';
+      count.textContent = '0 chains';
+      meta.textContent = 'No decision selected';
+      _plRenderAnalytics();
+      strip.innerHTML = _plEmpty("The selected decision's recorded gate sequence will appear here.");
+      list.innerHTML = _plEmpty('Time, symbol, direction, grade, gates, and final decision will appear here.');
+      return;
+    }
+
+    page.dataset.plState = 'loaded';
+    status.className = 'pl-status ok';
+    status.textContent = _pipelineChains.length + ' recorded decision' + (_pipelineChains.length === 1 ? '' : 's');
+    _plRenderAnalytics();
+    const selectedIndex = _pipelineChains.findIndex(chain => String(chain.id || '') === _pipelineSelectedId);
+    selectDecisionChain(selectedIndex >= 0 ? selectedIndex : 0);
+  } catch (error) {
+    _pipelineChains = [];
+    _pipelineSelectedId = '';
+    page.dataset.plState = 'error';
+    status.className = 'pl-status error';
+    status.textContent = 'Decision trail unavailable';
+    count.textContent = 'Unavailable';
+    meta.textContent = 'No decision selected';
+    scope.textContent = 'recorded decisions unavailable';
+    funnel.innerHTML = '<div class="pl-loading error">Decision totals unavailable.</div>';
+    reasons.innerHTML = '<div class="pl-loading error">Rejection gates unavailable.</div>';
+    strip.innerHTML = '<div class="pl-loading error">Decision trail unavailable.</div>';
+    list.innerHTML = '<div class="pl-loading error">Could not load recorded decisions.</div>';
+  }
+}
+
+const _pipelineList = document.getElementById('pipelineList');
+if (_pipelineList) {
+  _pipelineList.addEventListener('click', (event) => {
+    const entry = event.target.closest ? event.target.closest('[data-pipeline-index]') : null;
+    if (entry) selectDecisionChain(Number(entry.dataset.pipelineIndex));
+  });
+}
 
 // refresh signals when switching to signals tab. The approved Journal
 // composition has no sub-tab bar, so this button may not exist -- an
@@ -4892,6 +7112,8 @@ setInterval(fetchStateEngine, 15000);
 dashClock();
 setInterval(dashClock, 1000);
 refreshMorningBrief();
+voiceRefreshConfig();
+_voiceDrawWaveform();
 // Session structure is fetched by refresh() (already called above) and on
 // every subsequent 30s cycle -- no separate boot call, no extra timer.
 

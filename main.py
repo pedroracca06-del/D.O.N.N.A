@@ -10,6 +10,7 @@ import requests
 
 from fastapi import FastAPI, Request, HTTPException, Response
 from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 
 from core.config import (
     ANTHROPIC_API_KEY, ANTHROPIC_MODEL, ANTHROPIC_ASSISTANT_MODEL,
@@ -110,6 +111,8 @@ from engines.analytics import compute_analytics, validate_trade
 from services.assistant import (
     call_assistant_llm, apply_assistant_action,
 )
+from voice.transcribe import transcribe
+from voice.command import CommandUnavailable, CommandValidationError, understand_command
 from intelligence.gateway import request_intelligence
 from intelligence.errors import IntelligenceErrorCode
 from ui.html import DASHBOARD_HTML
@@ -182,6 +185,7 @@ except Exception as _se_err:
     _donna_state = _FallbackState()  # type: ignore[assignment]
 
 app = FastAPI(title='NOVA v5.0 Live Market Core', version='5.0')
+app.mount('/static', StaticFiles(directory=str(Path(__file__).parent / 'ui' / 'static')), name='static')
 _sse_clients: list[asyncio.Queue] = []
 
 # ── Background loops ───────────────────────────────────────────
@@ -512,6 +516,7 @@ async def check_env():
         'finnhub_found':               bool(FINNHUB_API_KEY),
         'fmp_found':                   bool(FMP_API_KEY),
         'alpha_vantage_found':         bool(ALPHA_VANTAGE_API_KEY),
+        'openai_stt_configured':       bool(os.getenv('OPENAI_API_KEY', '')),
         'forex_factory_notes_url_set': bool(FOREX_FACTORY_NOTES_URL),
         'risk_file_exists':            RISK_STATE_FILE.exists(),
         'alerts_file_exists':          ALERTS_FILE.exists(),
@@ -2762,6 +2767,103 @@ async def assistant_clear_reminders():
     state['reminders'] = []
     save_assistant_state(state)
     return {'status': 'ok', 'assistant': state}
+
+
+_MAX_VOICE_BYTES = 10 * 1024 * 1024
+_VOICE_MIME_TYPES = {
+    'audio/aac', 'audio/mp4', 'audio/mpeg', 'audio/ogg',
+    'audio/wav', 'audio/webm', 'audio/x-wav', 'application/ogg', 'video/webm',
+}
+
+
+@app.post('/assistant/transcribe')
+async def assistant_transcribe(request: Request):
+    """Transcribe one multipart ``audio`` part, held in memory only."""
+    from email.parser import BytesParser
+    from email.policy import default
+
+    content_type = request.headers.get('content-type', '')
+    if not content_type.lower().startswith('multipart/form-data'):
+        raise HTTPException(status_code=400, detail='audio is required')
+
+    chunks = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > _MAX_VOICE_BYTES + 65536:
+            raise HTTPException(status_code=413, detail='audio is too large')
+        chunks.append(chunk)
+
+    message = BytesParser(policy=default).parsebytes(
+        b'Content-Type: ' + content_type.encode('latin-1') +
+        b'\r\nMIME-Version: 1.0\r\n\r\n' + b''.join(chunks)
+    )
+    audio_part = next((
+        part for part in message.iter_parts()
+        if part.get_content_disposition() == 'form-data'
+        and part.get_param('name', header='content-disposition') == 'audio'
+    ), None)
+    audio = audio_part.get_payload(decode=True) if audio_part is not None else None
+    if not audio:
+        raise HTTPException(status_code=400, detail='audio is required')
+    if len(audio) > _MAX_VOICE_BYTES:
+        raise HTTPException(status_code=413, detail='audio is too large')
+    mime = audio_part.get_content_type()
+    if mime not in _VOICE_MIME_TYPES:
+        raise HTTPException(status_code=400, detail='unsupported audio type')
+    if not os.getenv('OPENAI_API_KEY', ''):
+        return Response(
+            content=json.dumps({'error': 'Voice needs OPENAI_API_KEY on the server'}),
+            status_code=503,
+            media_type='application/json',
+        )
+    try:
+        text = transcribe(
+            audio,
+            audio_part.get_filename() or 'recording.webm',
+            mime,
+        )
+        return {'text': text}
+    except Exception:
+        return Response(
+            content=json.dumps({'error': 'Voice transcription failed'}),
+            status_code=502,
+            media_type='application/json',
+        )
+
+
+@app.post('/assistant/command')
+async def assistant_command(request: Request):
+    """Parse one transcript into a validated proposal; never persist it."""
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail='valid JSON is required')
+    text = str(body.get('text', '')).strip() if isinstance(body, dict) else ''
+    if not text:
+        raise HTTPException(status_code=400, detail='text is required')
+    if len(text) > 12000:
+        raise HTTPException(status_code=400, detail='text is too long')
+    try:
+        return understand_command(text)
+    except CommandUnavailable:
+        return Response(
+            content=json.dumps({'error': 'NOVA command understanding is unavailable'}),
+            status_code=503,
+            media_type='application/json',
+        )
+    except CommandValidationError:
+        return Response(
+            content=json.dumps({'error': 'NOVA could not understand that command'}),
+            status_code=502,
+            media_type='application/json',
+        )
+    except Exception:
+        return Response(
+            content=json.dumps({'error': 'NOVA could not understand that command'}),
+            status_code=502,
+            media_type='application/json',
+        )
 
 
 # `status` must never say "ok" about something that is not an answer. Each

@@ -144,6 +144,14 @@ global.document = { getElementById: (id) => elements[id] || null };
 %(parts)s
 
 const scenario = %(scenario)s;
+// Optional frozen clock: period filters ("this quarter") depend on today's date.
+if (scenario.now) {
+  const RealDate = Date, fixed = RealDate.parse(scenario.now);
+  global.Date = class extends RealDate {
+    constructor(...a) { super(...(a.length ? a : [fixed])); }
+    static now() { return fixed; }
+  };
+}
 journalFilter = scenario.filter || 'all';
 if (scenario.instrument) _jnInstrument = scenario.instrument;
 if (scenario.period) _jnPeriod = scenario.period;
@@ -746,7 +754,9 @@ def test_daily_every_session_label_and_value_is_rendered():
 def test_quarter_and_all_time_calendars_complete_the_final_week(period):
     trades = [_trade(order_id='a', trade_date='2026-09-01', realized_pnl=100.0),
               _trade(order_id='b', trade_date='2026-09-02', realized_pnl=-50.0, outcome='LOSS')]
-    html = _run({'payload': _payload(trades), 'period': period})['jnCalendar']['html']
+    # Frozen inside Q3 2026: the quarter filter is relative to today, so an
+    # unfrozen run started failing once the real date moved into Q4.
+    html = _run({'payload': _payload(trades), 'period': period, 'now': '2026-09-15T16:00:00Z'})['jnCalendar']['html']
     assert html.count('class="jn-cal-day') == 42
     assert html.count('class="jn-cal-day outside"') == 12
 

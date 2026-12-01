@@ -104,14 +104,51 @@ JOURNAL_HTML = '''  <!-- ══════════════════�
           <div class="v" id="jnWinRate">&mdash;</div>
           <div class="s" id="jnWinRateSub">&mdash;</div>
         </div>
+        <div class="ri">
+          <div class="l">Expectancy</div>
+          <div class="v" id="jnExpectancy">&mdash;</div>
+          <div class="s" id="jnExpectancySub">&mdash;</div>
+        </div>
+        <div class="ri dd">
+          <div class="l">Max Drawdown</div>
+          <div class="v" id="jnMaxDd">&mdash;</div>
+          <div class="s" id="jnMaxDdSub">&mdash;</div>
+        </div>
       </div>
       <div class="jn-rail-note" id="jnRailNote" style="display:none"></div>
 
-      <div class="jn-dashboard-grid">
+      <div class="jn-mcs">
+        <!-- Monte Carlo: your real closed trades, reshuffled and resampled.
+             Never shown below 30 closed trades -- an honest progress state
+             renders instead. Not a forecast; shows the spread your own
+             results allow. -->
+        <section class="jn-dash-panel jn-mc-panel" aria-labelledby="jnMcTitle">
+          <div class="jn-sec-head"><h2 id="jnMcTitle">Equity curves</h2><span class="meta" id="jnMcMeta">&mdash;</span></div>
+          <div class="jn-mc" id="jnMc"><div class="jn-none">Loading&hellip;</div></div>
+        </section>
+        <!-- NOVA decisions: the same recorded /api/decision-chain audit the
+             Pipeline page reads (no separate fetch here: refreshDecisionPipeline()
+             fills _pipelineChains, then _jnRenderDecisions() draws from it). -->
+        <section class="jn-dash-panel jn-dec-panel" aria-labelledby="jnDecTitle">
+          <div class="jn-sec-head"><h2 id="jnDecTitle">Decision funnel</h2><span class="meta" id="jnDecMeta">&mdash;</span></div>
+          <div class="jn-dec" id="jnDec"><div class="jn-none">Loading recorded decisions&hellip;</div></div>
+        </section>
         <section class="jn-dash-panel jn-equity-panel" aria-labelledby="jnEquityTitle">
           <div class="jn-sec-head"><h2 id="jnEquityTitle">Cumulative P&amp;L</h2><span class="meta" id="jnEquityMeta">&mdash;</span></div>
           <div class="jn-equity" id="jnEquity"><div class="jn-none">Loading equity curve&hellip;</div></div>
+          <div class="jn-underwater" id="jnUnderwater" aria-label="Drawdown from running peak"></div>
         </section>
+        <section class="jn-dash-panel" aria-labelledby="jnHeatTitle">
+          <div class="jn-sec-head"><h2 id="jnHeatTitle">Monthly heatmap</h2><span class="meta" id="jnHeatMeta">&mdash;</span></div>
+          <div class="jn-heat" id="jnHeat"><div class="jn-none">Loading months&hellip;</div></div>
+        </section>
+        <section class="jn-dash-panel jn-recent-panel" aria-labelledby="jnRecentTitle">
+          <div class="jn-sec-head"><h2 id="jnRecentTitle">Recent decisions</h2><span class="meta" id="jnRecentMeta">gate by gate</span></div>
+          <div class="jn-recent" id="jnRecent"><div class="jn-none">Loading&hellip;</div></div>
+        </section>
+      </div>
+
+      <div class="jn-dashboard-grid jn-more">
         <section class="jn-dash-panel" aria-labelledby="jnDashDailyTitle">
           <div class="jn-sec-head"><h2 id="jnDashDailyTitle">Daily P&amp;L</h2><span class="meta" id="jnDashDailyMeta">&mdash;</span></div>
           <div class="jn-dash-daily" id="jnDashDaily"><div class="jn-none">Loading sessions&hellip;</div></div>
@@ -286,7 +323,7 @@ JOURNAL_MODALS_HTML = '''  <!-- TRADE DETAIL MODAL -->
   <div class="j-modal-backdrop" id="jModalBackdrop" style="display:none" onclick="if(event.target===this)closeJModal()">
     <div class="j-modal">
       <div class="j-modal-header">
-        <div id="jModalTitle" style="font-family:\'Rajdhani\',sans-serif;font-size:20px;font-weight:700;letter-spacing:1px">LOG TRADE</div>
+        <div id="jModalTitle" style="font-family:var(--font-display);font-size:20px;font-weight:700;letter-spacing:1px">LOG TRADE</div>
         <button class="j-modal-close" onclick="closeJModal()">✕</button>
       </div>
       <div class="vstack" style="gap:12px">

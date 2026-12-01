@@ -1,0 +1,2 @@
+# vendored assets stay byte-identical to the hashes in ui/static/SOURCES.md
+ui/static/** -text

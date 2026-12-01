@@ -732,10 +732,10 @@ def test_commit_10_dead_symbols_absent_from_current_ui_source():
 # ═══════════════════════════════════════════════════════════════════════
 
 _ACTIVE_PAGE_IDS = (
-    'page-dashboard', 'page-journal', 'page-news', 'page-assistant', 'page-settings',
+    'page-dashboard', 'page-journal', 'page-pipeline', 'page-news', 'page-assistant', 'page-settings',
 )
 
-_ACTIVE_NAV_DATA_PAGES = ('dashboard', 'journal', 'news', 'assistant', 'settings')
+_ACTIVE_NAV_DATA_PAGES = ('dashboard', 'journal', 'pipeline', 'news', 'assistant', 'settings')
 
 _CRITICAL_DOM_IDS = (
     # Overview
@@ -788,7 +788,7 @@ _CRITICAL_DOM_IDS = (
 )
 
 
-def test_all_five_page_containers_present():
+def test_all_six_page_containers_present():
     from ui.html import DASHBOARD_HTML
     for page_id in _ACTIVE_PAGE_IDS:
         assert f'id="{page_id}"' in DASHBOARD_HTML, f'missing page container {page_id!r}'
@@ -798,8 +798,8 @@ def test_all_active_navigation_controls_present():
     from ui.html import DASHBOARD_HTML
     for data_page in _ACTIVE_NAV_DATA_PAGES:
         assert f'data-page="{data_page}"' in DASHBOARD_HTML, f'missing nav control for {data_page!r}'
-    # Exactly 5 nav buttons -- no Bot/Macro/Execution tab was added.
-    assert DASHBOARD_HTML.count('class="tab-btn') == 5 or DASHBOARD_HTML.count("data-page=") >= 5
+    # Exactly 6 nav buttons -- Pipeline is the sole addition; no Bot/Macro/Execution tab was added.
+    assert DASHBOARD_HTML.count('class="tab-btn') == 6
 
 
 def test_every_critical_dom_identifier_present():
@@ -815,7 +815,9 @@ def test_every_critical_dom_identifier_present():
 _ACTIVE_FETCH_TARGETS = (
     '/state-engine', '/major-indexes', '/futures-macro-pulse', '/btc-vix',
     '/trending-movers', '/calendar', '/dashboard-data', '/check-env', '/system-health',
-    '/assistant/chat', '/journal/trade-detail', '/journal/analyze', '/market-summary',
+    # Packet G: the global mic transcribes in-memory audio, then sends only
+    # transcript text to the validated command-understanding route.
+    '/assistant/chat', '/assistant/transcribe', '/assistant/command', '/journal/trade-detail', '/journal/analyze', '/market-summary',
     '/journal/data', '/journal/signals', '/journal/delete', '/journal/reset', '/journal/add',
     '/journal/screenshot/upload',
     '/journal/workspace', '/journal/workspace/',
@@ -849,6 +851,9 @@ _ACTIVE_FETCH_TARGETS = (
     # regex scan does NOT see them and this entry is documentation, not a check
     # that fired.
     '/assistant/clear-tasks', '/assistant/clear-reminders',
+    # Pipeline reads the existing bounded decision-chain audit endpoint. The
+    # backend caps the requested 500 records at its trace-ring maximum.
+    '/api/decision-chain?limit=500',
 )
 
 
@@ -1072,11 +1077,11 @@ def test_frontend_needs_no_new_backend_route():
 # (I) Commit #11: information-architecture restructuring safety
 # ═══════════════════════════════════════════════════════════════════════
 
-_APPROVED_NAV_LABELS_IN_ORDER = ('Overview', 'Journal', 'News', 'NOVA Intelligence', 'Settings')
+_APPROVED_NAV_LABELS_IN_ORDER = ('Overview', 'Journal', 'Pipeline', 'News', 'NOVA Intelligence', 'Settings')
 
 
 def test_nav_visible_labels_match_approved_ia_order():
-    """Exactly five primary nav controls remain, with the approved visible
+    """Exactly six primary nav controls remain, with the approved visible
     labels in the approved order -- and the internal data-page keys and
     page ids are unchanged (only the button text changed)."""
     from ui.html import DASHBOARD_HTML
@@ -1089,7 +1094,7 @@ def test_nav_visible_labels_match_approved_ia_order():
         r'<button class="tab-btn[^"]*" data-page="([a-z]+)"[^>]*>([^<]+)</button>',
         DASHBOARD_HTML,
     )
-    assert len(buttons) == 5, f'expected exactly 5 nav buttons, found {len(buttons)}: {buttons}'
+    assert len(buttons) == 6, f'expected exactly 6 nav buttons, found {len(buttons)}: {buttons}'
     data_pages, labels = zip(*buttons)
     assert data_pages == _ACTIVE_NAV_DATA_PAGES, (
         f'internal data-page keys/order must stay unchanged, got {data_pages}'
@@ -1605,16 +1610,16 @@ def test_overview_win_rate_shows_sample_size():
     assert 'n=' in window and 'stats.total' in window
 
 
-def test_shell_checkpoint_exactly_five_nav_controls_no_duplicate_active():
+def test_shell_checkpoint_exactly_six_nav_controls_no_duplicate_active():
     """Exactly one authoritative nav DOM: one <nav>, one .sidebar, exactly
-    5 .tab-btn controls, and exactly one carrying the 'active' state --
+    6 .tab-btn controls, and exactly one carrying the 'active' state --
     guards against the checkpoint accidentally introducing a second,
     duplicate nav tree (e.g. a separate mobile nav block) alongside the
     single responsive one."""
     from ui.html import DASHBOARD_HTML
     assert DASHBOARD_HTML.count('<nav') == 1, 'exactly one application <nav> element must exist'
     assert DASHBOARD_HTML.count('class="sidebar"') == 1
-    assert DASHBOARD_HTML.count('class="tab-btn') == 5
+    assert DASHBOARD_HTML.count('class="tab-btn') == 6
     assert DASHBOARD_HTML.count('class="tab-btn active"') == 1, (
         'exactly one nav control may carry the active state'
     )
@@ -1633,7 +1638,7 @@ def test_shell_checkpoint_nav_labels_and_order_still_match_approved_ia():
         r'<button class="tab-btn[^"]*" data-page="([a-z]+)"[^>]*>([^<]+)</button>',
         DASHBOARD_HTML,
     )
-    assert len(buttons) == 5, f'expected exactly 5 nav buttons, found {len(buttons)}: {buttons}'
+    assert len(buttons) == 6, f'expected exactly 6 nav buttons, found {len(buttons)}: {buttons}'
     data_pages, labels = zip(*buttons)
     assert data_pages == _ACTIVE_NAV_DATA_PAGES
     assert labels == _APPROVED_NAV_LABELS_IN_ORDER

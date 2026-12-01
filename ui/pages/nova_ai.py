@@ -38,7 +38,17 @@ NOVA_AI_HTML = '''  <!-- ══════════════════�
       </div>
     </div>
 
-    <div class="ni-grid">
+    <div class="ni-grid ni-mc">
+
+      <section class="panel ni-mind" aria-labelledby="niMindTitle">
+        <div class="ni-ph ni-mind-head"><h2 id="niMindTitle">NOVA's mind</h2><span class="ni-sub">the bull case and bear case it is weighing right now &middot; every source it can read</span></div>
+        <canvas class="ni-mind-canvas" id="niMindCanvas" role="img" aria-label="NOVA's current thesis between the bull case and the bear case, surrounded by the context sources it can read. The same information is listed as text in this panel and below."></canvas>
+        <div class="ni-case bull" id="niBull"></div>
+        <div class="ni-case bear" id="niBear"></div>
+        <div class="ni-core"><div class="s">THESIS</div><div class="t" id="niThesis">&mdash;</div><div class="c" id="niThesisSub">waiting for the synthesis engine</div></div>
+        <div class="ni-cond" id="niCond"></div>
+        <div class="ni-mind-legend" aria-hidden="true"><span><i class="on"></i>source fresh</span><span><i class="stale"></i>source stale</span><span><i class="off"></i>unavailable</span><span>packets = context offered to NOVA when you ask</span></div>
+      </section>
 
       <!-- ── CONVERSATION ── -->
       <section class="ni-thread" aria-labelledby="niThreadTitle">
@@ -75,7 +85,9 @@ NOVA_AI_HTML = '''  <!-- ══════════════════�
       </section>
 
       <!-- ── CONTEXT RAIL ── -->
-      <aside class="ni-rail" aria-label="What NOVA can see">
+    </div>
+
+    <div class="ni-rail ni-low" role="complementary" aria-label="What NOVA can see">
 
         <section class="panel ni-panel" aria-labelledby="niSeeTitle">
           <div class="ni-ph">
@@ -113,7 +125,13 @@ NOVA_AI_HTML = '''  <!-- ══════════════════�
             thing NOVA remembers.
           </div>
         </section>
+        <section class="panel ni-panel" aria-labelledby="niRealTitle">
+          <div class="ni-ph"><h2 id="niRealTitle">Market reality</h2><span class="ni-sub" id="niRealSub">NQ facts scored</span></div>
+          <div id="niReality"><div class="ni-rail-empty">Not read yet.</div></div>
+        </section>
+    </div>
 
+    <div class="ni-limits">
         <section class="panel ni-panel" aria-labelledby="niLimTitle">
           <div class="ni-ph"><h2 id="niLimTitle">Limits</h2></div>
           <div class="ni-lim">
@@ -127,9 +145,6 @@ NOVA_AI_HTML = '''  <!-- ══════════════════�
             chat route — that needs a response-contract change.</span>
           </div>
         </section>
-
-      </aside>
     </div>
   </div>
-
 '''
