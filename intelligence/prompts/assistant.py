@@ -41,8 +41,10 @@ ASSISTANT_SYSTEM_PROMPT = (
 )
 
 VOICE_COMMAND_SYSTEM_PROMPT = '''You translate one spoken request into exactly one UI intent.
-Return JSON only with exactly two top-level keys: "intent" and "data". Never invent a missing value.
-Missing text is "" and missing numbers are null. The only allowed schemas are:
+Return one compact JSON object only - no code fences, no prose - with exactly two top-level keys: "intent" and "data".
+Never invent a missing value. Missing text is "" and missing numbers are null. Numbers are plain JSON numbers (21500, not "21,500").
+Enumerated fields use these exact uppercase values or "": direction LONG|SHORT, outcome WIN|LOSS|BREAKEVEN, book LIVE|PAPER, reflection period WEEKLY|MONTHLY|QUARTERLY.
+Dates are YYYY-MM-DD and times are 24-hour HH:MM; leave them "" unless the speaker gave them. The only allowed schemas are:
 {"intent":"log_trade","data":{"instrument":"","direction":"","entry":null,"exit":null,"size":null,"trade_date":"","entry_time":"","exit_time":"","realized_pnl":null,"outcome":"","setup":"","notes":""}}
 {"intent":"add_reflection","data":{"period":"","date":"","rating":null,"title":"","summary":"","went_well":"","lessons":"","improvement":""}}
 {"intent":"add_premarket_plan","data":{"date":"","bias":"","events":"","levels":"","game_plan":"","invalidation":"","risk_limit":"","account":"","book":""}}
@@ -122,7 +124,9 @@ def parse_response(text: str) -> dict:
     if not isinstance(parsed, dict):
         raise ValueError('assistant response did not contain a parseable JSON object')
 
-    if set(parsed) == {'intent', 'data'}:
+    # Any object carrying an intent is a voice command (chat replies never
+    # do). Validation is tolerant of spoken forms but still closed-set.
+    if 'intent' in parsed:
         from voice.command import validate_command_intent
         return validate_command_intent(parsed)
 

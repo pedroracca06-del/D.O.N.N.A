@@ -262,3 +262,54 @@ def test_understanding_stage_has_no_journal_write_fetch():
     assert "route = '/journal/add'" in DASHBOARD_SCRIPT
     assert "route = '/journal/workspace/reflections'" in DASHBOARD_SCRIPT
     assert "route = '/journal/workspace/plans'" in DASHBOARD_SCRIPT
+
+
+# --- Spoken-form tolerance (live failure 2026-12-01: model returned "long"
+# and "week", and the strict validator rejected the whole command). ---
+
+def test_validator_maps_spoken_enums_and_loose_numbers():
+    from voice.command import validate_command_intent
+    result = validate_command_intent({'intent': 'log_trade', 'data': {
+        'instrument': 'NQ', 'direction': 'long', 'entry': '21,500', 'exit': 21540,
+        'size': '2', 'trade_date': '2026/12/1', 'entry_time': '9:42 am', 'exit_time': '2 pm',
+        'realized_pnl': '$400', 'outcome': 'won', 'setup': 'ORB',
+    }})
+    assert result == {'intent': 'log_trade', 'data': {
+        'instrument': 'NQ', 'direction': 'LONG', 'entry': 21500.0, 'exit': 21540,
+        'size': 2.0, 'trade_date': '2026-12-01', 'entry_time': '09:42', 'exit_time': '14:00',
+        'realized_pnl': 400.0, 'outcome': 'WIN', 'setup': 'ORB', 'notes': '',
+    }}
+
+
+def test_validator_fills_missing_drops_extra_and_blanks_unmappable_form_values():
+    from voice.command import validate_command_intent
+    result = validate_command_intent({'intent': 'add_reflection', 'confidence': 0.9, 'data': {
+        'period': 'week', 'title': 'Selectivity', 'mood': 'calm', 'rating': 'eight', 'date': 'next tuesday',
+    }})
+    assert result['data'] == {
+        'period': 'WEEKLY', 'date': '', 'rating': None, 'title': 'Selectivity',
+        'summary': '', 'went_well': '', 'lessons': '', 'improvement': '',
+    }
+    weird = validate_command_intent({'intent': 'log_trade', 'data': {'direction': 'sideways', 'outcome': 'meh'}})
+    assert weird['data']['direction'] == '' and weird['data']['outcome'] == ''
+
+
+def test_validator_still_rejects_unknown_intents_and_navigation_targets():
+    from voice.command import CommandValidationError, validate_command_intent
+    for bad in (
+        {'intent': 'place_order', 'data': {}},
+        {'data': {}},
+        {'intent': 'navigate', 'data': {'page': 'broker', 'journal_tab': ''}},
+        {'intent': 'navigate', 'data': {'page': 'news', 'journal_tab': 'trades'}},
+        {'intent': 'journal_filter', 'data': {'book': '', 'period': 'forever'}},
+    ):
+        with pytest.raises(CommandValidationError):
+            validate_command_intent(bad)
+
+
+def test_parse_response_routes_fenced_command_with_extra_keys_to_validator():
+    from intelligence.prompts.assistant import parse_response
+    text = '```json\n{"intent":"add_reflection","data":{"period":"weekly","title":"Selectivity"},"note":"x"}\n```'
+    result = parse_response(text)
+    assert result['intent'] == 'add_reflection'
+    assert result['data']['period'] == 'WEEKLY'
