@@ -76,6 +76,12 @@ SETTINGS_HTML = '''  <!-- ══════════════════
       <div class="st-bcell"><span class="st-bk">Not configurable</span><div class="st-skel"><i style="height:20px;width:32px"></i></div></div>
     </div>
 
+    <section class="panel st-room" aria-labelledby="setRoomTitle">
+      <div class="st-ph"><h2 id="setRoomTitle">Machine room</h2><span class="st-sub">what NOVA's server is wired to &middot; read from the environment, never editable here</span></div>
+      <canvas class="st-room-canvas" id="stRoomCanvas" role="img" aria-label="NOVA's server and each integration it is wired to. The same states are listed as text under Integrations and System."></canvas>
+      <div class="st-room-legend" aria-hidden="true"><span><i class="on"></i>key present</span><span><i></i>not set</span><span><i class="local"></i>local file / built-in</span><span>moving packets = wired data paths</span><span class="w">present &ne; connected</span></div>
+    </section>
+
     <!-- Backend-unavailable banner. The page this replaces kept displaying the
          last good values, including a connection claim it could not prove,
          with nothing to say the read had failed. -->

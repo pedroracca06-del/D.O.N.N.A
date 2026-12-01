@@ -11,11 +11,14 @@ Commit #12 (visual-system shell checkpoint): sidebar (desktop) /
 compact-bar (tablet) / bottom-bar (mobile) responsive shell, dark-
 authoritative tokens, CSS-only nav icons. `data-page` values, button
 text, and click semantics unchanged -- only container markup/
-positioning changed. No external font/icon/CDN request. Page-specific
+positioning changed. No third-party request: fonts and three.js are self-hosted under
+/static (approved 2026-11-30, see ui/static/SOURCES.md). Page-specific
 redesigns remain deferred.
 """
 from ui.styles import DASHBOARD_CSS
 from ui.scripts import DASHBOARD_SCRIPT
+from ui.voice import VOICE_HUD_HTML
+from ui.pages.pipeline import PIPELINE_HTML
 from ui.pages import (
     OVERVIEW_HTML, MARKET_NEWS_HTML, NOVA_AI_HTML,
     JOURNAL_MODALS_HTML, SETTINGS_HTML, JOURNAL_HTML,
@@ -47,10 +50,15 @@ DASHBOARD_HTML = (
       </span>
     </div>
     <div class="nav">
+      <div class="nav-grp" aria-hidden="true">OVERVIEW</div>
       <button class="tab-btn active" data-page="dashboard" aria-current="page">Overview</button>
+      <div class="nav-grp" aria-hidden="true">TRADING</div>
       <button class="tab-btn" data-page="journal">Journal</button>
+      <button class="tab-btn" data-page="pipeline">Pipeline</button>
+      <div class="nav-grp" aria-hidden="true">INTEL</div>
       <button class="tab-btn" data-page="news">News</button>
       <button class="tab-btn" data-page="assistant">NOVA Intelligence</button>
+      <div class="nav-grp" aria-hidden="true">SYSTEM</div>
       <button class="tab-btn" data-page="settings">Settings</button>
     </div>
     <!-- Backend connection state, set by _ovSetConnection() from the actual
@@ -62,6 +70,34 @@ DASHBOARD_HTML = (
   </nav>
 
   <div class="main-content">
+
+  <!-- MISSION CONTROL TOP BAR + LIVE LINE (shared on every page).
+       Every value here is real: connection state from _ovSetConnection(),
+       session + ticker mirrored from the existing /dashboard-data cycle,
+       clock computed client-side in America/New_York. -->
+  <header class="mc-topbar" aria-label="System status">
+    <span class="mc-brand">+ NOVA<i>//</i>D.O.N.N.A</span>
+    <span class="mc-pill connecting" id="mcConn"><span class="d"></span>Connecting…</span>
+    <span class="mc-pill" title="Current market session">SESSION <b id="mcSession">—</b></span>
+    <span class="mc-sp"></span>
+    <span class="mc-sync" id="mcSync"></span>
+    <button class="voice-mic" id="voiceMic" type="button" aria-label="Start voice command"
+            aria-pressed="false" disabled title="Voice needs OPENAI_API_KEY on the server">
+      <span class="voice-mic-glyph" aria-hidden="true"><i></i></span>
+      <span class="voice-mic-key">CTRL+SHIFT+SPACE</span>
+    </button>
+    <span class="mc-clock" id="mcClock" aria-label="New York time">--:--:--<small>ET</small></span>
+  </header>
+  <div class="mc-liveline" aria-label="Live intelligence">
+    <div class="live-label">LIVE</div>
+    <div class="ticker-wrap">
+      <div class="ticker-track" id="mcLiveStrip">Loading…</div>
+    </div>
+  </div>
+
+'''
+    + VOICE_HUD_HTML +
+    '''
   <div class="wrap">
 
   <!-- CONTENT HEADER -->
@@ -83,7 +119,7 @@ DASHBOARD_HTML = (
   </div>
 
 '''
-    + OVERVIEW_HTML + MARKET_NEWS_HTML + NOVA_AI_HTML
+    + OVERVIEW_HTML + MARKET_NEWS_HTML + NOVA_AI_HTML + PIPELINE_HTML
     + JOURNAL_MODALS_HTML + SETTINGS_HTML + JOURNAL_HTML +
     '''  <!-- FOOTER -->
   <div class="footer">

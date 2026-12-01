@@ -102,6 +102,28 @@ OVERVIEW_HTML = '''  <!-- ══════════════════
         </div>
       </div>
 
+      <!-- 2b. NOVA CORE (Mission Control hero, 2026-11-30).
+           Left: the real inputs NOVA reads. Centre: the synthesis engine.
+           Right: what it produces. Every node is filled from the existing
+           /dashboard-data + /journal/data payloads by _mcCoreRender(); a
+           line only flows when its source is actually fresh, a quiet or
+           empty source is drawn dashed and still. -->
+      <section class="mc-core" id="mcCore" aria-labelledby="mcCoreTitle">
+        <div class="mc-core-head">
+          <h2 id="mcCoreTitle">NOVA core</h2>
+          <span class="mc-core-sub" id="mcCoreSub">Waiting for the first data cycle</span>
+        </div>
+        <div class="mc-core-cols">
+          <div class="mc-core-side" id="mcCoreIn" aria-label="Inputs"></div>
+          <div class="mc-core-globe" id="mcCoreGlobe">
+            <canvas id="mcCoreCanvas" aria-hidden="true"></canvas>
+            <div class="mc-core-state" id="mcCoreState"></div>
+          </div>
+          <div class="mc-core-side out" id="mcCoreOut" aria-label="Outputs"></div>
+        </div>
+        <svg class="mc-core-flows" id="mcCoreFlows" aria-hidden="true"></svg>
+      </section>
+
       <!-- 3. HERO: Morning Brief (primary intelligence surface) + session structure -->
       <div class="ov-hero">
         <section class="ov-brief" id="ovMorningBrief" aria-labelledby="ovMbTitle">
