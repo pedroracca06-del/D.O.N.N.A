@@ -817,7 +817,7 @@ _ACTIVE_FETCH_TARGETS = (
     '/trending-movers', '/calendar', '/dashboard-data', '/check-env', '/system-health',
     # Packet G: the global mic transcribes in-memory audio, then sends only
     # transcript text to the validated command-understanding route.
-    '/assistant/chat', '/assistant/transcribe', '/assistant/command', '/journal/trade-detail', '/journal/analyze', '/market-summary',
+    '/assistant/chat', '/assistant/transcribe', '/assistant/command', '/assistant/speak', '/journal/trade-detail', '/journal/analyze', '/market-summary',
     '/journal/data', '/journal/signals', '/journal/delete', '/journal/reset', '/journal/add',
     '/journal/screenshot/upload',
     '/journal/workspace', '/journal/workspace/',

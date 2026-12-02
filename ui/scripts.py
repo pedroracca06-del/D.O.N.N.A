@@ -2391,6 +2391,11 @@ const voiceReadAloud = document.getElementById('voiceReadAloud');
 const voiceStopSpeaking = document.getElementById('voiceStopSpeaking');
 const voiceClose = document.getElementById('voiceClose');
 let _voiceHideTimer = null;
+let _voiceTtsConfigured = false;
+let _voiceTtsLoading = false;
+let _voiceAudio = null;
+let _voiceSpeakSeq = 0;
+let _voiceAwaitingSince = 0;
 let _voiceDiscard = false;
 const voiceHint = document.getElementById('voiceHint');
 
@@ -2846,8 +2851,10 @@ async function voiceRefreshConfig() {
     const res = await fetch('/check-env');
     const data = res.ok ? await res.json() : {};
     _voiceSttConfigured = data.openai_stt_configured === true;
+    _voiceTtsConfigured = data.gemini_tts_configured === true;
   } catch (e) {
     _voiceSttConfigured = false;
+    _voiceTtsConfigured = false;
   }
   _voiceSyncMic();
   if (voiceHint) voiceHint.hidden = _voiceSttConfigured;
@@ -2977,6 +2984,7 @@ function _voiceApplyImmediate(intent) {
     _voiceNavigate({page:'assistant',journal_tab:''});
     _voiceSetState('Ready');
     voiceTranscript.textContent = 'Asked NOVA. The answer is in the chat.';
+    _voiceAwaitingSince = Date.now();
     sendChat(data.message);
   } else if (intent.intent === 'refuse_order') {
     voiceTranscript.textContent = "NOVA doesn't place orders.";
@@ -3090,14 +3098,79 @@ async function voiceStartRecording() {
   }
 }
 
-function voiceSpeak(text) {
-  if (!voiceReadAloud || !voiceReadAloud.checked || !window.speechSynthesis || !text) return;
-  window.speechSynthesis.cancel();
+// NOVA's voice: a natural Gemini voice from /assistant/speak when the server
+// has it configured, otherwise the most natural voice the browser ships.
+function _voiceIsSpeaking() {
+  return _voiceTtsLoading || !!(_voiceAudio && !_voiceAudio.paused)
+    || !!(window.speechSynthesis && window.speechSynthesis.speaking);
+}
+
+function _voiceStopSpeech() {
+  _voiceSpeakSeq += 1;
+  _voiceTtsLoading = false;
+  if (window.speechSynthesis) window.speechSynthesis.cancel();
+  if (_voiceAudio) { _voiceAudio.pause(); _voiceAudio = null; }
+  if (voiceStopSpeaking) voiceStopSpeaking.disabled = true;
+}
+
+function _voiceBrowserVoice() {
+  if (!window.speechSynthesis) return null;
+  const voices = window.speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang));
+  return voices.find(v => /natural|online/i.test(v.name) && /en-US/i.test(v.lang))
+    || voices.find(v => /natural|online|neural/i.test(v.name))
+    || voices.find(v => /google/i.test(v.name) && /en-US/i.test(v.lang))
+    || null;
+}
+
+function _voiceBrowserSpeak(text) {
+  if (!window.speechSynthesis) return;
   const utterance = new SpeechSynthesisUtterance(text);
+  const voice = _voiceBrowserVoice();
+  if (voice) utterance.voice = voice;
   if (voiceStopSpeaking) voiceStopSpeaking.disabled = false;
   utterance.addEventListener('end', () => { if (voiceStopSpeaking) voiceStopSpeaking.disabled = true; });
   utterance.addEventListener('error', () => { if (voiceStopSpeaking) voiceStopSpeaking.disabled = true; });
   window.speechSynthesis.speak(utterance);
+}
+
+async function voiceSpeak(text) {
+  if (!voiceReadAloud || !voiceReadAloud.checked || !text) return;
+  _voiceStopSpeech();
+  const seq = _voiceSpeakSeq;
+  if (_voiceTtsConfigured) {
+    _voiceTtsLoading = true;
+    if (voiceStopSpeaking) voiceStopSpeaking.disabled = false;
+    try {
+      const res = await fetch('/assistant/speak', {
+        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({text})
+      });
+      if (seq !== _voiceSpeakSeq) return;
+      if (res.ok) {
+        const url = URL.createObjectURL(await res.blob());
+        if (seq !== _voiceSpeakSeq) { URL.revokeObjectURL(url); return; }
+        const audio = new Audio(url);
+        const done = () => {
+          URL.revokeObjectURL(url);
+          if (_voiceAudio === audio) {
+            _voiceAudio = null;
+            if (voiceStopSpeaking) voiceStopSpeaking.disabled = true;
+          }
+        };
+        audio.addEventListener('ended', done);
+        audio.addEventListener('error', done);
+        _voiceAudio = audio;
+        _voiceTtsLoading = false;
+        await audio.play();
+        return;
+      }
+    } catch (err) {
+      if (seq !== _voiceSpeakSeq) return;
+      _voiceAudio = null;
+    } finally {
+      if (seq === _voiceSpeakSeq) _voiceTtsLoading = false;
+    }
+  }
+  if (seq === _voiceSpeakSeq) _voiceBrowserSpeak(text);
 }
 
 // The HUD tidies itself away once a command is finished. It never hides
@@ -3114,14 +3187,16 @@ function _voiceScheduleHide(ms) {
     _voiceHideTimer = null;
     if (!voiceHud || voiceHud.hidden) return;
     if (_voiceRecorder || (voiceConfirmCard && !voiceConfirmCard.hidden)) return;
-    const speaking = window.speechSynthesis && window.speechSynthesis.speaking;
+    const speaking = _voiceIsSpeaking()
+      || (_voiceAwaitingSince > 0 && Date.now() - _voiceAwaitingSince < 30000);
     if (speaking || voiceHud.matches(':hover')) { _voiceScheduleHide(1500); return; }
     _voiceReset(true);
   }, ms);
 }
 
 function voiceCloseHud() {
-  if (window.speechSynthesis) window.speechSynthesis.cancel();
+  _voiceStopSpeech();
+  _voiceAwaitingSince = 0;
   if (_voiceRecorder && _voiceRecorder.state === 'recording') {
     _voiceDiscard = true;
     voiceStopRecording();
@@ -3386,6 +3461,9 @@ function niSetBusy(busy) {
 
 async function sendChat(overrideMsg) {
   if (_niBusy) return;
+  // niFillAnswer already reads answers aloud when Read answers aloud is on.
+  // A question asked by voice also hears why it could not be answered.
+  const speakAnswer = _voiceAwaitingSince > 0 && Date.now() - _voiceAwaitingSince < 30000;
   const msg = overrideMsg || niInput.value.trim();
   if (!msg) return;
   niInput.value = '';
@@ -3434,6 +3512,7 @@ async function sendChat(overrideMsg) {
         'NOVA refused to answer from an invalid authority package.',
         reply || 'Current PRIME knowledge failed integrity validation. No model call was made.');
     } else if (outcome === 'unavailable') {
+      if (speakAnswer) voiceSpeak('I cannot answer right now. ' + (reply || ''));
       niFillNotice(card, 'warn', 'AI unavailable',
         'NOVA did not answer.',
         reply || 'The intelligence layer is not available right now.',
@@ -3458,6 +3537,7 @@ async function sendChat(overrideMsg) {
       'NOVA could not be reached.',
       'The request did not complete. This is a connection failure, not an answer.');
   } finally {
+    if (speakAnswer) _voiceAwaitingSince = 0;
     niSetBusy(false);
     niInput.focus();
   }
@@ -3473,10 +3553,7 @@ if (voiceConfirm) voiceConfirm.addEventListener('click', voiceConfirmAction);
 if (voiceEdit) voiceEdit.addEventListener('click', voiceEditAction);
 if (voiceCancel) voiceCancel.addEventListener('click', () => _voiceReset(true));
 if (voiceClose) voiceClose.addEventListener('click', voiceCloseHud);
-if (voiceStopSpeaking) voiceStopSpeaking.addEventListener('click', () => {
-  window.speechSynthesis.cancel();
-  voiceStopSpeaking.disabled = true;
-});
+if (voiceStopSpeaking) voiceStopSpeaking.addEventListener('click', _voiceStopSpeech);
 // Ctrl+Shift+Space toggles the same global control from every page.
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && voiceHud && !voiceHud.hidden) {
