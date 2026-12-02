@@ -74,7 +74,8 @@ def test_assistant_prompt_declares_current_source_authority_boundary():
     from intelligence.prompts.assistant import ASSISTANT_SYSTEM_PROMPT
 
     assert "generated market/system context is non-authoritative" in ASSISTANT_SYSTEM_PROMPT
-    assert "[CURRENT SOURCE: nova_knowledge_core/CURRENT/PRIME/]" in ASSISTANT_SYSTEM_PROMPT
+    assert "[CURRENT SOURCE:]" in ASSISTANT_SYSTEM_PROMPT
+    assert "nova_knowledge_core/CURRENT/PRIME/" not in ASSISTANT_SYSTEM_PROMPT
 
 
 def test_journal_prompt_declares_current_knowledge_as_only_doctrine_authority():

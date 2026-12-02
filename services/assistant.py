@@ -7,7 +7,6 @@ from core.state import (
     load_risk_state, load_assistant_state, save_assistant_state, load_alert_history,
 )
 from intelligence.gateway import request_intelligence
-from intelligence.current_knowledge import CurrentKnowledgeIntegrityError, retrieve_current_prime
 from engines.engines import (
     build_market_driver_engine, build_morning_edge,
     build_session_significance, build_market_movers_engine,
@@ -214,42 +213,11 @@ def call_assistant_llm(message: str) -> dict:
                       and `error_code` is the fixed-vocabulary reason
     """
     system_context, context_sources = summarize_system_context_with_sources()
-    try:
-        current_knowledge = retrieve_current_prime(message)
-    except CurrentKnowledgeIntegrityError:
-        return {
-            'action': 'none',
-            'value': '',
-            'reply': 'Current PRIME knowledge is unavailable because its authority package failed integrity validation.',
-            'outcome': 'unavailable',
-            'error_code': None,
-            'cached': False,
-            'context_sources': context_sources,
-            'knowledge_sources': [],
-            'knowledge_provenance': [],
-            'knowledge_authority': 'unavailable',
-        }
-    # Doctrine travels in its own field, never appended to the generated
-    # context. Sharing a field would have let any headline or user sentence
-    # that types a [CURRENT SOURCE: ...] marker arrive with the same standing
-    # as text NOVA actually read from Git-authoritative files; the prompt
-    # module gives this field its own section and neutralises that marker
-    # everywhere else.
-    if current_knowledge.text:
-        context_sources.append('current_prime_knowledge')
-    knowledge_sources = list(current_knowledge.sources)
-    hashes = list(getattr(current_knowledge, 'source_hashes', ()))
-    knowledge_provenance = [
-        {'source': src, 'sha256': hashes[i] if i < len(hashes) else None}
-        for i, src in enumerate(knowledge_sources)
-    ]
-
     response = request_intelligence(
         'assistant',
         {
             'message': message,
             'system_context': system_context,
-            'current_knowledge': current_knowledge.text,
         },
         user_id='pedro',
         request_id=str(uuid.uuid4()),
@@ -264,8 +232,9 @@ def call_assistant_llm(message: str) -> dict:
             'error_code': response.error_code,
             'cached': False,
             'context_sources': context_sources,
-            'knowledge_sources': knowledge_sources,
-            'knowledge_provenance': knowledge_provenance,
+            'knowledge_sources': [],
+            'knowledge_provenance': [],
+            'knowledge_authority': 'none',
         }
 
     data = response.structured_data
@@ -281,8 +250,9 @@ def call_assistant_llm(message: str) -> dict:
             'error_code': 'MALFORMED_OUTPUT',
             'cached': bool(response.cached),
             'context_sources': context_sources,
-            'knowledge_sources': knowledge_sources,
-            'knowledge_provenance': knowledge_provenance,
+            'knowledge_sources': [],
+            'knowledge_provenance': [],
+            'knowledge_authority': 'none',
         }
 
     reply = str(data.get('reply') or '').strip()
@@ -294,7 +264,7 @@ def call_assistant_llm(message: str) -> dict:
         'error_code': None,
         'cached': bool(response.cached),
         'context_sources': context_sources,
-        'knowledge_sources': knowledge_sources,
-        'knowledge_provenance': knowledge_provenance,
-        'knowledge_authority': 'current',
+        'knowledge_sources': [],
+        'knowledge_provenance': [],
+        'knowledge_authority': 'none',
     }
