@@ -313,3 +313,77 @@ def test_parse_response_routes_fenced_command_with_extra_keys_to_validator():
     result = parse_response(text)
     assert result['intent'] == 'add_reflection'
     assert result['data']['period'] == 'WEEKLY'
+
+
+# --- NOVA's spoken voice (Gemini TTS, 2026-12-02) ---
+
+def _fake_wav():
+    import io, wave
+    buf = io.BytesIO()
+    with wave.open(buf, 'wb') as out:
+        out.setnchannels(1); out.setsampwidth(2); out.setframerate(24000); out.writeframes(b'\x00\x00' * 2400)
+    return buf.getvalue()
+
+
+def test_speak_route_returns_wav_and_stores_nothing():
+    with patch.object(main, 'speak_text', return_value=_fake_wav()):
+        response = TestClient(main.app).post('/assistant/speak', json={'text': 'Nasdaq is up half a percent.'})
+    assert response.status_code == 200
+    assert response.headers['content-type'] == 'audio/wav'
+    assert response.headers['cache-control'] == 'no-store'
+    assert response.content[:4] == b'RIFF'
+
+
+def test_speak_route_rejects_empty_text_and_reports_unavailable_with_code(monkeypatch):
+    client = TestClient(main.app)
+    assert client.post('/assistant/speak', json={'text': '  '}).status_code == 400
+    monkeypatch.delenv('GEMINI_API_KEY', raising=False)
+    response = client.post('/assistant/speak', json={'text': 'hello'})
+    assert response.status_code == 503
+    assert response.json()['code'] == 'PROVIDER_NOT_CONFIGURED'
+    assert client.get('/check-env').json()['gemini_tts_configured'] is False
+
+
+def test_speak_daily_character_cap(monkeypatch):
+    import voice.speak as speak
+    monkeypatch.setenv('GEMINI_API_KEY', 'test-key')
+    monkeypatch.setenv('NOVA_TTS_DAILY_CHAR_LIMIT', '10')
+    monkeypatch.setattr(speak, '_usage', {'date': '', 'chars': 0})
+    with patch('voice.speak.requests.post', side_effect=AssertionError('must not call the provider')):
+        with pytest.raises(speak.SpeechUnavailable) as exc:
+            speak.synthesize('This sentence is longer than ten characters.')
+    assert exc.value.code == 'BUDGET_EXCEEDED'
+
+
+def test_speak_wraps_raw_pcm_and_passes_wav_through(monkeypatch):
+    import base64
+    import voice.speak as speak
+    monkeypatch.setenv('GEMINI_API_KEY', 'test-key')
+    monkeypatch.setattr(speak, '_usage', {'date': '', 'chars': 0})
+    for data, mime in ((b'\x01\x00' * 100, 'audio/L16;codec=pcm;rate=24000'), (_fake_wav(), 'audio/wav')):
+        reply = Mock(status_code=200)
+        reply.json.return_value = {'candidates': [{'content': {'parts': [
+            {'inlineData': {'mimeType': mime, 'data': base64.b64encode(data).decode()}}]}}]}
+        with patch('voice.speak.requests.post', return_value=reply) as post:
+            wav = speak.synthesize('Hello **Pedro**, see https://example.com now.')
+        assert wav[:4] == b'RIFF'
+        sent = post.call_args.kwargs['json']['contents'][0]['parts'][0]['text']
+        assert 'https://' not in sent and '**' not in sent and sent.endswith('Hello Pedro, see now.')
+        assert 'test-key' not in str(post.call_args.kwargs['json'])
+
+
+def test_speak_maps_provider_errors_to_codes(monkeypatch):
+    import voice.speak as speak
+    monkeypatch.setenv('GEMINI_API_KEY', 'test-key')
+    monkeypatch.setattr(speak, '_usage', {'date': '', 'chars': 0})
+    for status, code in ((403, 'AUTH_FAILED'), (429, 'RATE_LIMITED'), (500, 'PROVIDER_ERROR')):
+        with patch('voice.speak.requests.post', return_value=Mock(status_code=status)):
+            with pytest.raises(speak.SpeechUnavailable) as exc:
+                speak.synthesize('hello')
+        assert exc.value.code == code
+
+
+def test_frontend_speaks_through_server_voice_with_browser_fallback():
+    for marker in ("fetch('/assistant/speak'", 'gemini_tts_configured', '_voiceBrowserSpeak', '_voiceStopSpeech',
+                   "if (speakAnswer) voiceSpeak('I cannot answer right now. '"):
+        assert marker in DASHBOARD_SCRIPT

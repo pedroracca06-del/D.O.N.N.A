@@ -113,6 +113,7 @@ from services.assistant import (
 )
 from voice.transcribe import transcribe
 from voice.command import CommandUnavailable, CommandValidationError, understand_command
+from voice.speak import SpeechUnavailable, is_configured as tts_configured, synthesize as speak_text
 from intelligence.gateway import request_intelligence
 from intelligence.errors import IntelligenceErrorCode
 from ui.html import DASHBOARD_HTML
@@ -517,6 +518,7 @@ async def check_env():
         'fmp_found':                   bool(FMP_API_KEY),
         'alpha_vantage_found':         bool(ALPHA_VANTAGE_API_KEY),
         'openai_stt_configured':       bool(os.getenv('OPENAI_API_KEY', '')),
+        'gemini_tts_configured':       tts_configured(),
         'forex_factory_notes_url_set': bool(FOREX_FACTORY_NOTES_URL),
         'risk_file_exists':            RISK_STATE_FILE.exists(),
         'alerts_file_exists':          ALERTS_FILE.exists(),
@@ -2830,6 +2832,35 @@ async def assistant_transcribe(request: Request):
             status_code=502,
             media_type='application/json',
         )
+
+
+@app.post('/assistant/speak')
+async def assistant_speak(request: Request):
+    """Read one reply aloud in NOVA's voice. Returns audio/wav and stores nothing."""
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail='valid JSON is required')
+    text = str(body.get('text', '')).strip() if isinstance(body, dict) else ''
+    if not text:
+        raise HTTPException(status_code=400, detail='text is required')
+    if len(text) > 12000:
+        raise HTTPException(status_code=400, detail='text is too long')
+    try:
+        audio = await asyncio.to_thread(speak_text, text)
+    except SpeechUnavailable as exc:
+        return Response(
+            content=json.dumps({'error': str(exc), 'code': exc.code}),
+            status_code=503,
+            media_type='application/json',
+        )
+    except Exception:
+        return Response(
+            content=json.dumps({'error': 'Voice reply failed', 'code': 'UNEXPECTED'}),
+            status_code=502,
+            media_type='application/json',
+        )
+    return Response(content=audio, media_type='audio/wav', headers={'Cache-Control': 'no-store'})
 
 
 @app.post('/assistant/command')
