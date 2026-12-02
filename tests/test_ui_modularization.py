@@ -1671,6 +1671,15 @@ def test_shell_checkpoint_introduces_no_new_polling_registration():
         assert registration in script, f'polling registration for {fn} not found unchanged: {registration!r}'
 
 
+def test_journal_date_explicit_flag_tracks_user_changes_and_resets():
+    import ui.scripts
+    script = ui.scripts.DASHBOARD_SCRIPT
+    assert "dateEl.addEventListener('input'" in script
+    assert "dateEl.addEventListener('change'" in script
+    assert "trade_date_explicit" in script
+    assert "dateEl.dataset.explicit = 'false'" in script
+
+
 def test_shell_checkpoint_no_external_font_or_icon_or_cdn_request():
     """No external font, icon, or CDN request may be present anywhere in
     the composed document -- the shell's nav icons are CSS-only data: URI

@@ -264,6 +264,13 @@ def test_understanding_stage_has_no_journal_write_fetch():
     assert "route = '/journal/workspace/plans'" in DASHBOARD_SCRIPT
 
 
+def test_voice_trade_confirmation_marks_only_nonempty_date_explicit():
+    start = DASHBOARD_SCRIPT.index('async function voiceConfirmAction()')
+    end = DASHBOARD_SCRIPT.index('function voiceEditAction()', start)
+    confirmation = DASHBOARD_SCRIPT[start:end]
+    assert "if (d.trade_date) payload.trade_date_explicit = true;" in confirmation
+
+
 # --- Spoken-form tolerance (live failure 2026-12-01: model returned "long"
 # and "week", and the strict validator rejected the whole command). ---
 

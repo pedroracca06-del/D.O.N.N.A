@@ -3225,6 +3225,7 @@ async function voiceConfirmAction() {
       size:d.size, trade_date:d.trade_date, entry_time:d.entry_time, exit_time:d.exit_time,
       realized_pnl:d.realized_pnl, outcome:d.outcome, setup_type:d.setup, notes:d.notes,
     };
+    if (d.trade_date) payload.trade_date_explicit = true;
   } else if (intent.intent === 'add_reflection') {
     route = '/journal/workspace/reflections';
     payload = d;
@@ -3261,6 +3262,7 @@ function voiceEditAction() {
     const setValue = (id, value) => { const el=document.getElementById(id); if(el) el.value=value === null ? '' : (value || ''); };
     setValue('jTicker',d.instrument);setValue('jEntry',d.entry);setValue('jExit',d.exit);setValue('jSize',d.size);
     setValue('jDate',d.trade_date);setValue('jEntryTime',d.entry_time);setValue('jExitTime',d.exit_time);
+    const voiceDate=document.getElementById('jDate');if(voiceDate)voiceDate.dataset.explicit=d.trade_date?'true':'false';
     setValue('jRealizedPnl',d.realized_pnl);setValue('jSetup',d.setup);setValue('jNotes',d.notes);
     if (d.direction) setDir(d.direction);if(d.outcome) setOutcome(d.outcome);setTradeMode('LIVE');
     setText('jModalTitle','LOG TRADE');setText('jSubmitBtn','LOG TRADE');openJModal();
@@ -5539,7 +5541,7 @@ async function refreshJournal() {
   const dateEl = document.getElementById('jDate');
   if (dateEl) {
     const today = todayDateStr();
-    if (!dateEl.value || dateEl.value === dateEl.dataset.autoDate) dateEl.value = today;
+    if (!dateEl.value || (dateEl.dataset.explicit !== 'true' && dateEl.value === dateEl.dataset.autoDate)) dateEl.value = today;
     dateEl.dataset.autoDate = today;
   }
 }
@@ -5638,7 +5640,7 @@ document.getElementById('jSubmitBtn').addEventListener('click', async () => {
     const risk_checklist = ['jRiskSize','jRiskTrades','jRiskLosses','jRiskSession'].filter(id => document.getElementById(id).checked).map(id => document.getElementById(id).value);
     const trade_checklist = ['jPrimePosition','jPrimeLevel','jPrimeInteraction','jPrimeConfirmation','jPrimeExecution'].filter(id => document.getElementById(id).checked).map(id => document.getElementById(id).value);
 
-    const payload = {account, ticker, direction, outcome, size, setup_type, session, notes, trade_date, trade_mode, entry_time, exit_time, commission, performance_rating, protocol, premarket_plan_id, confluences, trade_management, risk_checklist, trade_checklist};
+    const payload = {account, ticker, direction, outcome, size, setup_type, session, notes, trade_date, trade_date_explicit:dateEl.dataset.explicit === 'true', trade_mode, entry_time, exit_time, commission, performance_rating, protocol, premarket_plan_id, confluences, trade_management, risk_checklist, trade_checklist};
     if (realized_pnl !== null) payload.realized_pnl = realized_pnl;
     if (entry_price  !== null) payload.entry_price   = entry_price;
     if (exit_price   !== null) payload.exit_price    = exit_price;
@@ -5664,6 +5666,7 @@ document.getElementById('jSubmitBtn').addEventListener('click', async () => {
       if (screenshotName) screenshotName.textContent = 'PNG, JPEG, or WebP · up to 8 MB';
       document.getElementById('jDate').value = todayDateStr();
       document.getElementById('jDate').dataset.autoDate = todayDateStr();
+      dateEl.dataset.explicit = 'false';
       document.getElementById('jSession').value = '';
       document.getElementById('jEmotionalState').value = '';
       ['jFlagEarlyExit','jFlagLateEntry','jFlagHesitation','jFlagOversized','jFlagFomo','jFlagRevenge'].forEach(id => { const el = document.getElementById(id); if(el) el.checked = false; });
@@ -7214,8 +7217,12 @@ if (_jSignalsTab) _jSignalsTab.addEventListener('click', () => refreshSignals())
 function todayDateStr() {
   return nyTodayDateStr();
 }
-document.getElementById('jDate').value = todayDateStr();
-document.getElementById('jDate').dataset.autoDate = todayDateStr();
+const dateEl = document.getElementById('jDate');
+dateEl.value = todayDateStr();
+dateEl.dataset.autoDate = todayDateStr();
+dateEl.dataset.explicit = 'false';
+dateEl.addEventListener('input', () => { dateEl.dataset.explicit = 'true'; });
+dateEl.addEventListener('change', () => { dateEl.dataset.explicit = 'true'; });
 
 // First-load fade-in — applies once, removed after animation completes
 document.body.classList.add('donna-first-load');

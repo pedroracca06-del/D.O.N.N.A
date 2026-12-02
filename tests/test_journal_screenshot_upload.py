@@ -80,6 +80,25 @@ def test_journal_add_stores_paper_studies_separately(monkeypatch):
     assert trades[0]['realized_pnl'] == -25
 
 
+def test_journal_add_keeps_explicit_previous_ny_cash_date(monkeypatch):
+    trades = []
+    monkeypatch.setattr(main, 'load_journal', lambda: trades)
+    monkeypatch.setattr(main, 'save_journal', lambda value: None)
+    monkeypatch.setattr(main, 'load_risk_state', lambda: {})
+    monkeypatch.setattr(main, 'build_harvey_payload', lambda: {})
+    monkeypatch.setattr(main, 'compute_journal_stats', lambda value: {'total': len(value)})
+    monkeypatch.setattr(main, 'utc_now_iso', lambda: '2026-12-02T16:32:00+00:00')
+
+    response = TestClient(main.app).post('/journal/add', json={
+        'ticker': 'MNQ', 'direction': 'LONG', 'outcome': 'WIN', 'realized_pnl': 50,
+        'trade_date': '2026-12-01', 'trade_date_explicit': True,
+        'session': 'NEW_YORK_CASH',
+    })
+
+    assert response.status_code == 200
+    assert trades[0]['trade_date'] == '2026-12-01'
+
+
 def test_journal_add_rejects_unknown_trade_mode(monkeypatch):
     monkeypatch.setattr(main, 'load_journal', lambda: [])
     response = TestClient(main.app).post('/journal/add', json={
@@ -176,6 +195,42 @@ def test_trade_update_preserves_book_and_normalizes_loss(monkeypatch):
     assert saved['trades'][0]['setup_type'] == 'EXPERIMENTAL'
     assert saved['trades'][0]['realized_pnl'] == -40
     assert saved['trades'][0]['outcome'] == 'LOSS'
+
+
+def test_trade_update_stores_explicit_date_without_roll(monkeypatch):
+    trades = [{
+        'ticker': 'MNQ', 'trade_mode': 'PAPER', 'setup_type': '',
+        'trade_date': '2026-12-02', 'session': 'NEW_YORK_CASH',
+        'timestamp': '2026-12-02T16:32:00+00:00',
+    }]
+    monkeypatch.setattr(main, 'load_journal', lambda: trades)
+    monkeypatch.setattr(main, 'save_journal', lambda value: None)
+    monkeypatch.setattr(main, 'compute_journal_stats', lambda value: {'total': len(value)})
+
+    response = TestClient(main.app).post('/journal/trade/update', json={
+        'index': 0, 'trade_date': '2026-12-01',
+    })
+
+    assert response.status_code == 200
+    assert trades[0]['trade_date'] == '2026-12-01'
+
+
+def test_trade_update_without_date_keeps_stored_date(monkeypatch):
+    trades = [{
+        'ticker': 'MNQ', 'trade_mode': 'PAPER', 'setup_type': '',
+        'trade_date': '2026-12-01', 'session': 'NEW_YORK_CASH',
+        'timestamp': '2026-12-02T16:32:00+00:00',
+    }]
+    monkeypatch.setattr(main, 'load_journal', lambda: trades)
+    monkeypatch.setattr(main, 'save_journal', lambda value: None)
+    monkeypatch.setattr(main, 'compute_journal_stats', lambda value: {'total': len(value)})
+
+    response = TestClient(main.app).post('/journal/trade/update', json={
+        'index': 0, 'notes': 'Keep the original trading date.',
+    })
+
+    assert response.status_code == 200
+    assert trades[0]['trade_date'] == '2026-12-01'
 
 
 def test_live_trade_rejects_unapproved_model(monkeypatch):

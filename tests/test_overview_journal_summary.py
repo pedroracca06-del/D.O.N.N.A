@@ -169,6 +169,15 @@ def test_evening_asia_trade_rolls_into_next_trading_day():
     assert trade['trade_date'] == '2026-09-01', 'historical source evidence is not mutated'
 
 
+def test_explicit_evening_asia_trade_keeps_selected_date():
+    trade = _trade(
+        'LOSS', -142.20, trade_date='2026-09-01', session='ASIA',
+        timestamp='2026-09-02T02:22:57.368019+00:00',
+        trade_date_explicit=True,
+    )
+    assert journal_trading_date(trade) == '2026-09-01'
+
+
 def test_after_midnight_asia_trade_is_not_advanced_twice():
     trade = _trade(
         'LOSS', -50.0, trade_date='2026-09-02', session='ASIA',
