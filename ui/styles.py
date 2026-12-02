@@ -3013,7 +3013,7 @@ html[data-theme="light"] .voice-hud{--text:#e6e9ec;--muted:#8a949f;--muted2:#737
 .voice-mic{gap:11px;padding-left:12px}
 .voice-hud-scan{position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,transparent,rgba(241,236,226,.025),transparent);transform:translateX(-100%);animation:voiceScan 2.8s linear infinite}
 @keyframes voiceScan{to{transform:translateX(100%)}}
-.voice-hud-head{position:relative;display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:14px;padding-bottom:7px;border-bottom:1px solid var(--line)}
+.voice-hud-head{position:relative;display:grid;grid-template-columns:1fr auto auto auto;align-items:center;gap:14px;padding-bottom:7px;border-bottom:1px solid var(--line)}
 .voice-hud-kicker{font-size:9px;letter-spacing:.16em;color:var(--muted)}
 .voice-hud-kicker i{display:inline-block;width:5px;height:5px;margin-right:7px;background:var(--gold);box-shadow:0 0 7px var(--gold)}
 .voice-hud-state{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--mc-white)}
@@ -3032,6 +3032,9 @@ html[data-theme="light"] .voice-hud{--text:#e6e9ec;--muted:#8a949f;--muted2:#737
 .voice-action:hover,.voice-stop-speech:hover:not(:disabled){border-color:var(--gold);color:var(--mc-white)}
 .voice-action.primary{border-color:rgba(213,161,80,.7);color:var(--gold)}
 .voice-action:disabled,.voice-stop-speech:disabled{opacity:.4;cursor:default}
+.voice-hud-close{width:22px;height:22px;display:grid;place-items:center;padding:0;border:1px solid var(--line2);border-radius:2px;background:transparent;color:var(--muted);font:400 15px/1 var(--font-mono);cursor:pointer}
+.voice-hud-close:hover{border-color:var(--gold);color:var(--mc-white)}
+.voice-hud-close:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 .voice-hud-foot{display:flex;align-items:center;gap:12px;margin-top:8px;padding-top:7px;border-top:1px solid var(--line)}
 .voice-switch{display:inline-flex;align-items:center;gap:7px;min-height:24px;color:var(--muted);font-size:9px;letter-spacing:.06em;cursor:pointer}
 .voice-switch input{position:absolute;opacity:0;pointer-events:none}
