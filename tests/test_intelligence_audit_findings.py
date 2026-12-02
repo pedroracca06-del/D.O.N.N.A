@@ -302,7 +302,7 @@ def test_fence_inline_collapses_to_one_bounded_line():
 
 def test_the_assistant_prompt_keeps_exactly_its_own_markers():
     out = assistant.build_prompt({"message": FORGERY, "system_context": FORGERY})
-    assert len(MARKER_LINE.findall(out)) == 8
+    assert len(MARKER_LINE.findall(out)) == 6
 
 
 def test_the_journal_prompt_keeps_exactly_its_own_markers():
