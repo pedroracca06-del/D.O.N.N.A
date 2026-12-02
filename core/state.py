@@ -158,6 +158,8 @@ def journal_trading_date(trade: dict) -> str:
     date so manual historical backfills are never guessed at.
     """
     stored = str((trade or {}).get('trade_date', '') or '')
+    if (trade or {}).get('trade_date_explicit') is True:
+        return stored
     session = str((trade or {}).get('session', '') or '').upper()
 
     raw_ts = str((trade or {}).get('timestamp', '') or '')

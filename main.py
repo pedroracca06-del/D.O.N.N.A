@@ -3286,7 +3286,6 @@ async def journal_trade_update(request: Request):
         raise HTTPException(status_code=400, detail='Live model must be KLR, OTE, ORB, or POWELL_10AM')
     updated['setup_type'] = setup
     updated['updated_at'] = utc_now_iso()
-    updated['trade_date'] = journal_trading_date(updated)
     trades[idx] = updated
     save_journal(trades)
     return {'status': 'ok', 'trade': updated, 'index': idx, 'stats': compute_journal_stats(trades)}
@@ -3490,7 +3489,9 @@ async def journal_add(request: Request):
         'behavioral_flags': behavioral_flags,
         'reflection':       reflection,
     }
-    trade['trade_date'] = journal_trading_date(trade)
+    trade['trade_date'] = journal_trading_date({
+        **trade, 'trade_date_explicit': body.get('trade_date_explicit') is True,
+    })
 
     trades = load_journal()
     trades.append(trade)
