@@ -2389,6 +2389,9 @@ const voiceEdit = document.getElementById('voiceEdit');
 const voiceCancel = document.getElementById('voiceCancel');
 const voiceReadAloud = document.getElementById('voiceReadAloud');
 const voiceStopSpeaking = document.getElementById('voiceStopSpeaking');
+const voiceClose = document.getElementById('voiceClose');
+let _voiceHideTimer = null;
+let _voiceDiscard = false;
 const voiceHint = document.getElementById('voiceHint');
 
 let _niBusy = false;
@@ -2973,12 +2976,14 @@ function _voiceApplyImmediate(intent) {
   } else if (intent.intent === 'ask') {
     _voiceNavigate({page:'assistant',journal_tab:''});
     _voiceSetState('Ready');
+    voiceTranscript.textContent = 'Asked NOVA. The answer is in the chat.';
     sendChat(data.message);
   } else if (intent.intent === 'refuse_order') {
     voiceTranscript.textContent = "NOVA doesn't place orders.";
     _voiceSetState('Ready');
     voiceSpeak("NOVA doesn't place orders.");
   }
+  _voiceScheduleHide(intent.intent === 'refuse_order' ? 5000 : 3500);
 }
 
 async function _voiceUnderstand(text) {
@@ -3007,6 +3012,7 @@ async function _voiceTranscribeRecording(blob) {
   } catch (err) {
     _voiceSetState('Ready');
     voiceTranscript.textContent = err && err.message ? err.message : 'Voice transcription failed';
+    _voiceScheduleHide(9000);
   } finally {
     _voiceRecorder = null;
     _voiceSyncMic();
@@ -3038,6 +3044,12 @@ async function voiceStartRecording() {
       if (event.data && event.data.size) _voiceChunks.push(event.data);
     });
     _voiceRecorder.addEventListener('stop', () => {
+      if (_voiceDiscard) {
+        _voiceDiscard = false;
+        _voiceRecorder = null;
+        _voiceSyncMic();
+        return;
+      }
       const blob = new Blob(_voiceChunks, { type: _voiceRecorder.mimeType || 'audio/webm' });
       _voiceTranscribeRecording(blob);
     }, { once: true });
@@ -3049,6 +3061,7 @@ async function voiceStartRecording() {
       _voiceAnalyser.fftSize = 256;
       _voiceAudioContext.createMediaStreamSource(_voiceStream).connect(_voiceAnalyser);
     }
+    _voiceCancelHide();
     _voiceIntent = null;
     voiceConfirmCard.hidden = true;
     voiceHud.hidden = false;
@@ -3072,6 +3085,7 @@ async function voiceStartRecording() {
         ? 'Microphone access was denied. Allow microphone access in your browser site settings, then try again.'
         : 'The microphone could not be started.'
     );
+    _voiceScheduleHide(9000);
     _voiceSyncMic();
   }
 }
@@ -3086,7 +3100,37 @@ function voiceSpeak(text) {
   window.speechSynthesis.speak(utterance);
 }
 
+// The HUD tidies itself away once a command is finished. It never hides
+// while recording or while a confirmation card is open, and it waits while
+// NOVA is still reading aloud or the pointer is over it.
+function _voiceCancelHide() {
+  if (_voiceHideTimer) clearTimeout(_voiceHideTimer);
+  _voiceHideTimer = null;
+}
+
+function _voiceScheduleHide(ms) {
+  _voiceCancelHide();
+  _voiceHideTimer = setTimeout(() => {
+    _voiceHideTimer = null;
+    if (!voiceHud || voiceHud.hidden) return;
+    if (_voiceRecorder || (voiceConfirmCard && !voiceConfirmCard.hidden)) return;
+    const speaking = window.speechSynthesis && window.speechSynthesis.speaking;
+    if (speaking || voiceHud.matches(':hover')) { _voiceScheduleHide(1500); return; }
+    _voiceReset(true);
+  }, ms);
+}
+
+function voiceCloseHud() {
+  if (window.speechSynthesis) window.speechSynthesis.cancel();
+  if (_voiceRecorder && _voiceRecorder.state === 'recording') {
+    _voiceDiscard = true;
+    voiceStopRecording();
+  }
+  _voiceReset(true);
+}
+
 function _voiceReset(hide) {
+  _voiceCancelHide();
   _voiceIntent = null;
   if (voiceConfirmCard) voiceConfirmCard.hidden = true;
   if (hide && voiceHud) voiceHud.hidden = true;
@@ -3428,12 +3472,17 @@ if (voiceMic) voiceMic.addEventListener('click', () => {
 if (voiceConfirm) voiceConfirm.addEventListener('click', voiceConfirmAction);
 if (voiceEdit) voiceEdit.addEventListener('click', voiceEditAction);
 if (voiceCancel) voiceCancel.addEventListener('click', () => _voiceReset(true));
+if (voiceClose) voiceClose.addEventListener('click', voiceCloseHud);
 if (voiceStopSpeaking) voiceStopSpeaking.addEventListener('click', () => {
   window.speechSynthesis.cancel();
   voiceStopSpeaking.disabled = true;
 });
 // Ctrl+Shift+Space toggles the same global control from every page.
 document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && voiceHud && !voiceHud.hidden) {
+    voiceCloseHud();
+    return;
+  }
   if (event.ctrlKey && event.shiftKey && event.code === 'Space') {
     event.preventDefault();
     if (_voiceRecorder && _voiceRecorder.state === 'recording') voiceStopRecording();

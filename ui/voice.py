@@ -7,6 +7,7 @@ VOICE_HUD_HTML = '''
       <span class="voice-hud-kicker"><i></i> VOICE UPLINK</span>
       <span class="voice-hud-state" id="voiceState">Standby</span>
       <time class="voice-hud-time" id="voiceElapsed">00:00</time>
+      <button class="voice-hud-close" id="voiceClose" type="button" aria-label="Close voice panel" title="Close (Esc)">&times;</button>
     </div>
     <canvas class="voice-waveform" id="voiceWaveform" width="720" height="70" aria-hidden="true"></canvas>
     <div class="voice-transcript" id="voiceTranscript">Press the mic or Ctrl+Shift+Space to speak.</div>
@@ -25,7 +26,7 @@ VOICE_HUD_HTML = '''
         <span class="voice-switch-track" aria-hidden="true"><i></i></span>
         <span>Read answers aloud</span>
       </label>
-      <button class="voice-stop-speech" id="voiceStopSpeaking" type="button" disabled>Stop voice</button>
+      <button class="voice-stop-speech" id="voiceStopSpeaking" type="button" disabled>Stop reading</button>
       <span class="voice-hud-hint" id="voiceHint">Voice needs OPENAI_API_KEY on the server</span>
     </div>
   </section>
