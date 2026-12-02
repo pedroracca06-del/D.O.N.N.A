@@ -241,3 +241,33 @@ def test_live_trade_rejects_unapproved_model(monkeypatch):
     })
     assert response.status_code == 400
     assert 'Live model must be' in response.json()['detail']
+
+
+def test_explicit_date_survives_every_read_path(monkeypatch):
+    """Live miss 2026-12-02: the add kept 2026-12-01, but /journal/data and stats
+    re-derived the date from the timestamp and showed 2026-12-02 again."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    import core.state as state
+    import main
+    from fastapi.testclient import TestClient
+
+    store = []
+    monkeypatch.setattr(main, 'load_journal', lambda: list(store))
+    monkeypatch.setattr(main, 'save_journal', lambda trades: store.__setitem__(slice(None), trades))
+    monkeypatch.setattr(state, 'load_journal', lambda: list(store), raising=False)
+    monkeypatch.setattr(main, 'utc_now_iso', lambda: '2026-12-02T16:32:00+00:00')
+    monkeypatch.setattr(main, 'datetime', type('D', (), {'now': staticmethod(lambda tz=None: datetime(2026, 12, 2, 11, 32, tzinfo=ZoneInfo('America/New_York')))}), raising=False)
+    client = TestClient(main.app)
+    added = client.post('/journal/add', json={
+        'ticker': 'MNQ', 'direction': 'LONG', 'trade_mode': 'LIVE', 'realized_pnl': 308, 'outcome': 'LOSS',
+        'trade_date': '2026-12-01', 'session': 'NEW_YORK_CASH', 'trade_date_explicit': True,
+    }).json()['trade']
+    assert added['trade_date'] == '2026-12-01'
+    assert store[0]['trade_date_explicit'] is True
+    assert state.journal_trading_date(store[0]) == '2026-12-01'
+    assert [t['trade_date'] for t in state.with_journal_trading_dates(store)] == ['2026-12-01']
+
+    updated = client.post('/journal/trade/update', json={'index': 0, 'trade_date': '2026-11-28'}).json()['trade']
+    assert updated['trade_date'] == '2026-11-28' and store[0]['trade_date_explicit'] is True
+    assert state.journal_trading_date(store[0]) == '2026-11-28'

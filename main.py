@@ -3285,6 +3285,8 @@ async def journal_trade_update(request: Request):
     if mode == 'LIVE' and setup and setup not in {'KLR', 'OTE', 'ORB', 'POWELL_10AM'}:
         raise HTTPException(status_code=400, detail='Live model must be KLR, OTE, ORB, or POWELL_10AM')
     updated['setup_type'] = setup
+    if 'trade_date' in body:
+        updated['trade_date_explicit'] = True  # an edited date is the user's choice
     updated['updated_at'] = utc_now_iso()
     trades[idx] = updated
     save_journal(trades)
@@ -3488,10 +3490,11 @@ async def journal_add(request: Request):
         'emotional_state':  emotional_state,
         'behavioral_flags': behavioral_flags,
         'reflection':       reflection,
+        # Stored, not just used once: every read (journal data, stats, today's
+        # P&L) re-derives the trading date, and a date Pedro chose must survive them.
+        'trade_date_explicit': body.get('trade_date_explicit') is True,
     }
-    trade['trade_date'] = journal_trading_date({
-        **trade, 'trade_date_explicit': body.get('trade_date_explicit') is True,
-    })
+    trade['trade_date'] = journal_trading_date(trade)
 
     trades = load_journal()
     trades.append(trade)
