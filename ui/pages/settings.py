@@ -82,6 +82,30 @@ SETTINGS_HTML = '''  <!-- ══════════════════
       <div class="st-room-legend" aria-hidden="true"><span><i class="on"></i>key present</span><span><i></i>not set</span><span><i class="local"></i>local file / built-in</span><span>moving packets = wired data paths</span><span class="w">present &ne; connected</span></div>
     </section>
 
+        <section class="panel st-panel st-mkintel" aria-labelledby="mkIntelTitle">
+          <div class="st-ph"><h2 id="mkIntelTitle">Market intelligence</h2><span class="st-tag server">Server &middot; automatic</span></div>
+          <p class="st-pdesc">NOVA scans the news and the official calendars on a schedule and uses what matters. Status only &mdash; there is nothing to do here.</p>
+
+          <div class="mk-ph"><h3 id="mkScannerTitle">NOVA Scanner</h3><span class="mk-sub" id="mkScannerAsOf">Not loaded</span></div>
+          <div class="mk-scanner-head"><span class="mk-badge none" id="mkScannerBias">&mdash;</span><strong id="mkScannerHeadline">Scanner not configured or no scan yet.</strong></div>
+          <div class="mk-scanner-grid">
+            <div><h3>Movers</h3><div id="mkScannerMovers" class="mk-scanner-list"></div></div>
+            <div><h3>Themes</h3><div id="mkScannerThemes" class="mk-scanner-list"></div></div>
+            <div><h3>Watch next</h3><div id="mkScannerWatch" class="mk-scanner-list"></div></div>
+          </div>
+          <div class="mk-scanner-foot"><span id="mkScannerSpend">$0.00 / $1.00</span><button class="st-btn" id="mkScannerRun" type="button" onclick="runMarketScanner()">Run now</button></div>
+          <div class="mk-inline-status" id="mkScannerStatus" role="status" aria-live="polite"></div>
+
+          <div class="mk-ph mk-calendar-q"><h3 id="mkCalendarQTitle">Market calendar</h3><span class="mk-sub">official sources &middot; next 7 days</span></div>
+          <div class="mk-source-dots" id="mkCalendarSources" aria-label="Calendar source status"></div>
+          <div class="mk-calendar-lanes" id="mkCalendarLanes">
+            <section><h3>Official</h3><div data-calendar-lane="official"></div></section>
+            <section><h3>Earnings alerts</h3><div data-calendar-lane="earnings"></div></section>
+            <section><h3>IPOs</h3><div data-calendar-lane="ipo"></div></section>
+            <section><h3>Dividends</h3><div data-calendar-lane="dividend"></div></section>
+          </div>
+        </section>
+
     <!-- Backend-unavailable banner. The page this replaces kept displaying the
          last good values, including a connection claim it could not prove,
          with nothing to say the read had failed. -->

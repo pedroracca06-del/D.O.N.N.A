@@ -16,6 +16,10 @@ from zoneinfo import ZoneInfo
 
 NY = ZoneInfo('America/New_York')
 NQ_HEAVYWEIGHTS = {'AAPL', 'MSFT', 'NVDA', 'AMZN', 'GOOGL', 'META', 'AVGO', 'TSLA', 'COST', 'NFLX', 'AMD', 'PLTR'}
+# Earnings that can move NQ/ES on their own: the heavyweights plus other mega-cap and bellwether names.
+EARNINGS_ALERTS = NQ_HEAVYWEIGHTS | {'GOOG', 'ORCL', 'CRM', 'ADBE', 'INTC', 'QCOM', 'MU', 'AMAT', 'LRCX', 'KLAC', 'TXN', 'CSCO', 'IBM',
+    'NOW', 'INTU', 'PANW', 'CRWD', 'SNOW', 'SHOP', 'UBER', 'BKNG', 'PYPL', 'ARM', 'SMCI', 'DELL', 'JPM', 'BAC', 'GS', 'WFC', 'MS', 'V', 'MA',
+    'WMT', 'HD', 'TGT', 'LLY', 'UNH', 'XOM', 'CVX', 'BA', 'DIS', 'NKE', 'KO', 'PEP', 'LULU'}
 _HIGH_BLS = ('employment situation', 'consumer price index', 'producer price index', 'job openings and labor turnover')
 
 
@@ -168,7 +172,7 @@ def parse_earnings(data: dict, *, sp500_symbols: set[str] | None = None) -> list
         hour = {'bmo': 'before open', 'amc': 'after close'}.get(str(row.get('hour') or '').lower(), 'time unknown')
         title = ' '.join(tags + [f'{ticker} earnings ({hour})', f'EPS est. {_estimate(row.get("epsEstimate"))}', f'Revenue est. {_estimate(row.get("revenueEstimate"))}'])
         items.append(_item('Finnhub', 'earnings', title, datetime.fromisoformat(day).replace(tzinfo=NY).isoformat(),
-                           'high' if ticker in NQ_HEAVYWEIGHTS else 'medium', f'https://finnhub.io/api/calendar/earnings?symbol={ticker}', ticker))
+                           'high' if ticker in EARNINGS_ALERTS else 'medium', f'https://finnhub.io/api/calendar/earnings?symbol={ticker}', ticker))
     return items
 
 
