@@ -337,7 +337,7 @@ async function speak(text) {
       }
     } catch (e) { curAudio = null; /* fall back to the browser voice */ }
   }
-  if (window.speechSynthesis) { const u = new SpeechSynthesisUtterance(text); const v = speechSynthesis.getVoices().find(x => /en-GB/i.test(x.lang)); if (v) u.voice = v; u.onend = u.onerror = () => setV('Ready'); setV('Speaking', 'warn'); speechSynthesis.speak(u); }
+  if (window.speechSynthesis) { const u = new SpeechSynthesisUtterance(text); const gb = speechSynthesis.getVoices().filter(x => /en-GB/i.test(x.lang)); const v = gb.find(x => /ryan|george|thomas|oliver|arthur|daniel|uk english male/i.test(x.name)) || gb[0]; if (v) u.voice = v; u.onend = u.onerror = () => setV('Ready'); setV('Speaking', 'warn'); speechSynthesis.speak(u); }
   else setV('Ready');
 }
 async function handleText(text) {
