@@ -42,9 +42,11 @@ Limits: movers <=8, themes <=5, watch_next <=5. Every mover/theme needs at least
 
 
 def _text(value, field: str, *, max_len: int = 1000) -> str:
-    if not isinstance(value, str) or not value.strip() or len(value.strip()) > max_len:
+    if not isinstance(value, str) or not value.strip():
         raise ValueError(f'invalid {field}')
-    return value.strip()
+    value = ' '.join(value.split())
+    # Over-long text is trimmed, not fatal: one wordy field must not discard a paid scan.
+    return value if len(value) <= max_len else value[:max_len - 1].rstrip() + '\u2026'
 
 
 def _urls(value) -> list[str]:
@@ -61,12 +63,21 @@ def _urls(value) -> list[str]:
 
 
 def parse_response(text: str) -> dict:
+    raw = str(text or '').strip()
+    if raw.startswith('```'):
+        raw = raw.split('\n', 1)[1] if '\n' in raw else ''
+        raw = raw.rsplit('```', 1)[0]
+    start, end = raw.find('{'), raw.rfind('}')
+    if start == -1 or end <= start:
+        raise ValueError('scanner response contained no JSON object')
     try:
-        data = json.loads(text)
+        data = json.loads(raw[start:end + 1])
     except (TypeError, json.JSONDecodeError) as exc:
-        raise ValueError('scanner response was not strict JSON') from exc
-    if not isinstance(data, dict) or set(data) != {'as_of', 'headline', 'regime_read', 'movers', 'themes', 'watch_next'}:
-        raise ValueError('scanner response has the wrong top-level fields')
+        raise ValueError('scanner response was not valid JSON (possibly cut off)') from exc
+    required = {'as_of', 'headline', 'regime_read', 'movers', 'themes', 'watch_next'}
+    if not isinstance(data, dict) or not required.issubset(data):
+        raise ValueError('scanner response is missing top-level fields: ' + ', '.join(sorted(required - set(data if isinstance(data, dict) else {}))))
+    data = {k: data[k] for k in required}
 
     as_of = _text(data['as_of'], 'as_of', max_len=64)
     try:

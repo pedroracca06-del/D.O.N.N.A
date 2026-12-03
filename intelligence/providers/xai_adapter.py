@@ -23,12 +23,28 @@ def configured() -> bool:
     return bool((os.getenv('XAI_API_KEY') or '').strip())
 
 
-def _provider_error(kind: str, cause: BaseException | None = None) -> ProviderError:
+def _provider_error(kind: str, cause: BaseException | None = None, *, http_status: int | None = None,
+                    detail: str = '') -> ProviderError:
     classification = classify_provider_error(kind)
     error = ProviderError(classification.error_code, classification.retryable)
+    # Diagnostics only: xAI's error message about the request (never the key or prompt).
+    error.http_status = http_status
+    error.detail = detail
     if cause is not None:
         error.__cause__ = cause
     return error
+
+
+def _error_detail(response) -> str:
+    try:
+        body = response.json()
+        message = body.get('error') if isinstance(body, dict) else ''
+        if isinstance(message, dict):
+            message = message.get('message') or ''
+        message = message or (body.get('message') if isinstance(body, dict) else '') or ''
+    except ValueError:
+        message = response.text or ''
+    return ' '.join(str(message).split())[:240]
 
 
 class XAIAdapter(ProviderAdapter):
@@ -67,14 +83,15 @@ class XAIAdapter(ProviderAdapter):
         except requests.RequestException as exc:
             raise _provider_error('connection_error', exc)
 
-        if response.status_code in (401, 403):
-            raise _provider_error('authentication')
-        if response.status_code == 429:
-            raise _provider_error('rate_limited')
-        if 500 <= response.status_code <= 599:
-            raise _provider_error('status_error_retryable')
+        status = response.status_code
+        if status in (401, 403):
+            raise _provider_error('authentication', http_status=status, detail=_error_detail(response))
+        if status == 429:
+            raise _provider_error('rate_limited', http_status=status, detail=_error_detail(response))
+        if 500 <= status <= 599:
+            raise _provider_error('status_error_retryable', http_status=status)
         if not response.ok:
-            raise _provider_error('status_error_permanent')
+            raise _provider_error('status_error_permanent', http_status=status, detail=_error_detail(response))
 
         try:
             data = response.json()
@@ -86,7 +103,7 @@ class XAIAdapter(ProviderAdapter):
             usage = data.get('usage') or {}
             details = usage.get('server_side_tool_usage_details') or {}
             if not output_text:
-                raise ValueError('missing output text')
+                raise ValueError('xAI returned no output text (status ' + str(data.get('status')) + ')')
             return AdapterResult(
                 text=output_text,
                 input_tokens=int(usage.get('input_tokens') or usage.get('prompt_tokens') or 0),
@@ -100,4 +117,4 @@ class XAIAdapter(ProviderAdapter):
                 },
             )
         except (TypeError, ValueError, KeyError) as exc:
-            raise _provider_error('status_error_permanent', exc)
+            raise _provider_error('status_error_permanent', exc, http_status=response.status_code, detail=str(exc)[:240])
