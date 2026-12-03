@@ -117,6 +117,7 @@ from voice.speak import SpeechUnavailable, is_configured as tts_configured, synt
 from intelligence.gateway import request_intelligence
 from intelligence.errors import IntelligenceErrorCode
 from ui.html import DASHBOARD_HTML
+from ui.pocket_api import router as pocket_router
 
 try:
     from services.news import process_news_guard_cycle
@@ -187,6 +188,7 @@ except Exception as _se_err:
 
 app = FastAPI(title='NOVA v5.0 Live Market Core', version='5.0')
 app.mount('/static', StaticFiles(directory=str(Path(__file__).parent / 'ui' / 'static')), name='static')
+app.include_router(pocket_router)
 _sse_clients: list[asyncio.Queue] = []
 
 # ── Background loops ───────────────────────────────────────────

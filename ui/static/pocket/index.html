@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#070b11">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="NOVA">
+<title>NOVA Pocket</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/pocket/icon-192.png">
+<link rel="icon" href="/static/pocket/icon-192.png">
+<link rel="stylesheet" href="/static/pocket/pocket.css?v=2">
+</head>
+<body class="boot">
+
+<!-- TODAY -->
+<section class="screen on" id="s-today">
+ <div class="hd"><div><div class="kick">NOVA<i>.</i> · <span id="tDate">—</span></div><div class="h1 big1" id="tGreet">Good evening, <span class="accent">Pedro</span></div></div><span class="pill"><span class="dot" id="tLiveDot"></span><span id="tLive">Live</span></span></div>
+ <div class="hero"><canvas id="cvCore" class="cv"></canvas>
+  <div class="ov"><div class="t" id="tThesis">—</div><div class="c" id="tCondition">Loading NOVA's read…</div></div></div>
+ <div id="tEval"></div>
+ <div class="grid2">
+  <div class="mini"><div class="lbl">Today</div><div class="v" id="tToday">—</div><div class="s" id="tTodaySub">journal</div></div>
+  <button class="mini" id="tBotMini" style="text-align:left;cursor:pointer"><div class="lbl">Trading bot</div><div class="v" style="font-size:17px" id="tBot">—</div><div class="s" id="tBotSub">—</div></button>
+ </div>
+ <div class="card list">
+  <div class="line"><span class="mut">Next event</span><span id="tNext">—</span></div>
+  <div class="line"><span class="mut">This week</span><span id="tWeek">—</span></div>
+  <div class="line"><span class="mut">Macro risk</span><span id="tMacro">—</span></div>
+ </div>
+</section>
+
+<!-- JOURNAL -->
+<section class="screen" id="s-journal">
+ <div class="hd"><div><div class="h1">Trading <span class="accent">journal</span></div><select class="sel" id="jAccount" aria-label="Account"></select></div>
+  <span class="pill"><button id="jPrev" style="background:none;border:0;color:inherit;padding:0 4px" aria-label="Previous month">‹</button><span id="jMonth">—</span><button id="jNext" style="background:none;border:0;color:inherit;padding:0 4px" aria-label="Next month">›</button></span></div>
+ <div class="sky"><canvas id="cvSky" class="cv"></canvas><div class="lg" id="jSkyLbl">P&amp;L SKYLINE</div></div>
+ <div class="card" style="padding:9px"><div class="cal" id="jCal"></div>
+  <div class="ends" style="margin-top:9px;font-size:12px"><span id="jMonthName">—</span><span id="jMonthSum">—</span></div></div>
+ <button class="btn" id="jLog">＋ &nbsp;Log a trade</button>
+ <div class="card list" style="margin-top:10px" id="jRecent"></div>
+ <div class="note">Editing, deleting and resetting stay on the full NOVA site.</div>
+</section>
+
+<!-- TALK -->
+<section class="screen" id="s-talk">
+ <div class="hd"><div><div class="h1">Talk to <span class="accent">NOVA</span></div><div class="date">British voice · reads answers aloud</div></div><span class="pill"><span class="dot" id="vDot"></span><span id="vState">Ready</span></span></div>
+ <div class="vorb"><canvas id="cvVoice" class="cv"></canvas><div class="vstate" id="vHint">Tap the mic and speak</div></div>
+ <div id="vThread"></div>
+ <div class="chips">
+  <button class="chip" data-say="What matters into the open?">What matters into the open?</button>
+  <button class="chip" data-say="Is this a good tape to trade?">Good tape?</button>
+  <button class="chip" data-say="What are the key risks today?">Key risks</button>
+ </div>
+ <form class="ask" id="vAskForm"><input id="vAsk" placeholder="Or type to NOVA…" autocomplete="off" enterkeyhint="send"><button type="submit">Ask</button></form>
+ <label class="note" style="display:flex;justify-content:center;gap:8px;align-items:center"><input type="checkbox" id="vAloud" checked> Read answers aloud</label>
+</section>
+
+<!-- BOT -->
+<section class="screen" id="s-bot">
+ <div class="hd"><div><div class="h1">Trading <span class="accent">bot</span></div><div class="date">Watch-only · no orders</div></div><span class="pill"><span class="dot" id="bDot"></span><span id="bState">—</span></span></div>
+ <div class="ring"><canvas id="cvRing" class="cv"></canvas>
+  <div class="mid"><div class="lbl" style="letter-spacing:.18em" id="bTitle">TOPSTEP 50K · COMBINE</div><div class="v" id="bBal">—</div><div class="s" id="bSub">—</div><div class="s" style="color:var(--muted2)" id="bAsOf">—</div></div>
+  <div class="ends2"><span><b class="red" id="bFloor">—</b> floor</span><span><b class="mint" id="bTarget">—</b> target</span></div></div>
+ <div class="grid2">
+  <div class="mini"><div class="lbl">Days traded</div><div class="v" id="bDays">—</div><div class="s">passes need 2+</div></div>
+  <div class="mini"><div class="lbl">Best day</div><div class="v" id="bBest">—</div><div class="s" id="bBestSub">must stay under —</div></div>
+ </div>
+ <div class="card list" id="bChecks"></div>
+ <div class="card list" id="bResults" style="display:none"></div>
+</section>
+
+<!-- MORE -->
+<section class="screen" id="s-more">
+ <div class="hd"><div><div class="h1">Settings &amp; <span class="accent">more</span></div><div class="date">NOVA Pocket</div></div></div>
+ <a class="card row" href="/dashboard"><span>Open full NOVA</span><span class="mut">›</span></a>
+ <div class="card">
+  <div class="lbl">Eval accounts</div>
+  <div id="mEvals" style="margin-top:10px"></div>
+  <button class="btn ghost" id="mEvalAdd" style="margin-top:8px">＋ Add eval account</button>
+ </div>
+ <div class="card" id="mInstall">
+  <div class="lbl">Put NOVA on your home screen</div>
+  <div style="font-size:13px;line-height:1.5;margin-top:8px;color:var(--muted)">iPhone: Safari → Share → <b style="color:var(--cream)">Add to Home Screen</b>.<br>Android: Chrome menu → <b style="color:var(--cream)">Install app</b>.</div>
+ </div>
+ <div class="note" id="mVersion">NOVA Pocket v1</div>
+</section>
+
+<!-- NAV -->
+<nav class="nav"><div class="ind" id="navInd"></div>
+ <button class="nv on" data-go="today" aria-label="Today"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Today</button>
+ <button class="nv" data-go="journal" aria-label="Journal"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>Journal</button>
+ <div class="nv"><button class="mic" id="micBtn" aria-label="Talk to NOVA"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button></div>
+ <button class="nv" data-go="bot" aria-label="Bot"><svg viewBox="0 0 24 24"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01"/></svg><span class="badge" id="botBadge"></span>Bot</button>
+ <button class="nv" data-go="more" aria-label="More"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>More</button>
+</nav>
+
+<!-- LOG TRADE SHEET -->
+<div class="sheet" id="logSheet"><div class="panel">
+ <div class="grab"></div>
+ <div class="row" style="margin-bottom:12px"><div class="h1" style="font-size:18px">Log a trade</div><button class="pill" id="logClose">Close</button></div>
+ <form id="logForm">
+  <label class="fld"><span>Account</span><input id="lAccount" list="lAccounts" autocomplete="off"><datalist id="lAccounts"></datalist></label>
+  <div class="grid2" style="margin-bottom:0">
+   <label class="fld"><span>Instrument</span><input id="lTicker" value="MNQ" autocomplete="off"></label>
+   <label class="fld"><span>Date</span><input id="lDate" type="date"></label>
+  </div>
+  <div class="fld"><span>Direction</span><div class="tog" id="lDir"><button type="button" class="l on" data-v="LONG">Long</button><button type="button" class="s" data-v="SHORT">Short</button></div></div>
+  <div class="fld"><span>Result</span><div class="tog" id="lOut"><button type="button" class="l on" data-v="WIN">Win</button><button type="button" class="s" data-v="LOSS">Loss</button></div></div>
+  <label class="fld"><span>P&amp;L ($)</span><input id="lPnl" type="number" inputmode="decimal" step="0.01" placeholder="e.g. 400"></label>
+  <label class="fld"><span>Setup</span><select id="lSetup"><option value="">None</option><option>KLR</option><option>OTE</option><option>ORB</option><option value="POWELL_10AM">Powell 10AM</option></select></label>
+  <label class="fld"><span>Notes</span><textarea id="lNotes" placeholder="Optional"></textarea></label>
+  <button class="btn" type="submit" id="lSave">Save trade</button>
+ </form>
+</div></div>
+
+<!-- EVAL ACCOUNT SHEET -->
+<div class="sheet" id="evalSheet"><div class="panel">
+ <div class="grab"></div>
+ <div class="row" style="margin-bottom:12px"><div class="h1" style="font-size:18px" id="eTitle">Eval account</div><button class="pill" id="evalClose">Close</button></div>
+ <form id="evalForm">
+  <label class="fld"><span>Name</span><input id="eName" required></label>
+  <label class="fld"><span>Journal account (exact)</span><input id="eJournal" list="lAccounts" required></label>
+  <div class="grid2" style="margin-bottom:0">
+   <label class="fld"><span>Start balance</span><input id="eStart" type="number" inputmode="decimal" required></label>
+   <label class="fld"><span>Trailing drawdown</span><input id="eDD" type="number" inputmode="decimal" required></label>
+   <label class="fld"><span>Target balance</span><input id="eTarget" type="number" inputmode="decimal" required></label>
+   <label class="fld"><span>Daily loss limit</span><input id="eDLL" type="number" inputmode="decimal"></label>
+  </div>
+  <label class="fld" style="display:flex;gap:8px;align-items:center"><input id="eActive" type="checkbox" style="width:auto;height:auto" checked> <span style="margin:0">Show on Today</span></label>
+  <button class="btn" type="submit">Save</button>
+  <button class="btn ghost" type="button" id="eRemove" style="margin-top:8px">Remove from Pocket</button>
+ </form>
+</div></div>
+
+<div class="toast" id="toast"></div>
+<script src="/static/pocket/pocket.js?v=2"></script>
+</body>
+</html>
