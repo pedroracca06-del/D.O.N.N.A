@@ -3615,6 +3615,15 @@ function closeJModal() { document.getElementById('jModalBackdrop').style.display
 document.getElementById('jOpenModal').addEventListener('click', () => {
   _jEditingIndex = null;
   setText('jModalTitle','LOG TRADE'); setText('jSubmitBtn','LOG TRADE');
+  // Log into whatever the journal is filtered to: the selected book (Live/Paper)
+  // and, when one account is selected, that account.
+  if (typeof _jnMode !== 'undefined') setTradeMode(_jnMode === 'PAPER' ? 'PAPER' : 'LIVE');
+  const acct = document.getElementById('jAccount');
+  if (acct && typeof _jnAccount !== 'undefined') {
+    const picked = _jnAccount !== 'all' && _jnAccount !== 'Unassigned' ? _jnAccount : '';
+    if (picked) { acct.value = picked; acct.dataset.prefilled = picked; }
+    else if (acct.dataset.prefilled && acct.value === acct.dataset.prefilled) { acct.value = ''; acct.dataset.prefilled = ''; }
+  }
   openJModal();
 });
 
