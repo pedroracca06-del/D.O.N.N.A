@@ -52,7 +52,6 @@ def test_scanner_json_validation_accepts_contract_and_drops_unsourced_entries():
 @pytest.mark.parametrize('mutation', [
     lambda p: p.pop('regime_read'),
     lambda p: p['regime_read'].__setitem__('bias', 'long'),
-    lambda p: p.__setitem__('headline', 'x' * 141),
     lambda p: p.__setitem__('movers', 'not-a-list'),
 ])
 def test_scanner_json_validation_rejects_invalid_output(mutation):
@@ -189,3 +188,26 @@ def test_manual_run_never_takes_a_scheduled_scan(monkeypatch):
     assert ms.manual_run_allowed(before_open) is True   # 0 used + 3 still scheduled < 4
     monkeypatch.setattr(ms, '_ledger', lambda: FakeLedger(1))
     assert ms.manual_run_allowed(before_open) is False  # 1 used + 3 still scheduled = 4
+
+
+def test_scanner_parser_accepts_real_world_wrapping_and_trims_long_text():
+    from intelligence.prompts.market_scanner import parse_response
+
+    payload = _valid_scan()
+    payload['headline'] = 'x' * 300
+    payload['extra_note'] = 'ignored'
+    fenced = '```json\n' + json.dumps(payload) + '\n```'
+    parsed = parse_response('Here is the scan:\n' + fenced)
+    assert len(parsed['headline']) <= 140
+    assert 'extra_note' not in parsed
+    with pytest.raises(ValueError):
+        parse_response('{"as_of": "2026-12-03T09:00:00-05:00", "headline": "cut')
+
+
+def test_failure_reason_names_http_status_and_xai_message():
+    from intelligence import market_scanner as ms
+    from intelligence.providers.xai_adapter import _provider_error
+
+    err = _provider_error('status_error_permanent', http_status=400, detail='Argument not supported: max_tool_calls')
+    reason = ms._failure_reason(err)
+    assert 'HTTP 400' in reason and 'max_tool_calls' in reason

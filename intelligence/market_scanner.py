@@ -128,7 +128,7 @@ def _estimated_cost(prompt: str) -> float:
     if pricing is None:
         return config.NOVA_SCANNER_DAILY_COST_LIMIT_USD + 1.0
     tokens = (len(prompt) // 4 / 1_000_000) * pricing.input_price_per_mtok
-    output = (1600 / 1_000_000) * pricing.output_price_per_mtok
+    output = (3000 / 1_000_000) * pricing.output_price_per_mtok
     # Conservative reservation: two web calls + up to 40 X posts; prompt bars
     # profile search. Official 2026-12-03 rates: $5/1k web calls/posts.
     return tokens + output + 0.01 + 0.20
@@ -179,6 +179,20 @@ def _store_record(record: dict) -> None:
     HISTORY_FILE.write_text(''.join(json.dumps(x, ensure_ascii=False) + '\n' for x in history), encoding='utf-8')
 
 
+def _failure_reason(exc: BaseException) -> str:
+    """Short, content-free reason: error class, HTTP status, and xAI's own message."""
+    parts = [type(exc).__name__]
+    code = getattr(exc, 'error_code', None)
+    if code is not None:
+        parts.append(str(getattr(code, 'value', code)))
+    if getattr(exc, 'http_status', None):
+        parts.append('HTTP ' + str(exc.http_status))
+    detail = getattr(exc, 'detail', '') or (str(exc) if isinstance(exc, ValueError) else '')
+    if detail:
+        parts.append(' '.join(str(detail).split())[:240])
+    return ' | '.join(parts)
+
+
 def run_scan(*, now: datetime | None = None) -> dict:
     now = (now or _now_ny()).astimezone(NY_TZ)
     if not XAI_API_KEY:
@@ -197,11 +211,13 @@ def run_scan(*, now: datetime | None = None) -> dict:
         return record
     try:
         result = request_provider_attempt(
-            provider_name='xai', prompt=prompt, max_tokens=1600, timeout=90,
+            provider_name='xai', prompt=prompt, max_tokens=3000, timeout=90,
         )
         ledger.settle(reservation, _actual_cost(result), now=now)
         scan = parse_response(result.text)
-    except Exception:
+    except Exception as exc:
+        reason = _failure_reason(exc)
+        print(f'[market_scanner] scan failed: {reason}')
         try:
             # A provider attempt may have consumed tokens/tools even when it
             # timed out or returned malformed output. Charge the conservative
@@ -210,7 +226,8 @@ def run_scan(*, now: datetime | None = None) -> dict:
             ledger.settle(reservation, reservation.amount, now=now)
         except BudgetStateUnavailable:
             pass
-        record = {'status': 'error', 'as_of': now.isoformat(), 'scan': None, 'error': 'scanner request failed'}
+        record = {'status': 'error', 'as_of': now.isoformat(), 'scan': None, 'error': 'scanner request failed',
+                  'reason': reason}
         _store_record(record)
         return record
     record = {'status': 'ok', 'as_of': now.isoformat(), 'scan': scan}
@@ -236,6 +253,7 @@ def get_status(*, now: datetime | None = None) -> dict:
         'status': status,
         'scan': record.get('scan') if record.get('status') == 'ok' else None,
         'manual_run_allowed': bool(XAI_API_KEY) and status != 'budget_reached' and manual_run_allowed(now),
+        'last_error': record.get('reason') if record.get('status') == 'error' else None,
         'next_run_et': next_run_et(now, completed),
         'spent_today_usd': round(float(budget['spent_usd']), 6),
         'cap_usd': config.NOVA_SCANNER_DAILY_COST_LIMIT_USD,
