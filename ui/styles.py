@@ -4074,4 +4074,34 @@ html[data-theme="light"] :is(#page-dashboard,#page-journal,#page-news,#page-assi
 @media(max-width:1050px){.mk-packet-q{grid-template-columns:1fr}.mk-scanner-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:700px){.mk-scanner-grid,.mk-calendar-lanes{grid-template-columns:1fr}.mk-scanner-head,.mk-scanner-foot{align-items:flex-start;flex-direction:column}}
 .mk-packet-q button:disabled{opacity:.42;cursor:not-allowed;filter:none}
+/* ICON RAIL -- slim icon-only dark pill, label on hover (Pedro, 2026-12-03). Desktop only. */
+@media(min-width:1024px){
+  :root{--sidebar-w:72px}
+  .sidebar{width:72px;padding:20px 0;gap:16px;align-items:center;overflow:visible;z-index:80;border-radius:36px}
+  .sidebar-brand{display:flex;padding:0;justify-content:center}
+  .sidebar-brand-text{display:none}
+  .sidebar-mark{width:30px;height:30px;border-radius:10px;background:linear-gradient(135deg,#efe3c4,#c9a45c);box-shadow:0 0 18px rgba(201,164,92,.35)}
+  .sidebar .nav{align-items:center;gap:10px;width:100%;margin-top:8px}
+  .sidebar .nav-grp{font-size:0;height:1px;width:26px;margin:5px 0;padding:0;background:rgba(241,236,226,.12)}
+  .sidebar .nav-grp:first-child{display:none}
+  .sidebar .tab-btn{width:46px;height:46px;min-height:46px;padding:0;gap:0;justify-content:center;border-radius:50%;font-size:0;position:relative}
+  .sidebar .tab-btn::before{width:20px;height:20px}
+  .sidebar .tab-btn:focus-visible,.sidebar .theme-toggle:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+  .sidebar .nav-ind{left:50%;right:auto;width:46px;margin-left:-23px;height:46px!important;border-radius:50%}
+  .sidebar .nav-ind::after{display:none}
+  .sidebar .theme-toggle{width:46px;height:46px;min-height:46px;padding:0;border-radius:50%;font-size:0;position:relative;display:grid;place-items:center;--ti:url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Ccircle cx=%2212%22 cy=%2212%22 r=%229%22/%3E%3Cpath d=%22M12 3a9 9 0 0 1 0 18z%22 fill=%22%23000%22/%3E%3C/svg%3E')}
+  .sidebar .theme-toggle::before{content:'';width:20px;height:20px;background-color:currentColor;-webkit-mask:var(--ti) center/contain no-repeat;mask:var(--ti) center/contain no-repeat}
+  .sidebar .sidebar-status{width:46px;height:46px;margin:0;padding:0;justify-content:center;border-radius:50%;font-size:0;position:relative}
+  .sidebar .sidebar-status .d{width:10px;height:10px}
+  .sidebar [data-tip]{position:relative}
+  .sidebar [data-tip]::after{
+    content:attr(data-tip);position:absolute;left:calc(100% + 16px);top:50%;z-index:90;
+    transform:translate(-6px,-50%);opacity:0;pointer-events:none;white-space:nowrap;
+    font-family:var(--font-display);font-size:12.5px;font-weight:600;letter-spacing:.2px;line-height:1;
+    color:#f1ece2;background:rgba(11,17,27,.97);border:1px solid rgba(241,236,226,.16);
+    padding:9px 14px;border-radius:999px;box-shadow:0 10px 28px rgba(0,0,0,.45);
+    transition:opacity .18s ease,transform .22s cubic-bezier(.16,1,.3,1);
+  }
+  .sidebar [data-tip]:hover::after,.sidebar [data-tip]:focus-visible::after{opacity:1;transform:translate(0,-50%)}
+}
 '''

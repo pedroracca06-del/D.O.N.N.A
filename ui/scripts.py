@@ -28,6 +28,7 @@ function setNovaTheme(mode, persist) {
   if (btn) {
     btn.textContent = chosen === 'dark' ? '◐  Light mode' : '◑  Dark mode';
     btn.setAttribute('aria-label', 'Switch to ' + (chosen === 'dark' ? 'light' : 'dark') + ' mode');
+    btn.setAttribute('data-tip', 'Switch to ' + (chosen === 'dark' ? 'light' : 'dark') + ' mode');
   }
 }
 function initNovaTheme() {
@@ -1426,6 +1427,7 @@ function _ovSetConnection(state) {
     el.textContent = s.text;
     if (dot) el.prepend(dot);
     el.setAttribute('title', `Backend connection: ${s.text}`);
+    el.setAttribute('data-tip', s.text);
   });
 }
 

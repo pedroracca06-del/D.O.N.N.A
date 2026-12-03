@@ -51,22 +51,22 @@ DASHBOARD_HTML = (
     </div>
     <div class="nav">
       <div class="nav-grp" aria-hidden="true">OVERVIEW</div>
-      <button class="tab-btn active" data-page="dashboard" aria-current="page">Overview</button>
+      <button class="tab-btn active" data-page="dashboard" data-tip="Overview" aria-current="page">Overview</button>
       <div class="nav-grp" aria-hidden="true">TRADING</div>
-      <button class="tab-btn" data-page="journal">Journal</button>
-      <button class="tab-btn" data-page="pipeline">Pipeline</button>
+      <button class="tab-btn" data-page="journal" data-tip="Journal">Journal</button>
+      <button class="tab-btn" data-page="pipeline" data-tip="Pipeline">Pipeline</button>
       <div class="nav-grp" aria-hidden="true">INTEL</div>
-      <button class="tab-btn" data-page="news">News</button>
-      <button class="tab-btn" data-page="assistant">NOVA Intelligence</button>
+      <button class="tab-btn" data-page="news" data-tip="News">News</button>
+      <button class="tab-btn" data-page="assistant" data-tip="NOVA Intelligence">NOVA Intelligence</button>
       <div class="nav-grp" aria-hidden="true">SYSTEM</div>
-      <button class="tab-btn" data-page="settings">Settings</button>
+      <button class="tab-btn" data-page="settings" data-tip="Settings">Settings</button>
     </div>
     <!-- Backend connection state, set by _ovSetConnection() from the actual
          /dashboard-data cycle. Deliberately NOT a hard-coded "All systems
          normal": the frontend cannot substantiate a whole-system health
          claim, so it reports only what it can prove. -->
-    <button class="theme-toggle" id="themeToggle" type="button" aria-label="Switch color mode">◐ &nbsp;Light mode</button>
-    <div class="sidebar-status connecting" id="sidebarStatus"><span class="d"></span>Connecting…</div>
+    <button class="theme-toggle" id="themeToggle" type="button" data-tip="Switch theme" aria-label="Switch color mode">◐ &nbsp;Light mode</button>
+    <div class="sidebar-status connecting" id="sidebarStatus" data-tip="Connecting"><span class="d"></span>Connecting…</div>
   </nav>
 
   <div class="main-content">
