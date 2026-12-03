@@ -3116,7 +3116,11 @@ function _voiceStopSpeech() {
 function _voiceBrowserVoice() {
   if (!window.speechSynthesis) return null;
   const voices = window.speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang));
-  return voices.find(v => /natural|online/i.test(v.name) && /en-US/i.test(v.lang))
+  // Fallback only (when the server voice is unavailable): prefer a British male voice.
+  const male = /ryan|george|thomas|oliver|arthur|daniel|uk english male/i;
+  return voices.find(v => /en-GB/i.test(v.lang) && male.test(v.name) && /natural|online|neural/i.test(v.name))
+    || voices.find(v => /en-GB/i.test(v.lang) && male.test(v.name))
+    || voices.find(v => /natural|online/i.test(v.name) && /en-US/i.test(v.lang))
     || voices.find(v => /natural|online|neural/i.test(v.name))
     || voices.find(v => /google/i.test(v.name) && /en-US/i.test(v.lang))
     || null;

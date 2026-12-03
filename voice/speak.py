@@ -28,8 +28,11 @@ DEFAULT_MODEL = 'gemini-3.8-flash-tts'
 DEFAULT_VOICE = 'Charon'  # picked by Pedro 2026-12-02 from the sample set
 MAX_CHARS = 1200
 # How NOVA should sound. The model takes direction in plain language.
-STYLE = ('Speak with a natural, educated London British accent, like a calm, sharp trading-desk colleague '
-         'talking to a friend: natural pace, relaxed, warm, not like an announcer. Say: ')
+# Pedro 2026-12-03: "a jarvis like voice". An original composed British AI-butler
+# delivery -- not an imitation of any real actor's voice.
+STYLE = ('Speak as a composed, articulate British AI butler: crisp, refined Received Pronunciation, '
+         'calm and measured, quietly confident, precise diction, a hint of dry understated wit. '
+         'Unhurried but efficient, never theatrical, never like an announcer. Say: ')
 
 
 class SpeechUnavailable(RuntimeError):
@@ -96,7 +99,8 @@ def _as_wav(data: bytes, mime: str) -> bytes:
 
 def synthesize(text: str) -> bytes:
     """Return WAV bytes for ``text`` in NOVA's voice, or raise SpeechUnavailable."""
-    key = os.getenv('GEMINI_API_KEY', '')
+    # Strip: a pasted key with a trailing space/newline makes an invalid HTTP header.
+    key = os.getenv('GEMINI_API_KEY', '').strip()
     if not key:
         raise SpeechUnavailable('Voice replies need GEMINI_API_KEY on the server', 'PROVIDER_NOT_CONFIGURED')
     spoken = clean_for_speech(text)
@@ -122,7 +126,11 @@ def synthesize(text: str) -> bytes:
         )
     except requests.Timeout:
         raise SpeechUnavailable('Voice took too long', 'TIMEOUT') from None
-    except requests.RequestException:
+    except requests.exceptions.InvalidHeader:
+        print('[voice] tts request rejected locally: InvalidHeader (check GEMINI_API_KEY formatting)')
+        raise SpeechUnavailable('Voice key is malformed on the server', 'CONFIG') from None
+    except requests.RequestException as exc:
+        print(f'[voice] tts request failed: {type(exc).__name__}')
         raise SpeechUnavailable('Voice service unreachable', 'NETWORK') from None
 
     if response.status_code != 200:
