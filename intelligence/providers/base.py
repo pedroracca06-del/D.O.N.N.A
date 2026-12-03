@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from ..errors import IntelligenceErrorCode
 
@@ -13,6 +13,7 @@ class AdapterResult:
     input_tokens: int
     output_tokens: int
     model: str
+    tool_usage: dict[str, int] = field(default_factory=dict)
 
 
 class ProviderError(Exception):

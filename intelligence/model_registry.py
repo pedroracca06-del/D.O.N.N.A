@@ -22,6 +22,11 @@ MODEL_REGISTRY: dict[str, ModelPricing] = {
         input_price_per_mtok=1.00,
         output_price_per_mtok=5.00,
     ),
+    # Source: https://docs.x.ai/developers/pricing (verified 2026-12-03).
+    'grok-4.20-0309-non-reasoning': ModelPricing(
+        input_price_per_mtok=1.25,
+        output_price_per_mtok=2.50,
+    ),
 }
 
 

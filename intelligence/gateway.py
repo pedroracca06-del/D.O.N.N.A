@@ -100,6 +100,23 @@ def _resolve_adapter(provider_name: str):
     return resolve_adapter(provider_name)
 
 
+def request_provider_attempt(*, provider_name: str, prompt: str,
+                             max_tokens: int, timeout: float):
+    """Perform one adapter attempt for a caller-owned budget workflow.
+
+    Packet Q's scanner has a deliberately separate NY-day ledger and strict
+    output validator, so it cannot use the chat gateway's shared budget/cache
+    envelope. It still enters through this gateway boundary: application code
+    never imports or constructs a concrete provider adapter.
+    """
+    if provider_name not in _VALID_PROVIDERS:
+        raise ValueError(f'unsupported provider: {provider_name!r}')
+    adapter = _resolve_adapter(provider_name)
+    if adapter is None:
+        raise ValueError(f'unsupported provider: {provider_name!r}')
+    return adapter.call(prompt, max_tokens=max_tokens, timeout=timeout)
+
+
 def request_intelligence(feature: str, input_data: dict, user_id: str, request_id: str) -> IntelligenceResponse:
     start = time.monotonic()
 

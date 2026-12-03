@@ -41,4 +41,11 @@ FEATURE_REGISTRY: dict[str, FeatureConfig] = {
         cache_ttl_seconds=30 * 60,
         timeout_seconds=30,
     ),
+    'market_scanner': FeatureConfig(
+        name='market_scanner',
+        prompt_module='intelligence.prompts.market_scanner',
+        max_output_tokens=1600,
+        cache_ttl_seconds=None,
+        timeout_seconds=90,
+    ),
 }

@@ -3,9 +3,12 @@ test_intelligence_provider_call_allowlist.py — NOVA Intelligence V1: the
 repository-wide direct-provider-call static safety check (spec §15, test
 item 3; §15.1a's temporary allowlist; §15.1b's archived-code inventory).
 
-COMMIT #8 (this revision, approved by Pedro): Grok is permanently retired
-from NOVA V1. Every call site the allowlist used to hold in reserve for
-commit #8 has now been removed from active production code, not migrated:
+PACKET Q REVERSAL (2026-12-03, approved by Pedro): the earlier broad Grok
+retirement remains in force for the old routes, branding, key name, snapshot,
+and direct call sites, but one narrowly bounded xAI provider adapter is now
+approved for the display/chat-only market scanner. Pedro's authorization was
+"yeah grok could be a great market scanner" followed by "yes". Every legacy
+call site the allowlist used to hold in reserve remains removed:
   - main.py::fetch_grok_intelligence and main.py::debug_grok (both raw
     requests.post to api.x.ai) -- both functions deleted; grok_loop() (their
     background scheduler) and its startup task deleted; GET /grok-intelligence
@@ -16,9 +19,10 @@ commit #8 has now been removed from active production code, not migrated:
     -- deleted entirely, along with _GROK_SYSTEM and the `openai` import.
     process_news_guard_cycle() no longer calls it; News Guard is now fully
     deterministic (keyword/calendar/severity scoring only), unconditionally.
-No Grok adapter, provider option, fallback, feature flag, prompt module, or
-registry entry was created anywhere in intelligence/ -- Grok was never
-migrated into the gateway at any point in this project.
+No `grok`-named adapter, legacy provider option, fallback, feature flag, or
+branding is restored. The sole new hostname call is isolated in
+`intelligence/providers/xai_adapter.py` and uses `XAI_API_KEY`, never the
+retired `GROK_API_KEY`.
 
 This commit also fixed a discovered, unrelated production bug while it was
 directly in scope: main.py's `from services.news import process_news_guard_cycle,
@@ -631,14 +635,27 @@ def test_no_openai_import_or_grok_env_read_outside_disabled_scope():
         assert 'os.environ[\'GROK_API_KEY\']' not in source, rel_path
 
 
-def test_no_grok_adapter_registry_entry_or_prompt_module():
-    """No Grok adapter, provider option, fallback, feature flag, or prompt
-    module exists anywhere under intelligence/ -- Grok was never migrated
-    into the gateway at any point, in any commit."""
+def test_no_grok_named_adapter_or_module_exists():
+    """The approved adapter is named for the provider, never old branding."""
     assert list(INTELLIGENCE_DIR.rglob('*grok*')) == []
-    for py_file in INTELLIGENCE_DIR.rglob('*.py'):
+
+
+def test_xai_adapter_is_the_only_production_xai_hostname_call_site():
+    matches = []
+    for py_file in _iter_python_files():
         source = py_file.read_text(encoding='utf-8')
-        assert 'grok' not in source.lower(), f'unexpected Grok reference in {py_file}'
+        if 'api.x.ai' in source:
+            matches.append(str(py_file.relative_to(REPO_ROOT)).replace('\\', '/'))
+    assert matches == ['intelligence/providers/xai_adapter.py']
+
+
+def test_grok_api_key_is_never_read_in_production():
+    for py_file in _iter_python_files():
+        source = py_file.read_text(encoding='utf-8')
+        assert "getenv('GROK_API_KEY'" not in source, py_file
+        assert 'getenv("GROK_API_KEY"' not in source, py_file
+        assert "environ['GROK_API_KEY']" not in source, py_file
+        assert 'environ["GROK_API_KEY"]' not in source, py_file
 
 
 def test_grok_dashboard_card_sidebar_and_branding_absent_from_active_ui():

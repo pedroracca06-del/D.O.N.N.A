@@ -259,6 +259,7 @@ document.querySelectorAll('.tab-btn[data-page]').forEach(btn => {
     if (btn.dataset.page === 'pipeline') { refreshDecisionPipeline(); }
     if (btn.dataset.page === 'settings') { refreshSettings(); }
     if (btn.dataset.page === 'assistant') { refreshNovaIntelligence(); }
+    if (btn.dataset.page === 'news') { refreshMarketScannerPanels(); }
   });
 });
 
@@ -2424,7 +2425,8 @@ const NI_SOURCES = [
   ['Participation',          '/participation'],
   ['Cross-market',           '/cross-market'],
   ['Synthesis',              '/synthesis'],
-  ['Session memory',         '/session-memory']
+  ['Session memory',         '/session-memory'],
+  ['Market scanner',         '/market/scan']
 ];
 
 const NI_CONTEXT_NAMES = {
@@ -2436,6 +2438,7 @@ const NI_CONTEXT_NAMES = {
   cross_market:     'Cross-market',
   synthesis:        'Synthesis',
   session_memory:   'Session memory',
+  market_scanner:   'Market scanner',
   working_memory:   'Working memory',
   current_prime_knowledge: 'Current PRIME knowledge'
 };
@@ -5275,6 +5278,122 @@ async function generateMarketSummary() {
     if (loading) loading.style.display = \'none\';
     if (btn) { btn.disabled = false; btn.textContent = \'Generate NOVA Summary\'; }
   }
+}
+
+function _packetQClear(host) {
+  if (!host) return;
+  while (host.firstChild) host.removeChild(host.firstChild);
+}
+
+function _packetQLink(url, label) {
+  const a = document.createElement('a');
+  a.textContent = label;
+  try {
+    const parsed = new URL(url, window.location.origin);
+    if (parsed.protocol === 'https:') {
+      a.href = parsed.href; a.target = '_blank'; a.rel = 'noopener noreferrer';
+    }
+  } catch (_) {}
+  return a;
+}
+
+function _packetQList(host, rows, render) {
+  _packetQClear(host);
+  if (!host) return;
+  if (!Array.isArray(rows) || !rows.length) {
+    const empty = document.createElement('p'); empty.className = 'mk-pq-empty'; empty.textContent = 'No verified items.'; host.appendChild(empty); return;
+  }
+  rows.forEach(row => host.appendChild(render(row)));
+}
+
+// Scanner/calendar times are New York market times, whatever the viewer's clock says.
+function _mkEt(iso, withTime) {
+  const d = new Date(iso);
+  if (isNaN(d)) return String(iso || '');
+  const o = {timeZone: 'America/New_York', month: 'short', day: 'numeric'};
+  if (withTime) { o.hour = 'numeric'; o.minute = '2-digit'; }
+  return d.toLocaleString('en-US', o);
+}
+function renderMarketScanner(payload) {
+  const scan = payload && payload.scan;
+  const status = document.getElementById('mkScannerStatus');
+  const run = document.getElementById('mkScannerRun');
+  const headline = document.getElementById('mkScannerHeadline');
+  const bias = document.getElementById('mkScannerBias');
+  const asOf = document.getElementById('mkScannerAsOf');
+  const spend = document.getElementById('mkScannerSpend');
+  if (spend) spend.textContent = '$' + Number(payload && payload.spent_today_usd || 0).toFixed(3) + ' / $' + Number(payload && payload.cap_usd || 0).toFixed(2);
+  if (run) run.disabled = !payload || payload.status === 'budget_reached' || payload.status === 'not_configured' || payload.manual_run_allowed === false;
+  if (status) status.textContent = payload && payload.status !== 'ok' ? String(payload.status || 'unavailable').replaceAll('_', ' ') : '';
+  if (!scan) {
+    if (headline) headline.textContent = payload && payload.status === 'not_configured' ? 'Add XAI_API_KEY to configure the scanner.' : 'No completed scan yet.';
+    if (bias) { bias.textContent = '—'; bias.className = 'mk-badge none'; }
+    if (asOf) asOf.textContent = payload && payload.next_run_et ? 'Next scan ' + _mkEt(payload.next_run_et, true) + ' ET' : 'Not loaded';
+    ['mkScannerMovers','mkScannerThemes','mkScannerWatch'].forEach(id => _packetQList(document.getElementById(id), [], () => document.createElement('div')));
+    return;
+  }
+  if (headline) headline.textContent = scan.headline || 'No headline.';
+  if (bias) { bias.textContent = (scan.regime_read && scan.regime_read.bias || 'unknown').toUpperCase(); bias.className = 'mk-badge ' + (scan.regime_read && scan.regime_read.bias || 'none'); }
+  if (asOf) asOf.textContent = 'As of ' + _mkEt(scan.as_of, true) + ' ET';
+  _packetQList(document.getElementById('mkScannerMovers'), scan.movers, row => {
+    const item = document.createElement('article'); const strong = document.createElement('strong'); strong.textContent = row.ticker || '—'; item.appendChild(strong);
+    const p = document.createElement('p'); p.textContent = (row.move_note || '') + ' · ' + (row.catalyst || ''); item.appendChild(p);
+    (row.sources || []).slice(0, 3).forEach((url, i) => item.appendChild(_packetQLink(url, 'source ' + (i + 1)))); return item;
+  });
+  _packetQList(document.getElementById('mkScannerThemes'), scan.themes, row => {
+    const item = document.createElement('article'); const strong = document.createElement('strong'); strong.textContent = row.title || '—'; item.appendChild(strong);
+    const p = document.createElement('p'); p.textContent = row.summary || ''; item.appendChild(p);
+    (row.sources || []).slice(0, 3).forEach((url, i) => item.appendChild(_packetQLink(url, 'source ' + (i + 1)))); return item;
+  });
+  _packetQList(document.getElementById('mkScannerWatch'), scan.watch_next, row => {
+    const item = document.createElement('article'); const strong = document.createElement('strong'); strong.textContent = (row.time_et || 'Time unknown') + ' · ' + (row.event || ''); item.appendChild(strong);
+    const p = document.createElement('p'); p.textContent = row.why || ''; item.appendChild(p); return item;
+  });
+}
+
+function renderMarketCalendar(payload) {
+  const sourceHost = document.getElementById('mkCalendarSources'); _packetQClear(sourceHost);
+  (payload && payload.sources || []).forEach(source => {
+    const tag = document.createElement('span'); tag.className = 'mk-source-dot ' + (source.status || 'unavailable');
+    tag.textContent = source.name + ': ' + String(source.status || 'unavailable').replaceAll('_', ' '); sourceHost && sourceHost.appendChild(tag);
+  });
+  const lanes = {official: [], earnings: [], ipo: [], dividend: []};
+  (payload && payload.items || []).forEach(item => {
+    const lane = ['fed','bls','treasury','sec'].includes(item.kind) ? 'official' : item.kind;
+    if (lanes[lane]) lanes[lane].push(item);
+  });
+  Object.keys(lanes).forEach(name => {
+    const host = document.querySelector('[data-calendar-lane="' + name + '"]');
+    _packetQList(host, lanes[name], item => {
+      const row = document.createElement('article');
+      const time = document.createElement('time'); time.dateTime = item.time_et || ''; time.textContent = item.time_et ? _mkEt(item.time_et, !/T00:00(:00)?([.][0-9]+)?([+-]|Z|$)/.test(item.time_et)) : 'Time unknown'; row.appendChild(time);
+      row.appendChild(_packetQLink(item.url, item.title || 'Untitled event')); return row;
+    });
+    if (name === 'dividend' && host && !lanes[name].length && (payload && payload.sources || []).some(x => x.name === 'Dividends' && x.status === 'via_scanner')) {
+      _packetQClear(host); const note = document.createElement('p'); note.className = 'mk-pq-empty'; note.textContent = 'Notable ex-dividend dates are covered via NOVA Scanner.'; host.appendChild(note);
+    }
+  });
+}
+
+async function refreshMarketScannerPanels() {
+  const results = await Promise.all([
+    fetch('/market/scan').then(r => r.ok ? r.json() : null).catch(() => null),
+    fetch('/market/calendar?days=7').then(r => r.ok ? r.json() : null).catch(() => null)
+  ]);
+  renderMarketScanner(results[0] || {status:'error'});
+  renderMarketCalendar(results[1] || {status:'error', items:[], sources:[]});
+}
+
+async function runMarketScanner() {
+  const btn = document.getElementById('mkScannerRun'); const status = document.getElementById('mkScannerStatus');
+  if (btn) btn.disabled = true; if (status) status.textContent = 'Running paid scan…';
+  try {
+    const response = await fetch('/market/scan/run', {method:'POST'});
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) { if (status) status.textContent = data.detail || 'Scan unavailable.'; }
+    else renderMarketScanner(data);
+  } catch (_) { if (status) status.textContent = 'Scan unavailable.'; }
+  await refreshMarketScannerPanels();
 }
 
 // ════════ OVERVIEW: ACCOUNT SUMMARY + RECENT ACTIVITY ════════
