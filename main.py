@@ -118,6 +118,14 @@ from intelligence.gateway import request_intelligence
 from intelligence.errors import IntelligenceErrorCode
 from ui.html import DASHBOARD_HTML
 from ui.pocket_api import router as pocket_router
+from intelligence.market_scanner import (
+    XAI_API_KEY as SCANNER_API_KEY,
+    claim_manual_run as claim_market_scan_run,
+    get_status as get_market_scan_status,
+    run_scan as run_market_scan,
+    scanner_loop,
+)
+from market_calendar import calendar_loop, get_calendar_payload
 
 try:
     from services.news import process_news_guard_cycle
@@ -448,6 +456,9 @@ async def startup():
     asyncio.create_task(finnhub_loop())
     asyncio.create_task(morning_brief_loop())
     asyncio.create_task(macro_discord_loop())
+    asyncio.create_task(calendar_loop())
+    if SCANNER_API_KEY:
+        asyncio.create_task(scanner_loop())
     if _EXECUTION_AVAILABLE:
         await asyncio.to_thread(sync_positions_from_alpaca)
         await asyncio.to_thread(reconcile_positions_from_alpaca)
@@ -1311,6 +1322,30 @@ async def market_summary_endpoint():
 
     summary = (response.content or '').strip()
     return {'status': 'ok', 'summary': summary}
+
+
+@app.get('/market/scan')
+async def market_scan_endpoint():
+    """Latest display-only scan plus independent budget/schedule status."""
+    return get_market_scan_status()
+
+
+@app.post('/market/scan/run')
+async def market_scan_run_endpoint():
+    """Manual paid scan; shares the scanner cap and has a 10-minute limiter."""
+    current = get_market_scan_status()
+    if current['status'] == 'not_configured':
+        return current
+    if not claim_market_scan_run():
+        raise HTTPException(status_code=429, detail='Manual scan not available now: once per 10 minutes, and never using a scan the schedule still needs today.')
+    await asyncio.to_thread(run_market_scan)
+    return get_market_scan_status()
+
+
+@app.get('/market/calendar')
+async def market_calendar_endpoint(days: int = 7):
+    """Cached official/Finnhub calendar; never performs network I/O inline."""
+    return get_calendar_payload(days=max(1, min(days, 30)))
 
 
 # ── MCP Snapshot query helpers ────────────────────────────────────────────────

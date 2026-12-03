@@ -52,6 +52,11 @@ try:
 except Exception:
     _load_mem = None
     _mem_fmt  = None
+try:
+    # Read-only display context. This import cannot reach quant or execution.
+    from intelligence.market_scanner import assistant_context as _scanner_context
+except Exception:
+    _scanner_context = None
 
 def _summarize_system_context_parts() -> tuple[str, list[str]]:
     risk      = load_risk_state()
@@ -129,6 +134,16 @@ def _summarize_system_context_parts() -> tuple[str, list[str]]:
         except Exception:
             pass
 
+    scanner_line = ''
+    if _scanner_context:
+        try:
+            scanner_line, scanner_sources = _scanner_context()
+            if scanner_line:
+                context_sources.append('market_scanner')
+                scanner_line += '\nScanner sources: ' + ', '.join(scanner_sources)
+        except Exception:
+            scanner_line = ''
+
     cached_context = (
         f"Session: {risk.get('nova_session') or risk.get('donna_session')}\n"
         f"Macro Risk: {risk.get('macro_risk')}\n"
@@ -153,7 +168,8 @@ def _summarize_system_context_parts() -> tuple[str, list[str]]:
     liq_line_s  = f'\n{liq_line}'  if liq_line  else ''
     mem_line_s  = f'\n{mem_line}'  if mem_line  else ''
     syn_line_s  = f'\n{syn_line}'  if syn_line  else ''
-    context = f"{reality_line}{cross_line}{struct_line}{part_line}{liq_line_s}{mem_line_s}{syn_line_s}\n\n{cached_context}"
+    scanner_line_s = f'\n{scanner_line}' if scanner_line else ''
+    context = f"{reality_line}{cross_line}{struct_line}{part_line}{liq_line_s}{mem_line_s}{syn_line_s}{scanner_line_s}\n\n{cached_context}"
     return context, context_sources
 
 

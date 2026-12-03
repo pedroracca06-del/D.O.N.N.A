@@ -153,7 +153,7 @@ def test_the_gateway_no_longer_names_a_concrete_adapter():
 
 def test_the_supported_provider_list_belongs_to_the_providers_package():
     from intelligence import providers
-    assert providers.SUPPORTED_PROVIDERS == ("anthropic",)
+    assert providers.SUPPORTED_PROVIDERS == ("anthropic", "xai")
     from intelligence import gateway
     assert gateway._VALID_PROVIDERS is providers.SUPPORTED_PROVIDERS
 
@@ -162,6 +162,7 @@ def test_an_unsupported_provider_resolves_to_nothing():
     from intelligence import providers
     assert providers.resolve_adapter("not-a-provider") is None
     assert providers.resolve_adapter("anthropic") is not None
+    assert providers.resolve_adapter("xai") is not None
 
 
 def test_adding_a_provider_touches_only_the_providers_package():

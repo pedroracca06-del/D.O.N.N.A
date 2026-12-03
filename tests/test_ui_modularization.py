@@ -831,6 +831,9 @@ _ACTIVE_FETCH_TARGETS = (
     # (both routes pre-existed this commit and were already used elsewhere
     # in the app; Overview did not consume them before).
     '/market-structure', '/liquidity',
+    # Packet Q: the display-only scanner read/manual trigger and authoritative
+    # seven-day calendar read. These add no polling registrations.
+    '/market/scan', '/market/scan/run', '/market/calendar?days=7',
     # NOVA Intelligence implementation: the context rail reports per-source
     # AVAILABILITY and AGE, which it can only do by reading each source's own
     # route. All nine pre-exist this commit and none is new backend surface;

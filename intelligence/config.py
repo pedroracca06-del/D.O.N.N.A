@@ -47,3 +47,9 @@ NOVA_AI_DAILY_COST_LIMIT_USD = _env_float('NOVA_AI_DAILY_COST_LIMIT_USD', 0.25)
 NOVA_AI_REQUEST_TIMEOUT_SECONDS = _env_int('NOVA_AI_REQUEST_TIMEOUT_SECONDS', 30)
 NOVA_AI_CACHE_ENABLED = _env_bool('NOVA_AI_CACHE_ENABLED', True)
 NOVA_AI_LOG_LEVEL = _env_str('NOVA_AI_LOG_LEVEL', 'INFO')
+
+# Packet Q scanner configuration. Its budget is deliberately separate from
+# NOVA_AI_DAILY_* and is consumed only by intelligence.market_scanner.
+NOVA_SCANNER_MODEL = _env_str('NOVA_SCANNER_MODEL', 'grok-4.20-0309-non-reasoning')
+NOVA_SCANNER_DAILY_REQUEST_LIMIT = _env_int('NOVA_SCANNER_DAILY_REQUEST_LIMIT', 4)
+NOVA_SCANNER_DAILY_COST_LIMIT_USD = _env_float('NOVA_SCANNER_DAILY_COST_LIMIT_USD', 1.00)
