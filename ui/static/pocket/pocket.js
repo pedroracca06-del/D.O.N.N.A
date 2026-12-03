@@ -517,3 +517,22 @@ setInterval(() => { if (!document.hidden) loadAll(); }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) loadAll(); });
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {}));
 })();
+
+// Home-screen iPhone apps can end the page above the home indicator while still
+// reporting the full bottom safe area, which floated the tab bar mid-screen.
+// Measure both and only add the part of the inset the page does not already clear.
+function fitSafeBottom() {
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:fixed;left:0;bottom:0;width:1px;height:0;padding-bottom:env(safe-area-inset-bottom);visibility:hidden;pointer-events:none';
+  document.body.appendChild(probe);
+  const inset = probe.offsetHeight;
+  probe.remove();
+  const standalone = navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+  const portrait = window.innerHeight >= window.innerWidth;
+  const screenH = portrait ? Math.max(screen.height, screen.width) : Math.min(screen.height, screen.width);
+  const gap = standalone ? Math.max(0, screenH - window.innerHeight) : 0;
+  document.documentElement.style.setProperty('--sab', Math.max(0, inset - gap) + 'px');
+}
+fitSafeBottom();
+window.addEventListener('resize', fitSafeBottom);
+window.addEventListener('orientationchange', () => setTimeout(fitSafeBottom, 300));
