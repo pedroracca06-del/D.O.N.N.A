@@ -38,31 +38,6 @@ MARKET_NEWS_HTML = '''  <!-- MARKET NEWS -->
         <div class="mk-cell"><div class="mk-ck"><i></i>Next event</div><div class="mk-cv mk-cv-sm" id="mkNextEventCount">&mdash;</div><small class="mk-kpi-note" id="mkNextEvent">&mdash;</small></div>
       </section>
 
-      <div class="mk-packet-q" aria-label="Scanner and market calendar">
-        <section class="mk-panel mk-scanner" aria-labelledby="mkScannerTitle">
-          <div class="mk-ph"><h2 id="mkScannerTitle">NOVA Scanner</h2><span class="mk-sub" id="mkScannerAsOf">Not loaded</span></div>
-          <div class="mk-scanner-head"><span class="mk-badge none" id="mkScannerBias">&mdash;</span><strong id="mkScannerHeadline">Scanner not configured or no scan yet.</strong></div>
-          <div class="mk-scanner-grid">
-            <div><h3>Movers</h3><div id="mkScannerMovers" class="mk-scanner-list"></div></div>
-            <div><h3>Themes</h3><div id="mkScannerThemes" class="mk-scanner-list"></div></div>
-            <div><h3>Watch next</h3><div id="mkScannerWatch" class="mk-scanner-list"></div></div>
-          </div>
-          <div class="mk-scanner-foot"><span id="mkScannerSpend">$0.00 / $1.00</span><button class="mk-action" id="mkScannerRun" type="button" onclick="runMarketScanner()">Run now</button></div>
-          <div class="mk-inline-status" id="mkScannerStatus" role="status" aria-live="polite"></div>
-        </section>
-
-        <section class="mk-panel mk-calendar-q" aria-labelledby="mkCalendarQTitle">
-          <div class="mk-ph"><h2 id="mkCalendarQTitle">Market calendar</h2><span class="mk-sub">official sources &middot; next 7 days</span></div>
-          <div class="mk-source-dots" id="mkCalendarSources" aria-label="Calendar source status"></div>
-          <div class="mk-calendar-lanes" id="mkCalendarLanes">
-            <section><h3>Official</h3><div data-calendar-lane="official"></div></section>
-            <section><h3>Earnings</h3><div data-calendar-lane="earnings"></div></section>
-            <section><h3>IPOs</h3><div data-calendar-lane="ipo"></div></section>
-            <section><h3>Dividends</h3><div data-calendar-lane="dividend"></div></section>
-          </div>
-        </section>
-      </div>
-
       <div class="mk-command-grid mk-gx">
         <section class="mk-panel mk-gx-field" aria-labelledby="mkGxTitle">
           <div class="mk-ph mk-gx-head"><h2 id="mkGxTitle">News field</h2><span class="mk-sub">every star is one item NOVA read this cycle &middot; grouped by what it moves</span><span class="mk-sub mk-gx-meta" id="mkGxMeta">&mdash;</span></div>

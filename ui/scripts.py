@@ -257,9 +257,8 @@ document.querySelectorAll('.tab-btn[data-page]').forEach(btn => {
     document.getElementById('page-' + btn.dataset.page).classList.add('active');
     if (btn.dataset.page === 'journal') { refreshJournal(); refreshJournalWorkspace(); switchJournalView('dashboard'); refreshDecisionPipeline().then(_jnRenderDecisions); }
     if (btn.dataset.page === 'pipeline') { refreshDecisionPipeline(); }
-    if (btn.dataset.page === 'settings') { refreshSettings(); }
+    if (btn.dataset.page === 'settings') { refreshSettings(); refreshMarketScannerPanels(); }
     if (btn.dataset.page === 'assistant') { refreshNovaIntelligence(); }
-    if (btn.dataset.page === 'news') { refreshMarketScannerPanels(); }
   });
 });
 
@@ -5364,6 +5363,7 @@ function renderMarketCalendar(payload) {
   const lanes = {official: [], earnings: [], ipo: [], dividend: []};
   (payload && payload.items || []).forEach(item => {
     const lane = ['fed','bls','treasury','sec'].includes(item.kind) ? 'official' : item.kind;
+    if (lane === 'earnings' && item.importance !== 'high') return;
     if (lanes[lane]) lanes[lane].push(item);
   });
   Object.keys(lanes).forEach(name => {
@@ -5373,6 +5373,9 @@ function renderMarketCalendar(payload) {
       const time = document.createElement('time'); time.dateTime = item.time_et || ''; time.textContent = item.time_et ? _mkEt(item.time_et, !/T00:00(:00)?([.][0-9]+)?([+-]|Z|$)/.test(item.time_et)) : 'Time unknown'; row.appendChild(time);
       row.appendChild(_packetQLink(item.url, item.title || 'Untitled event')); return row;
     });
+    if (name === 'earnings' && host && !lanes[name].length && payload && payload.status === 'ok') {
+      _packetQClear(host); const quiet = document.createElement('p'); quiet.className = 'mk-pq-empty'; quiet.textContent = 'No market-moving earnings in the next 7 days.'; host.appendChild(quiet);
+    }
     if (name === 'dividend' && host && !lanes[name].length && (payload && payload.sources || []).some(x => x.name === 'Dividends' && x.status === 'via_scanner')) {
       _packetQClear(host); const note = document.createElement('p'); note.className = 'mk-pq-empty'; note.textContent = 'Notable ex-dividend dates are covered via NOVA Scanner.'; host.appendChild(note);
     }
