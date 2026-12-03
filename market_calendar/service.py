@@ -228,6 +228,32 @@ def get_calendar_payload(*, days: int = 7, now: datetime | None = None) -> dict:
     return CalendarStore().payload(days=days, now=(now or datetime.now(NY_TZ)).astimezone(NY_TZ))
 
 
+def assistant_context(now: datetime | None = None) -> tuple[str, list[str]]:
+    """Format cached high-impact events for read-only assistant context."""
+    try:
+        items = []
+        for item in get_calendar_payload(days=7, now=now).get('items', []):
+            if item.get('importance') != 'high':
+                continue
+            when = datetime.fromisoformat(str(item['time_et']).replace('Z', '+00:00'))
+            when = when.replace(tzinfo=NY_TZ) if when.tzinfo is None else when.astimezone(NY_TZ)
+            items.append((when, str(item['title']).strip(), str(item['source']).strip()))
+        if not items:
+            return '', []
+        items.sort(key=lambda value: (value[0], value[1]))
+        selected = items[:8]
+        formatted = []
+        for when, title, _source in selected:
+            date_text = f'{when:%b} {when.day}'
+            time_text = '' if (when.hour, when.minute, when.second, when.microsecond) == (0, 0, 0, 0) else f' {when:%H:%M}'
+            formatted.append(f'{date_text}{time_text} {title}')
+        prefix = 'Upcoming high-impact events (ET, next 7 days): '
+        line = (prefix + '; '.join(formatted))[:700].rstrip()
+        return line, sorted({source for _when, _title, source in selected})
+    except Exception:
+        return '', []
+
+
 def _refresh_seconds(now: datetime) -> int:
     minute = now.hour * 60 + now.minute
     if now.weekday() < 5 and 6 * 60 <= minute <= 20 * 60:

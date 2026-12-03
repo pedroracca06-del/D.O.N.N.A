@@ -57,6 +57,11 @@ try:
     from intelligence.market_scanner import assistant_context as _scanner_context
 except Exception:
     _scanner_context = None
+try:
+    # Read-only cached calendar context. This import cannot reach quant or execution.
+    from market_calendar import assistant_context as _calendar_context
+except Exception:
+    _calendar_context = None
 
 def _summarize_system_context_parts() -> tuple[str, list[str]]:
     risk      = load_risk_state()
@@ -144,6 +149,16 @@ def _summarize_system_context_parts() -> tuple[str, list[str]]:
         except Exception:
             scanner_line = ''
 
+    calendar_line = ''
+    if _calendar_context:
+        try:
+            calendar_line, calendar_sources = _calendar_context()
+            if calendar_line:
+                context_sources.append('market_calendar')
+                calendar_line += '\nCalendar sources: ' + ', '.join(calendar_sources)
+        except Exception:
+            calendar_line = ''
+
     cached_context = (
         f"Session: {risk.get('nova_session') or risk.get('donna_session')}\n"
         f"Macro Risk: {risk.get('macro_risk')}\n"
@@ -169,7 +184,8 @@ def _summarize_system_context_parts() -> tuple[str, list[str]]:
     mem_line_s  = f'\n{mem_line}'  if mem_line  else ''
     syn_line_s  = f'\n{syn_line}'  if syn_line  else ''
     scanner_line_s = f'\n{scanner_line}' if scanner_line else ''
-    context = f"{reality_line}{cross_line}{struct_line}{part_line}{liq_line_s}{mem_line_s}{syn_line_s}{scanner_line_s}\n\n{cached_context}"
+    calendar_line_s = f'\n{calendar_line}' if calendar_line else ''
+    context = f"{reality_line}{cross_line}{struct_line}{part_line}{liq_line_s}{mem_line_s}{syn_line_s}{scanner_line_s}{calendar_line_s}\n\n{cached_context}"
     return context, context_sources
 
 

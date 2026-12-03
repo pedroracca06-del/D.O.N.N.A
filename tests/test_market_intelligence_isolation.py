@@ -13,6 +13,13 @@ def test_quant_and_execution_bridge_do_not_import_scanner_or_calendar():
         assert not any(name in source for name in forbidden), target
 
 
+def test_assistant_is_the_calendar_chat_context_boundary():
+    source = (ROOT / 'services' / 'assistant.py').read_text(encoding='utf-8')
+    assert 'from market_calendar import assistant_context as _calendar_context' in source
+    assert '_calendar_context()' in source
+    assert "context_sources.append('market_calendar')" in source
+
+
 def test_ui_has_new_fetches_without_new_interval_and_keeps_headings():
     from ui.html import DASHBOARD_HTML
     assert "fetch('/market/scan'" in DASHBOARD_HTML
