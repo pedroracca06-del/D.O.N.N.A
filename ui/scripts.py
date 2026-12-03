@@ -7250,4 +7250,114 @@ _voiceDrawWaveform();
 // Session structure is fetched by refresh() (already called above) and on
 // every subsequent 30s cycle -- no separate boot call, no extra timer.
 
+// ================================================================
+// MOTION LAYER (desktop) -- same system as NOVA Pocket. Presentation only:
+// it never fetches, never changes ids, and adds no timers (no setInterval).
+// ================================================================
+const _MX_REDUCE = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+const _MX_EASE = 'cubic-bezier(.16,1,.3,1)';
+function _mxAnim(el, kf, o) {
+  if (_MX_REDUCE || !el || !el.animate) return null;
+  return el.animate(kf, Object.assign({ fill: 'both' }, o));
+}
+// Page headings arrive word by word; the last word of a multi-word title
+// takes the italic gold accent. Runtime only: the page source is unchanged.
+function _mxSplitTitle(h) {
+  if (!h || h.dataset.mxSplit || h.children.length) return;
+  const words = h.textContent.trim().split(' ').filter(Boolean);
+  if (!words.length) return;
+  h.dataset.mxSplit = '1';
+  h.textContent = '';
+  words.forEach((w, i) => {
+    const s = document.createElement('span');
+    s.className = 'mx-w' + (words.length > 1 && i === words.length - 1 ? ' accent' : '');
+    s.textContent = w;
+    h.appendChild(s);
+    if (i < words.length - 1) h.appendChild(document.createTextNode(' '));
+  });
+}
+// Big numbers count up from zero when a page opens, keeping their format.
+const _MX_NUM = /^([+-]?)([$]?)([0-9][0-9,]*)([.][0-9]+)?(%?)$/;
+function _mxCountUp(el) {
+  const raw = (el.textContent || '').trim().split(String.fromCharCode(8722)).join('-');
+  const m = raw.match(_MX_NUM);
+  if (!m) return;
+  const target = parseFloat((m[3] + (m[4] || '')).split(',').join(''));
+  if (!isFinite(target) || target === 0) return;
+  const dec = m[4] ? m[4].length - 1 : 0, sign = m[1], cur = m[2], pct = m[5];
+  const minus = sign === '-' ? String.fromCharCode(8722) : sign;
+  const fmt = v => minus + cur + v.toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec }) + pct;
+  const finalText = el.textContent;
+  const t0 = performance.now(), dur = 1250;
+  let last = fmt(0);
+  el.textContent = last;
+  const step = now => {
+    if (el.textContent !== last) return; // live data rewrote it: let the real value stand
+    const p = Math.min(1, (now - t0) / dur), e = p === 1 ? 1 : 1 - Math.pow(2, -10 * p);
+    last = p === 1 ? finalText : fmt(target * e);
+    el.textContent = last;
+    if (p < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+// Line charts draw themselves in.
+function _mxDrawLines(page) {
+  const paths = [...page.querySelectorAll('svg path, svg polyline')].filter(p => {
+    const cs = getComputedStyle(p);
+    return cs.stroke && cs.stroke !== 'none' && (cs.fill === 'none' || cs.fillOpacity === '0') && p.getBoundingClientRect().width > 40;
+  }).slice(0, 40);
+  paths.forEach((p, i) => {
+    let len = 0;
+    try { len = p.getTotalLength(); } catch (e) { return; }
+    if (!len || len > 8000) return;
+    p.style.strokeDasharray = len;
+    const a = _mxAnim(p, [{ strokeDashoffset: len }, { strokeDashoffset: 0 }], { duration: 1400, delay: 250 + i * 40, easing: _MX_EASE, fill: 'none' });
+    const done = () => { p.style.strokeDasharray = ''; };
+    if (a) a.finished.then(done, done); else done();
+  });
+}
+// The entrance: heading words, then the panels float up out of a blur in reading order.
+function _mxReveal(page) {
+  document.body.classList.remove('mx-boot');
+  if (!page || _MX_REDUCE) return;
+  const h = page.querySelector('h1');
+  _mxSplitTitle(h);
+  (h ? [...h.querySelectorAll('.mx-w')] : []).forEach((w, i) => _mxAnim(w, [
+    { opacity: 0, transform: 'translateY(14px)', filter: 'blur(8px)' },
+    { opacity: 1, transform: 'none', filter: 'blur(0)' }], { duration: 640, delay: 40 + i * 80, easing: _MX_EASE }));
+  const vh = window.innerHeight;
+  const blocks = [...page.querySelectorAll('.panel, .ov-rail > .ri, .jn-rail > .ri, .mk-rail > .mk-cell')]
+    .filter(el => !(el.parentElement && el.parentElement.closest('.panel')))
+    .map(el => ({ el, r: el.getBoundingClientRect() }))
+    .filter(o => o.r.height > 0 && o.r.top < vh * 1.3)
+    .sort((a, b) => (a.r.top - b.r.top) || (a.r.left - b.r.left));
+  blocks.forEach((o, i) => _mxAnim(o.el, [
+    { opacity: 0, transform: 'translateY(22px) scale(.99)', filter: 'blur(10px)' },
+    { opacity: 1, transform: 'none', filter: 'blur(0)' }], { duration: 780, delay: Math.min(140 + i * 60, 900), easing: _MX_EASE, fill: 'backwards' }));
+  [...page.querySelectorAll('*')].filter(el => !el.children.length && el.textContent && el.textContent.length < 18 && parseFloat(getComputedStyle(el).fontSize) >= 22 && el.getBoundingClientRect().top < vh)
+    .slice(0, 30).forEach(_mxCountUp);
+  _mxDrawLines(page);
+}
+// A glowing pill glides to the active page in the sidebar.
+function _mxMoveInd(instant) {
+  const nav = document.querySelector('.sidebar .nav');
+  if (!nav) return;
+  let ind = nav.querySelector('.nav-ind');
+  if (!ind) { ind = document.createElement('div'); ind.className = 'nav-ind'; ind.setAttribute('aria-hidden', 'true'); nav.insertBefore(ind, nav.firstChild); }
+  const on = nav.querySelector('.tab-btn.active');
+  if (!on || window.innerWidth < 1024) { ind.style.opacity = '0'; return; }
+  if (instant) ind.style.transition = 'none';
+  ind.style.opacity = '1';
+  ind.style.height = on.offsetHeight + 'px';
+  ind.style.transform = 'translateY(' + on.offsetTop + 'px)';
+  if (instant) { void ind.offsetWidth; ind.style.transition = ''; }
+}
+document.body.classList.add('mx-boot');
+document.querySelectorAll('.tab-btn[data-page]').forEach(btn => btn.addEventListener('click', () => {
+  _mxMoveInd();
+  _mxReveal(document.getElementById('page-' + btn.dataset.page));
+}));
+window.addEventListener('resize', () => _mxMoveInd(true));
+requestAnimationFrame(() => _mxMoveInd(true));
+setTimeout(() => { _mxMoveInd(true); _mxReveal(document.querySelector('.page.active')); }, 700);
 '''
