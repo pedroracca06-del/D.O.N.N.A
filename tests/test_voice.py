@@ -379,6 +379,59 @@ def test_speak_wraps_raw_pcm_and_passes_wav_through(monkeypatch):
         assert 'test-key' not in str(post.call_args.kwargs['json'])
 
 
+def _pcm_reply(seconds, rate=24000):
+    import base64
+    data = b'\x01\x00' * int(rate * seconds)
+    reply = Mock(status_code=200)
+    reply.json.return_value = {'candidates': [{'content': {'parts': [
+        {'inlineData': {'mimeType': f'audio/L16;codec=pcm;rate={rate}', 'data': base64.b64encode(data).decode()}}]}}]}
+    return reply
+
+
+def _sent_text(call):
+    return call.kwargs['json']['contents'][0]['parts'][0]['text']
+
+
+def test_speak_style_direction_is_short_so_it_is_not_read_aloud(monkeypatch):
+    import voice.speak as speak
+    assert len(speak.STYLE.split()) <= 10 and speak.STYLE.rstrip().endswith(':')
+    monkeypatch.setenv('GEMINI_API_KEY', 'test-key')
+    monkeypatch.delenv('NOVA_TTS_STYLE', raising=False)
+    monkeypatch.setattr(speak, '_usage', {'date': '', 'chars': 0})
+    with patch('voice.speak.requests.post', return_value=_pcm_reply(2)) as post:
+        speak.synthesize('Hello.')
+    assert post.call_count == 1
+    assert _sent_text(post.call_args) == speak.STYLE + 'Hello.'
+
+
+def test_speak_retries_without_direction_when_the_direction_was_spoken(monkeypatch):
+    import voice.speak as speak
+    monkeypatch.setenv('GEMINI_API_KEY', 'test-key')
+    monkeypatch.delenv('NOVA_TTS_STYLE', raising=False)
+    monkeypatch.setattr(speak, '_usage', {'date': '', 'chars': 0})
+    replies = [_pcm_reply(19.7), _pcm_reply(1.1)]  # "Hello." came back as 19.7 s once
+    with patch('voice.speak.requests.post', side_effect=replies) as post:
+        wav = speak.synthesize('Hello.')
+    assert post.call_count == 2
+    assert _sent_text(post.call_args_list[1]) == 'Hello.'
+    assert round(speak._audio_seconds(wav), 1) == 1.1
+    assert speak._usage['chars'] == len('Hello.')  # one reservation, not two
+
+
+def test_speak_style_can_be_overridden_or_removed(monkeypatch):
+    import voice.speak as speak
+    monkeypatch.setenv('GEMINI_API_KEY', 'test-key')
+    monkeypatch.setattr(speak, '_usage', {'date': '', 'chars': 0})
+    monkeypatch.setenv('NOVA_TTS_STYLE', '')
+    with patch('voice.speak.requests.post', return_value=_pcm_reply(1)) as post:
+        speak.synthesize('Hello.')
+    assert _sent_text(post.call_args) == 'Hello.'
+    monkeypatch.setenv('NOVA_TTS_STYLE', 'Say warmly:')
+    with patch('voice.speak.requests.post', return_value=_pcm_reply(1)) as post:
+        speak.synthesize('Hello.')
+    assert _sent_text(post.call_args) == 'Say warmly: Hello.'
+
+
 def test_speak_maps_provider_errors_to_codes(monkeypatch):
     import voice.speak as speak
     monkeypatch.setenv('GEMINI_API_KEY', 'test-key')
