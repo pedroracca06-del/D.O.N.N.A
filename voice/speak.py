@@ -27,12 +27,15 @@ _API = 'https://generativelanguage.googleapis.com/v1beta/models/{model}:generate
 DEFAULT_MODEL = 'gemini-3.8-flash-tts'
 DEFAULT_VOICE = 'Charon'  # picked by Pedro 2026-12-02 from the sample set
 MAX_CHARS = 1200
-# How NOVA should sound. The model takes direction in plain language.
-# Pedro 2026-12-03: "a jarvis like voice". An original composed British AI-butler
-# delivery -- not an imitation of any real actor's voice.
-STYLE = ('Speak as a composed, articulate British AI butler: crisp, refined Received Pronunciation, '
-         'calm and measured, quietly confident, precise diction, a hint of dry understated wit. '
-         'Unhurried but efficient, never theatrical, never like an announcer. Say: ')
+# How NOVA should sound. Gemini TTS takes a SHORT direction ending in a colon
+# ("Say in a ...: text"). A long, multi-sentence direction gets read out loud
+# as if it were part of the text (2026-12-04: "Hello." came back as 19.7 s of
+# NOVA reciting its own instructions). Override with NOVA_TTS_STYLE; set it to
+# an empty value to send the text with no direction at all.
+STYLE = 'Say in a calm, refined British voice: '
+# Natural speech runs about 0.4 s per word. Audio far longer than the text can
+# explain means the direction was spoken, so the reply is regenerated without it.
+SECONDS_BASE, SECONDS_PER_WORD = 3.0, 0.6
 
 
 class SpeechUnavailable(RuntimeError):
@@ -107,11 +110,38 @@ def synthesize(text: str) -> bytes:
     if not spoken:
         raise SpeechUnavailable('Nothing to say', 'EMPTY')
     _reserve(len(spoken))
+    wav = _request_audio(key, _style() + spoken)
+    if _style() and _spoke_the_direction(wav, spoken):
+        print('[voice] the style direction was spoken aloud; retrying without it', flush=True)
+        wav = _request_audio(key, spoken)
+    return wav
 
+
+def _style() -> str:
+    raw = os.getenv('NOVA_TTS_STYLE')
+    if raw is None:
+        return STYLE
+    raw = raw.strip()
+    return raw + ' ' if raw else ''
+
+
+def _audio_seconds(wav: bytes) -> float:
+    try:
+        with wave.open(io.BytesIO(wav), 'rb') as clip:
+            return clip.getnframes() / float(clip.getframerate())
+    except (wave.Error, EOFError, ZeroDivisionError):
+        return 0.0
+
+
+def _spoke_the_direction(wav: bytes, spoken: str) -> bool:
+    return _audio_seconds(wav) > SECONDS_BASE + SECONDS_PER_WORD * len(spoken.split())
+
+
+def _request_audio(key: str, prompt: str) -> bytes:
     model = os.getenv('NOVA_TTS_MODEL', DEFAULT_MODEL)
     voice = os.getenv('NOVA_TTS_VOICE', DEFAULT_VOICE)
     body = {
-        'contents': [{'parts': [{'text': STYLE + spoken}]}],
+        'contents': [{'parts': [{'text': prompt}]}],
         'generationConfig': {
             'responseModalities': ['AUDIO'],
             'speechConfig': {'voiceConfig': {'prebuiltVoiceConfig': {'voiceName': voice}}},
