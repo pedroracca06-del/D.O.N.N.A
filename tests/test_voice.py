@@ -392,22 +392,22 @@ def _sent_text(call):
     return call.kwargs['json']['contents'][0]['parts'][0]['text']
 
 
-def test_speak_style_direction_is_short_so_it_is_not_read_aloud(monkeypatch):
+def test_speak_sends_no_direction_by_default_so_none_is_read_aloud(monkeypatch):
     import voice.speak as speak
-    assert len(speak.STYLE.split()) <= 10 and speak.STYLE.rstrip().endswith(':')
+    assert speak.STYLE == ''
     monkeypatch.setenv('GEMINI_API_KEY', 'test-key')
     monkeypatch.delenv('NOVA_TTS_STYLE', raising=False)
     monkeypatch.setattr(speak, '_usage', {'date': '', 'chars': 0})
     with patch('voice.speak.requests.post', return_value=_pcm_reply(2)) as post:
         speak.synthesize('Hello.')
     assert post.call_count == 1
-    assert _sent_text(post.call_args) == speak.STYLE + 'Hello.'
+    assert _sent_text(post.call_args) == 'Hello.'
 
 
 def test_speak_retries_without_direction_when_the_direction_was_spoken(monkeypatch):
     import voice.speak as speak
     monkeypatch.setenv('GEMINI_API_KEY', 'test-key')
-    monkeypatch.delenv('NOVA_TTS_STYLE', raising=False)
+    monkeypatch.setenv('NOVA_TTS_STYLE', 'Say calmly:')
     monkeypatch.setattr(speak, '_usage', {'date': '', 'chars': 0})
     replies = [_pcm_reply(19.7), _pcm_reply(1.1)]  # "Hello." came back as 19.7 s once
     with patch('voice.speak.requests.post', side_effect=replies) as post:
