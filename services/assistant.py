@@ -205,7 +205,7 @@ def apply_assistant_action(action, value):
     return state
 
 
-def call_assistant_llm(message: str) -> dict:
+def call_assistant_llm(message: str, history: list | None = None) -> dict:
     """Call NOVA Intelligence for assistant chat, via the gateway (spec §14 commit #5).
 
     Returns {'action', 'value', 'reply', 'outcome', 'error_code', 'cached'} on
@@ -229,12 +229,15 @@ def call_assistant_llm(message: str) -> dict:
                       and `error_code` is the fixed-vocabulary reason
     """
     system_context, context_sources = summarize_system_context_with_sources()
+    payload = {
+        'message': message,
+        'system_context': system_context,
+    }
+    if history:
+        payload['history'] = history
     response = request_intelligence(
         'assistant',
-        {
-            'message': message,
-            'system_context': system_context,
-        },
+        payload,
         user_id='pedro',
         request_id=str(uuid.uuid4()),
     )
