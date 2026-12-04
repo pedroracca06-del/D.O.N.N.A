@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import os
 from datetime import datetime
@@ -194,7 +195,17 @@ except Exception as _se_err:
         def get_trade_count(self): return 0
     _donna_state = _FallbackState()  # type: ignore[assignment]
 
-app = FastAPI(title='NOVA v5.0 Live Market Core', version='5.0')
+# Newer FastAPI releases ship built-in OpenTelemetry. NOVA exports no telemetry,
+# and on Render a fresh build paired it with an incompatible opentelemetry
+# package, so every request died with "TypeError: get_logger() takes 1
+# positional argument" (2026-12-04, whole site returned HTTP 500). Turning the
+# three signals off makes FastAPI skip that code path entirely. Older FastAPI
+# releases have no such option, so it is only passed when it exists.
+_FASTAPI_KWARGS: dict = {}
+if 'telemetry' in inspect.signature(FastAPI.__init__).parameters:
+    _FASTAPI_KWARGS['telemetry'] = {'tracing': False, 'metrics': False, 'logs': False}
+
+app = FastAPI(title='NOVA v5.0 Live Market Core', version='5.0', **_FASTAPI_KWARGS)
 app.mount('/static', StaticFiles(directory=str(Path(__file__).parent / 'ui' / 'static')), name='static')
 app.include_router(pocket_router)
 _sse_clients: list[asyncio.Queue] = []
