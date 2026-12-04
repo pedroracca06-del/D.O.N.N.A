@@ -27,15 +27,17 @@ _API = 'https://generativelanguage.googleapis.com/v1beta/models/{model}:generate
 DEFAULT_MODEL = 'gemini-3.8-flash-tts'
 DEFAULT_VOICE = 'Charon'  # picked by Pedro 2026-12-02 from the sample set
 MAX_CHARS = 1200
-# How NOVA should sound. Gemini TTS takes a SHORT direction ending in a colon
-# ("Say in a ...: text"). A long, multi-sentence direction gets read out loud
-# as if it were part of the text (2026-12-04: "Hello." came back as 19.7 s of
-# NOVA reciting its own instructions). Override with NOVA_TTS_STYLE; set it to
-# an empty value to send the text with no direction at all.
-STYLE = 'Say in a calm, refined British voice: '
+# How NOVA should sound. Gemini TTS reads any direction in the prompt partly or
+# wholly out loud: a long one came back as 19.7 s of NOVA reciting its own
+# instructions, and even a 7-word one added ~3-4 s of spoken direction to every
+# reply (live probes, 2026-12-04). So the default is NO direction: the Charon
+# voice speaks the text and nothing else. Opt in with NOVA_TTS_STYLE (a short
+# direction ending in a colon); if the audio then runs far longer than the text
+# can explain, the reply is regenerated once without it.
+STYLE = ''
 # Natural speech runs about 0.4 s per word. Audio far longer than the text can
 # explain means the direction was spoken, so the reply is regenerated without it.
-SECONDS_BASE, SECONDS_PER_WORD = 3.0, 0.6
+SECONDS_BASE, SECONDS_PER_WORD = 1.5, 0.45
 
 
 class SpeechUnavailable(RuntimeError):
