@@ -2947,6 +2947,17 @@ _ASSISTANT_CHAT_STATUS = {
 }
 
 
+def _clean_chat_history(raw) -> list:
+    """Last few {q, a} turns from the page; anything malformed is dropped."""
+    if not isinstance(raw, list):
+        return []
+    turns = []
+    for item in raw[-6:]:
+        if isinstance(item, dict) and isinstance(item.get('q'), str) and isinstance(item.get('a'), str):
+            turns.append({'q': item['q'][:500], 'a': item['a'][:500]})
+    return turns
+
+
 @app.post('/assistant/chat')
 async def assistant_chat(request: Request):
     body    = await request.json()
@@ -2955,7 +2966,7 @@ async def assistant_chat(request: Request):
         raise HTTPException(status_code=400, detail='message is required')
 
     try:
-        result  = call_assistant_llm(message)
+        result  = call_assistant_llm(message, _clean_chat_history(body.get('history')))
         outcome = str(result.get('outcome') or 'ok')
 
         # Only a real answer is allowed to mutate working memory. A failure,

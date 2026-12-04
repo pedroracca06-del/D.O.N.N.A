@@ -60,8 +60,8 @@ NOVA_AI_HTML = '''  <!-- ══════════════════�
              aria-relevant="additions" aria-label="Conversation" tabindex="0">
           <div class="ni-state-note" id="niIdleNote">
             <b>Ask NOVA a question.</b>
-            Each question is answered on its own — NOVA is not given the previous
-            one, and returns no source links. What it can read is listed alongside.
+            NOVA remembers the last few questions in this session, so you can ask
+            follow-ups. It returns no source links. What it can read is listed alongside.
           </div>
         </div>
 
@@ -80,7 +80,7 @@ NOVA_AI_HTML = '''  <!-- ══════════════════�
             </div>
             <button class="ni-ask" id="assistantSend" type="button">Ask</button>
           </div>
-          <div class="ni-chint">Each question is answered on its own — NOVA does not carry the previous one forward.</div>
+          <div class="ni-chint">NOVA remembers the last few questions in this session. Reloading the page clears them.</div>
         </div>
       </section>
 

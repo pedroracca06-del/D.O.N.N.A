@@ -3469,6 +3469,11 @@ function niSetBusy(busy) {
   _voiceSyncMic();
 }
 
+// Last few exchanges, kept in memory so a follow-up ("and tomorrow?") is
+// understood. Cleared on reload; only real answers are added.
+const _niHistory = [];
+const NI_HISTORY_MAX = 6;
+
 async function sendChat(overrideMsg) {
   if (_niBusy) return;
   // niFillAnswer already reads answers aloud when Read answers aloud is on.
@@ -3490,7 +3495,7 @@ async function sendChat(overrideMsg) {
     const res = await fetch('/assistant/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: msg })
+      body: JSON.stringify({ message: msg, history: _niHistory.slice(-NI_HISTORY_MAX) })
     });
 
     // Checked, unlike before: an HTTP failure is not an answer.
@@ -3517,6 +3522,8 @@ async function sendChat(overrideMsg) {
 
     if (outcome === 'ok' && reply) {
       niFillAnswer(card, reply, data.context_sources, data.knowledge_sources, data.knowledge_provenance);
+      _niHistory.push({ q: msg, a: reply });
+      if (_niHistory.length > NI_HISTORY_MAX) _niHistory.shift();
       // Only a real answer may have changed working memory.
       niRefreshMemory();
     } else if (outcome === 'unavailable' && data && data.knowledge_authority === 'unavailable') {
