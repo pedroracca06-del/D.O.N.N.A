@@ -3481,8 +3481,10 @@ async function sendChat(overrideMsg) {
   niAppendQuestion(msg);
   const card = niAppendPending();
 
-  // Availability is re-read per question, so the strip describes THIS ask.
-  await niRefreshSources();
+  // Availability is still re-read per question, but alongside the ask rather
+  // than before it: the strip is a status display, and waiting on its ~2 s of
+  // fetches delayed every answer.
+  niRefreshSources().catch(() => {});
 
   try {
     const res = await fetch('/assistant/chat', {
