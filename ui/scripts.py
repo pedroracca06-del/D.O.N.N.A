@@ -2847,7 +2847,7 @@ function _voiceSetState(text) {
 function _voiceSyncMic() {
   if (!voiceMic) return;
   voiceMic.disabled = !_voiceSttConfigured || _niBusy;
-  voiceMic.title = _voiceSttConfigured ? 'Voice command · Ctrl+Shift+Space' : 'Voice needs OPENAI_API_KEY on the server';
+  voiceMic.title = _voiceSttConfigured ? 'Talk to NOVA' : 'Voice needs OPENAI_API_KEY on the server';
 }
 
 async function voiceRefreshConfig() {
@@ -3564,25 +3564,18 @@ async function sendChat(overrideMsg) {
 
 if (niAskBtn) niAskBtn.addEventListener('click', () => sendChat());
 if (niInput) niInput.addEventListener('keydown', e => { if (e.key === 'Enter') sendChat(); });
-if (voiceMic) voiceMic.addEventListener('click', () => {
-  if (_voiceRecorder && _voiceRecorder.state === 'recording') voiceStopRecording();
-  else voiceStartRecording();
-});
+if (voiceMic) voiceMic.addEventListener('click', () => cvToggle());
 if (voiceConfirm) voiceConfirm.addEventListener('click', voiceConfirmAction);
 if (voiceEdit) voiceEdit.addEventListener('click', voiceEditAction);
 if (voiceCancel) voiceCancel.addEventListener('click', () => _voiceReset(true));
 if (voiceClose) voiceClose.addEventListener('click', voiceCloseHud);
 if (voiceStopSpeaking) voiceStopSpeaking.addEventListener('click', _voiceStopSpeech);
-// Ctrl+Shift+Space toggles the same global control from every page.
+// Conversation mode (orb + drawer) is the one voice control now. Ctrl+Shift+Space
+// stays as an optional shortcut for it, but nothing asks you to use it.
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && voiceHud && !voiceHud.hidden) {
-    voiceCloseHud();
-    return;
-  }
   if (event.ctrlKey && event.shiftKey && event.code === 'Space') {
     event.preventDefault();
-    if (_voiceRecorder && _voiceRecorder.state === 'recording') voiceStopRecording();
-    else voiceStartRecording();
+    cvToggle();
   }
 });
 document.querySelectorAll('#page-assistant .ni-sg').forEach(btn => {

@@ -18,6 +18,7 @@ redesigns remain deferred.
 from ui.styles import DASHBOARD_CSS
 from ui.scripts import DASHBOARD_SCRIPT
 from ui.voice import VOICE_HUD_HTML
+from ui.conversation import CONVERSATION_HTML, CONVERSATION_CSS, CONVERSATION_JS
 from ui.pages.pipeline import PIPELINE_HTML
 from ui.pages import (
     OVERVIEW_HTML, MARKET_NEWS_HTML, NOVA_AI_HTML,
@@ -34,7 +35,7 @@ DASHBOARD_HTML = (
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23050505'/%3E%3Cpath d='M16 46V18h7l18 20V18h7v28h-7L23 26v20z' fill='%23c59b51'/%3E%3C/svg%3E" />
 <style>
 '''
-    + DASHBOARD_CSS +
+    + DASHBOARD_CSS + CONVERSATION_CSS +
     '''</style>
 </head>
 <body>
@@ -84,7 +85,7 @@ DASHBOARD_HTML = (
     <button class="voice-mic" id="voiceMic" type="button" aria-label="Start voice command"
             aria-pressed="false" disabled title="Voice needs OPENAI_API_KEY on the server">
       <span class="voice-mic-glyph" aria-hidden="true"><i></i></span>
-      <span class="voice-mic-key">CTRL+SHIFT+SPACE</span>
+      <span class="voice-mic-key">TALK</span>
     </button>
     <span class="mc-clock" id="mcClock" aria-label="New York time">--:--:--<small>ET</small></span>
   </header>
@@ -96,7 +97,7 @@ DASHBOARD_HTML = (
   </div>
 
 '''
-    + VOICE_HUD_HTML +
+    + VOICE_HUD_HTML + CONVERSATION_HTML +
     '''
   <div class="wrap">
 
@@ -134,7 +135,7 @@ DASHBOARD_HTML = (
 
 <script>
 '''
-    + DASHBOARD_SCRIPT +
+    + DASHBOARD_SCRIPT + CONVERSATION_JS +
     '''</script>
 </body>
 </html>'''
