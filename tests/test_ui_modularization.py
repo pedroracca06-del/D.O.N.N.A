@@ -732,10 +732,10 @@ def test_commit_10_dead_symbols_absent_from_current_ui_source():
 # ═══════════════════════════════════════════════════════════════════════
 
 _ACTIVE_PAGE_IDS = (
-    'page-dashboard', 'page-journal', 'page-pipeline', 'page-news', 'page-assistant', 'page-settings',
+    'page-today', 'page-dashboard', 'page-journal', 'page-pipeline', 'page-news', 'page-assistant', 'page-settings',
 )
 
-_ACTIVE_NAV_DATA_PAGES = ('dashboard', 'journal', 'pipeline', 'news', 'assistant', 'settings')
+_ACTIVE_NAV_DATA_PAGES = ('today', 'dashboard', 'journal', 'pipeline', 'news', 'assistant', 'settings')
 
 _CRITICAL_DOM_IDS = (
     # Overview
@@ -798,8 +798,8 @@ def test_all_active_navigation_controls_present():
     from ui.html import DASHBOARD_HTML
     for data_page in _ACTIVE_NAV_DATA_PAGES:
         assert f'data-page="{data_page}"' in DASHBOARD_HTML, f'missing nav control for {data_page!r}'
-    # Exactly 6 nav buttons -- Pipeline is the sole addition; no Bot/Macro/Execution tab was added.
-    assert DASHBOARD_HTML.count('class="tab-btn') == 6
+    # Exactly 7 nav buttons -- Today (2026-12-08) joined the approved six; no Bot/Macro/Execution tab was added.
+    assert DASHBOARD_HTML.count('class="tab-btn') == 7
 
 
 def test_every_critical_dom_identifier_present():
@@ -1080,7 +1080,7 @@ def test_frontend_needs_no_new_backend_route():
 # (I) Commit #11: information-architecture restructuring safety
 # ═══════════════════════════════════════════════════════════════════════
 
-_APPROVED_NAV_LABELS_IN_ORDER = ('Overview', 'Journal', 'Pipeline', 'News', 'NOVA Intelligence', 'Settings')
+_APPROVED_NAV_LABELS_IN_ORDER = ('Today', 'Overview', 'Journal', 'Pipeline', 'News', 'NOVA Intelligence', 'Settings')
 
 
 def test_nav_visible_labels_match_approved_ia_order():
@@ -1097,7 +1097,7 @@ def test_nav_visible_labels_match_approved_ia_order():
         r'<button class="tab-btn[^"]*" data-page="([a-z]+)"[^>]*>([^<]+)</button>',
         DASHBOARD_HTML,
     )
-    assert len(buttons) == 6, f'expected exactly 6 nav buttons, found {len(buttons)}: {buttons}'
+    assert len(buttons) == 7, f'expected exactly 7 nav buttons, found {len(buttons)}: {buttons}'
     data_pages, labels = zip(*buttons)
     assert data_pages == _ACTIVE_NAV_DATA_PAGES, (
         f'internal data-page keys/order must stay unchanged, got {data_pages}'
@@ -1418,9 +1418,11 @@ def test_unimplemented_pages_still_meet_their_navigation_contract():
         assert f'id="{heading}"' in DASHBOARD_HTML, f'{page_key} page container missing'
         assert f'data-page="{page_key}"' in DASHBOARD_HTML, f'{page_key} nav control missing'
 
-    # Exactly one page may start active, and it must be Overview.
+    # Exactly one page may start active, and it must be Today (the landing page since 2026-12-08;
+    # Overview is the second tab and is no longer active on load).
     assert DASHBOARD_HTML.count('class="page active"') == 1
-    assert 'class="page active" id="page-dashboard"' in DASHBOARD_HTML
+    assert 'class="page active" id="page-today"' in DASHBOARD_HTML
+    assert 'class="page" id="page-dashboard"' in DASHBOARD_HTML
 
 
 def test_legacy_shell_chrome_suppressed_on_overview_only():
@@ -1622,7 +1624,7 @@ def test_shell_checkpoint_exactly_six_nav_controls_no_duplicate_active():
     from ui.html import DASHBOARD_HTML
     assert DASHBOARD_HTML.count('<nav') == 1, 'exactly one application <nav> element must exist'
     assert DASHBOARD_HTML.count('class="sidebar"') == 1
-    assert DASHBOARD_HTML.count('class="tab-btn') == 6
+    assert DASHBOARD_HTML.count('class="tab-btn') == 7
     assert DASHBOARD_HTML.count('class="tab-btn active"') == 1, (
         'exactly one nav control may carry the active state'
     )
@@ -1641,7 +1643,7 @@ def test_shell_checkpoint_nav_labels_and_order_still_match_approved_ia():
         r'<button class="tab-btn[^"]*" data-page="([a-z]+)"[^>]*>([^<]+)</button>',
         DASHBOARD_HTML,
     )
-    assert len(buttons) == 6, f'expected exactly 6 nav buttons, found {len(buttons)}: {buttons}'
+    assert len(buttons) == 7, f'expected exactly 7 nav buttons, found {len(buttons)}: {buttons}'
     data_pages, labels = zip(*buttons)
     assert data_pages == _ACTIVE_NAV_DATA_PAGES
     assert labels == _APPROVED_NAV_LABELS_IN_ORDER

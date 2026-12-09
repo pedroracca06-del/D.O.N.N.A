@@ -19,6 +19,8 @@ from ui.styles import DASHBOARD_CSS
 from ui.scripts import DASHBOARD_SCRIPT
 from ui.voice import VOICE_HUD_HTML
 from ui.pages.pipeline import PIPELINE_HTML
+from ui.pages.today import TODAY_HTML
+from ui.today_assets import TODAY_CSS, TODAY_JS
 from ui.pages import (
     OVERVIEW_HTML, MARKET_NEWS_HTML, NOVA_AI_HTML,
     JOURNAL_MODALS_HTML, SETTINGS_HTML, JOURNAL_HTML,
@@ -34,7 +36,7 @@ DASHBOARD_HTML = (
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23050505'/%3E%3Cpath d='M16 46V18h7l18 20V18h7v28h-7L23 26v20z' fill='%23c59b51'/%3E%3C/svg%3E" />
 <style>
 '''
-    + DASHBOARD_CSS +
+    + DASHBOARD_CSS + TODAY_CSS +
     '''</style>
 </head>
 <body>
@@ -50,8 +52,10 @@ DASHBOARD_HTML = (
       </span>
     </div>
     <div class="nav">
+      <div class="nav-grp" aria-hidden="true">TODAY</div>
+      <button class="tab-btn active" data-page="today" data-tip="Today" aria-current="page">Today</button>
       <div class="nav-grp" aria-hidden="true">OVERVIEW</div>
-      <button class="tab-btn active" data-page="dashboard" data-tip="Overview" aria-current="page">Overview</button>
+      <button class="tab-btn" data-page="dashboard" data-tip="Overview">Overview</button>
       <div class="nav-grp" aria-hidden="true">TRADING</div>
       <button class="tab-btn" data-page="journal" data-tip="Journal">Journal</button>
       <button class="tab-btn" data-page="pipeline" data-tip="Pipeline">Pipeline</button>
@@ -119,7 +123,7 @@ DASHBOARD_HTML = (
   </div>
 
 '''
-    + OVERVIEW_HTML + MARKET_NEWS_HTML + NOVA_AI_HTML + PIPELINE_HTML
+    + TODAY_HTML + OVERVIEW_HTML + MARKET_NEWS_HTML + NOVA_AI_HTML + PIPELINE_HTML
     + JOURNAL_MODALS_HTML + SETTINGS_HTML + JOURNAL_HTML +
     '''  <!-- FOOTER -->
   <div class="footer">
@@ -134,7 +138,7 @@ DASHBOARD_HTML = (
 
 <script>
 '''
-    + DASHBOARD_SCRIPT +
+    + DASHBOARD_SCRIPT + TODAY_JS +
     '''</script>
 </body>
 </html>'''

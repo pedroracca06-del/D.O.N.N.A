@@ -258,6 +258,7 @@ document.querySelectorAll('.tab-btn[data-page]').forEach(btn => {
     document.getElementById('page-' + btn.dataset.page).classList.add('active');
     if (btn.dataset.page === 'journal') { refreshJournal(); refreshJournalWorkspace(); switchJournalView('dashboard'); refreshDecisionPipeline().then(_jnRenderDecisions); }
     if (btn.dataset.page === 'pipeline') { refreshDecisionPipeline(); }
+    if (btn.dataset.page === 'today' && typeof refreshToday === 'function') { refreshToday(); }
     if (btn.dataset.page === 'settings') { refreshSettings(); refreshMarketScannerPanels(); }
     if (btn.dataset.page === 'assistant') { refreshNovaIntelligence(); }
   });
@@ -786,6 +787,7 @@ function renderDashboard() {
     updateStrip((_lastDashData.live_strip) || []);
   }
   _mcCoreRender();
+  if (typeof tdHomeMarket === 'function') { try { tdHomeMarket(); } catch (e) { /* Today vitals are optional */ } }
   const stripEl = document.querySelector('.ticker-wrap');
   if (stripEl) {
     const ml = (se.macro_risk || risk.macro_risk || '').toLowerCase();
@@ -1012,6 +1014,7 @@ function dashClock() {
   // Same pre-existing 1s tick drives the Mission Control top-bar clock --
   // no new timer registration.
   _mcTickClock();
+  if (typeof tdTick === 'function') tdTick();
   if (typeof _mkTickTimelineNow === 'function') _mkTickTimelineNow();
   const el = document.getElementById('dbSessionLabel');
   if (!el) return;
@@ -1919,6 +1922,7 @@ function _fmtPrice(v) {
 }
 // ════════ MAIN REFRESH ════════
 async function refresh() {
+  if (typeof tdMaybeRefresh === 'function') tdMaybeRefresh();
   try {
     const res = await fetch('/dashboard-data');
     if (!res.ok) throw new Error('HTTP ' + res.status);

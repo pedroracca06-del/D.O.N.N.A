@@ -1,0 +1,111 @@
+"""Today page (2026-12-08): structure, honest placeholders, and endpoint boundaries."""
+import re
+
+from ui.html import DASHBOARD_HTML
+from ui.pages.today import TODAY_HTML
+from ui.today_assets import TODAY_CSS, TODAY_JS
+
+_REQUIRED_IDS = (
+    'tdDate', 'tdClock', 'tdNowTitle', 'tdNowSub', 'tdNowNext', 'tdBriefBody', 'tdEvents', 'tdDayType',
+    'tdGuardState', 'tdGuardStats', 'tdLimLoss', 'tdLimTrades', 'tdLimUsd', 'tdTimeline',
+    'tdForm', 'tdSetup', 'tdTicker', 'tdDir', 'tdMode', 'tdEntry', 'tdStop', 'tdTarget', 'tdExit',
+    'tdPnl', 'tdOutcome', 'tdNotes', 'tdSave', 'tdMsg',
+    # command-center home
+    'tdStage', 'tdOrb', 'tdCoreCanvas', 'tdOrbSub', 'tdChips', 'tdVPnl', 'tdVSub', 'tdVGuard', 'tdMPnl', 'tdMSub',
+    'tdGaugeNum', 'tdGaugeOf', 'tdGaugeBar', 'tdSpToday', 'tdSpMonth', 'tdStatus', 'tdPause', 'tdSkAll',
+    'tdDock', 'tdDockInput', 'tdDockGo',
+    'tdMarket', 'tdDirT0', 'tdDirT1', 'tdDirT2', 'tdDirC0', 'tdDirC1', 'tdDirC2',
+    'tdSkPlan', 'tdSkCheck', 'tdSkLog', 'tdSkReview', 'tdSkEod', 'tdSkAsk', 'tdVoice', 'tdVoiceNote',
+    'tdSkillPanel', 'tdSkillBody',
+)
+
+
+def test_today_is_the_first_tab_and_the_landing_page():
+    today = DASHBOARD_HTML.index('<button class="tab-btn active" data-page="today"')
+    overview = DASHBOARD_HTML.index('<button class="tab-btn" data-page="dashboard"')
+    assert today < overview
+    assert 'class="page active" id="page-today"' in DASHBOARD_HTML
+    assert 'class="page" id="page-dashboard"' in DASHBOARD_HTML
+
+
+def test_every_today_dom_id_is_present_once():
+    for dom_id in _REQUIRED_IDS:
+        assert DASHBOARD_HTML.count(f'id="{dom_id}"') == 1, dom_id
+
+
+def test_today_reads_only_existing_endpoints_and_never_touches_the_bot():
+    targets = set(re.findall(r"""(?:fetch|tdJson|tdPost)\(\s*['"]([^'"?]+)""", TODAY_JS))
+    assert targets == {'/morning-brief', '/market/calendar', '/journal/data', '/journal/add',
+                       '/journal/workspace', '/journal/workspace/plans', '/journal/workspace/reflections'}
+    for banned in ('/webhook', '/execution', '/risk-engine', 'execute', 'auto_execute', 'broker', '/api/test/purge'):
+        assert banned not in TODAY_JS, banned
+
+
+def test_scoreboard_is_an_honest_placeholder_not_a_number():
+    assert 'Not connected yet' in TODAY_HTML
+    assert 'Bot scoreboard' in TODAY_HTML
+
+
+def test_ifvg_trade_is_sent_as_a_protocol_label_not_an_unapproved_live_model():
+    # The journal rejects unapproved LIVE setup_type values, so IFVG must not travel as setup_type.
+    assert "setup_type: (model === 'POWELL_10AM' || model === 'OTE') ? model : ''" in TODAY_JS
+    assert "protocol: model === 'IFVG' ? 'IFVG'" in TODAY_JS
+
+
+def test_js_has_no_backslashes_because_it_lives_in_a_plain_python_string():
+    assert '\\' not in TODAY_JS
+
+
+def test_today_css_hides_the_legacy_shell_chrome_like_overview_does():
+    assert '#page-today.active' in TODAY_CSS
+
+
+def test_quick_add_posts_to_journal_add(monkeypatch):
+    import main
+    from fastapi.testclient import TestClient
+    saved = {}
+    monkeypatch.setattr(main, 'load_journal', lambda: [])
+    monkeypatch.setattr(main, 'save_journal', lambda value: saved.update(trades=value))
+    monkeypatch.setattr(main, 'compute_journal_stats', lambda value: {'total': len(value)})
+    r = TestClient(main.app).post('/journal/add', json={
+        'ticker': 'MNQ', 'direction': 'LONG', 'trade_mode': 'LIVE', 'notes': 'why', 'protocol': 'IFVG',
+        'setup_type': '', 'realized_pnl': 85, 'stop': 26655.25, 'tp1': 26915.0,
+    })
+    assert r.status_code == 200, r.text
+    t = saved['trades'][-1]
+    assert t['protocol'] == 'IFVG' and t['setup_type'] == '' and t['realized_pnl'] == 85.0 and t['outcome'] == 'WIN'
+
+
+def test_today_adds_no_polling_timers_of_its_own():
+    # one-shot setTimeout (focus after scroll) is fine; nothing may poll
+    assert 'setInterval(' not in TODAY_JS
+    assert DASHBOARD_HTML.count('setInterval(') == 7
+
+
+def test_home_buttons_have_handlers_and_core_is_a_dependency_free_canvas():
+    for dom_id in ('tdSkPlan', 'tdSkCheck', 'tdSkLog', 'tdSkReview', 'tdSkEod', 'tdSkAsk', 'tdSkAll', 'tdVoice', 'tdPause'):
+        assert f"on('{dom_id}'" in TODAY_JS, dom_id
+    assert 'tdHomeMarket' in DASHBOARD_HTML
+    assert 'three.module' not in TODAY_JS and 'import(' not in TODAY_JS
+    assert 'requestAnimationFrame(tdNetFrame)' in TODAY_JS
+    # the core loop stops when the page is hidden and honours reduced motion
+    assert "classList.contains('active')" in TODAY_JS and 'prefers-reduced-motion' in TODAY_JS
+
+
+def test_home_never_invents_numbers():
+    # vitals start as dashes and are only filled from the journal / market data
+    for dom_id in ('tdVPnl', 'tdMPnl'):
+        assert re.search(rf'id="{dom_id}"[^>]*>—<', TODAY_HTML), dom_id
+
+
+def test_skills_save_only_to_existing_journal_sections_with_stable_ids():
+    # one plan and one reflection per New York date: re-saving updates instead of piling up
+    assert "'td-plan-' + n.date" in TODAY_JS and "'td-eod-' + n.date" in TODAY_JS
+    assert "tdPost('/journal/workspace/plans'" in TODAY_JS and "tdPost('/journal/workspace/reflections'" in TODAY_JS
+
+
+def test_pre_trade_check_is_advisory_and_review_is_local():
+    # nothing in the skills may block a trade or call a model on its own
+    assert 'preventDefault' not in TODAY_JS.split('function tdCheckOpen')[1].split('function tdReviewOpen')[0]
+    review = TODAY_JS.split('function tdReviewOpen')[1].split('async function tdEodOpen')[0]
+    assert 'fetch(' not in review and 'tdPost(' not in review and 'tdJson(' not in review

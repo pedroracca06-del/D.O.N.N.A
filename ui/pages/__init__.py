@@ -12,8 +12,9 @@ from ui.pages.market_news import MARKET_NEWS_HTML
 from ui.pages.nova_ai import NOVA_AI_HTML
 from ui.pages.journal import JOURNAL_HTML, JOURNAL_MODALS_HTML
 from ui.pages.settings import SETTINGS_HTML
+from ui.pages.today import TODAY_HTML
 
 __all__ = [
     'OVERVIEW_HTML', 'MARKET_NEWS_HTML', 'NOVA_AI_HTML',
-    'JOURNAL_HTML', 'JOURNAL_MODALS_HTML', 'SETTINGS_HTML',
+    'JOURNAL_HTML', 'JOURNAL_MODALS_HTML', 'SETTINGS_HTML', 'TODAY_HTML',
 ]
