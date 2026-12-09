@@ -7,6 +7,7 @@ from core.state import (
     load_risk_state, load_assistant_state, save_assistant_state, load_alert_history,
 )
 from intelligence.gateway import request_intelligence
+from intelligence.research_notes import retrieve_research_notes
 from engines.engines import (
     build_market_driver_engine, build_morning_edge,
     build_session_significance, build_market_movers_engine,
@@ -245,6 +246,11 @@ def call_assistant_llm(message: str, history: list | None = None) -> dict:
                       and `error_code` is the fixed-vocabulary reason
     """
     system_context, context_sources = summarize_system_context_with_sources()
+    # Optional, read-only research notes (Pedro's vault). Fails open to "no notes";
+    # never authority, never changes a gate (see intelligence/research_notes.py).
+    notes = retrieve_research_notes(message)
+    if notes:
+        system_context = f'{system_context}\n\n{notes.text}'
     payload = {
         'message': message,
         'system_context': system_context,
@@ -299,7 +305,10 @@ def call_assistant_llm(message: str, history: list | None = None) -> dict:
         'error_code': None,
         'cached': bool(response.cached),
         'context_sources': context_sources,
-        'knowledge_sources': [],
-        'knowledge_provenance': [],
-        'knowledge_authority': 'none',
+        'knowledge_sources': list(notes.sources),
+        'knowledge_provenance': [
+            {'source': src, 'sha256': digest, 'classification': cls}
+            for src, digest, cls in zip(notes.sources, notes.source_hashes, notes.classifications)
+        ],
+        'knowledge_authority': 'research' if notes else 'none',
     }

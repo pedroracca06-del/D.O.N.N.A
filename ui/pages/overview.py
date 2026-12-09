@@ -44,7 +44,7 @@ not a repeated headline. New ids added for the session-structure region
 ui/scripts.py's renderMarketStructure() for what populates them.
 """
 OVERVIEW_HTML = '''  <!-- ════════════════════ DASHBOARD ════════════════════ -->
-  <div class="page active" id="page-dashboard">
+  <div class="page" id="page-dashboard">
     <div class="vstack">
 
       <!-- 1. PAGE IDENTITY

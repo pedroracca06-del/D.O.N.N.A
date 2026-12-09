@@ -97,3 +97,6 @@ nova_knowledge_core/TRANSCRIPTS_RAW/
 # repository alone, with no extra readable root and no access to global Git
 # configuration.
 .claude/settings.local.json
+
+# local Universal Agent working folder
+.ua/

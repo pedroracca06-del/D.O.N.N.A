@@ -258,6 +258,7 @@ document.querySelectorAll('.tab-btn[data-page]').forEach(btn => {
     document.getElementById('page-' + btn.dataset.page).classList.add('active');
     if (btn.dataset.page === 'journal') { refreshJournal(); refreshJournalWorkspace(); switchJournalView('dashboard'); refreshDecisionPipeline().then(_jnRenderDecisions); }
     if (btn.dataset.page === 'pipeline') { refreshDecisionPipeline(); }
+    if (btn.dataset.page === 'today' && typeof refreshToday === 'function') { refreshToday(); }
     if (btn.dataset.page === 'settings') { refreshSettings(); refreshMarketScannerPanels(); }
     if (btn.dataset.page === 'assistant') { refreshNovaIntelligence(); }
   });
@@ -786,6 +787,7 @@ function renderDashboard() {
     updateStrip((_lastDashData.live_strip) || []);
   }
   _mcCoreRender();
+  if (typeof tdHomeMarket === 'function') { try { tdHomeMarket(); } catch (e) { /* Today vitals are optional */ } }
   const stripEl = document.querySelector('.ticker-wrap');
   if (stripEl) {
     const ml = (se.macro_risk || risk.macro_risk || '').toLowerCase();
@@ -1012,6 +1014,7 @@ function dashClock() {
   // Same pre-existing 1s tick drives the Mission Control top-bar clock --
   // no new timer registration.
   _mcTickClock();
+  if (typeof tdTick === 'function') tdTick();
   if (typeof _mkTickTimelineNow === 'function') _mkTickTimelineNow();
   const el = document.getElementById('dbSessionLabel');
   if (!el) return;
@@ -1919,6 +1922,7 @@ function _fmtPrice(v) {
 }
 // ════════ MAIN REFRESH ════════
 async function refresh() {
+  if (typeof tdMaybeRefresh === 'function') tdMaybeRefresh();
   try {
     const res = await fetch('/dashboard-data');
     if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -2861,6 +2865,7 @@ async function voiceRefreshConfig() {
     _voiceTtsConfigured = false;
   }
   _voiceSyncMic();
+  _voiceUsageRender();
   if (voiceHint) voiceHint.hidden = _voiceSttConfigured;
   if (!_voiceRecorder) _voiceSetState(_voiceSttConfigured ? 'Standby' : 'Voice unavailable');
 }
@@ -2907,6 +2912,30 @@ function _voiceDrawWaveform() {
   ctx.shadowBlur = 0;
 }
 
+const _VOICE_STT_USD_PER_MIN = 0.006;
+function _voiceUsageRead() {
+  const today = new Date().toISOString().slice(0, 10);
+  try {
+    const raw = JSON.parse(localStorage.getItem('nova_voice_usage') || 'null');
+    if (raw && raw.date === today) return raw;
+  } catch (e) {}
+  return {date: today, seconds: 0, chars: 0};
+}
+function _voiceUsageRender() {
+  const el = document.getElementById('voiceUsage');
+  if (!el) return;
+  const u = _voiceUsageRead();
+  const mins = u.seconds / 60;
+  el.textContent = 'Today: ' + mins.toFixed(1) + ' min recorded (about $' + (mins * _VOICE_STT_USD_PER_MIN).toFixed(3) + '), ' + u.chars + ' characters read aloud';
+}
+function _voiceUsageAdd(seconds, chars) {
+  const u = _voiceUsageRead();
+  u.seconds += Math.max(0, seconds || 0);
+  u.chars += Math.max(0, chars || 0);
+  try { localStorage.setItem('nova_voice_usage', JSON.stringify(u)); } catch (e) {}
+  _voiceUsageRender();
+}
+
 function _voiceTick() {
   if (!_voiceRecorder || _voiceRecorder.state !== 'recording') return;
   const seconds = Math.min(60, Math.floor((Date.now() - _voiceStarted) / 1000));
@@ -2929,6 +2958,7 @@ function _voiceReleaseHardware() {
 
 function voiceStopRecording() {
   if (!_voiceRecorder || _voiceRecorder.state !== 'recording') return;
+  _voiceUsageAdd(Math.min(60, (Date.now() - _voiceStarted) / 1000), 0);
   _voiceSetState('Transcribing');
   voiceMic.setAttribute('aria-pressed', 'false');
   voiceMic.setAttribute('aria-label', 'Start voice command');
@@ -3156,6 +3186,7 @@ async function voiceSpeak(text) {
       if (res.ok) {
         const url = URL.createObjectURL(await res.blob());
         if (seq !== _voiceSpeakSeq) { URL.revokeObjectURL(url); return; }
+        _voiceUsageAdd(0, Math.min(1200, String(text).length));
         const audio = new Audio(url);
         const done = () => {
           URL.revokeObjectURL(url);
@@ -3406,7 +3437,7 @@ function niGroundStrip(contextSources) {
   return g;
 }
 
-function niFillAnswer(card, reply, contextSources, knowledgeSources, knowledgeProvenance) {
+function niFillAnswer(card, reply, contextSources, knowledgeSources, knowledgeProvenance, knowledgeAuthority) {
   card.textContent = '';
   const head = niEl('div', 'ni-a-head');
   head.appendChild(niEl('span', 'ni-a-who', 'NOVA'));
@@ -3422,7 +3453,7 @@ function niFillAnswer(card, reply, contextSources, knowledgeSources, knowledgePr
 
   if (Array.isArray(knowledgeSources) && knowledgeSources.length) {
     const prov = niEl('div', 'ni-ground-note');
-    prov.appendChild(niEl('b', null, 'Current knowledge files: '));
+    prov.appendChild(niEl('b', null, knowledgeAuthority === 'research' ? 'Research notes (not verified fact): ' : 'Current knowledge files: '));
     const bySource = new Map((Array.isArray(knowledgeProvenance) ? knowledgeProvenance : []).map(p => [p.source, p.sha256]));
     prov.appendChild(document.createTextNode(knowledgeSources.map(s => {
       const name = String(s).split('/').pop();
@@ -3521,7 +3552,7 @@ async function sendChat(overrideMsg) {
     const reply   = data && typeof data.reply === 'string' ? data.reply.trim() : '';
 
     if (outcome === 'ok' && reply) {
-      niFillAnswer(card, reply, data.context_sources, data.knowledge_sources, data.knowledge_provenance);
+      niFillAnswer(card, reply, data.context_sources, data.knowledge_sources, data.knowledge_provenance, data.knowledge_authority);
       _niHistory.push({ q: msg, a: reply });
       if (_niHistory.length > NI_HISTORY_MAX) _niHistory.shift();
       // Only a real answer may have changed working memory.

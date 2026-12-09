@@ -3404,6 +3404,24 @@ async def journal_workspace_screenshot_upload(request: Request):
     return {'status': 'ok', 'section': section, 'id': record_id, 'url': record['chart_snapshot']}
 
 
+@app.post('/journal/import/preview')
+async def journal_import_preview(request: Request):
+    """Parse a trades CSV and show what would be imported. Writes nothing.
+
+    The browser then sends each confirmed row to /journal/add, so the journal's
+    own validation still applies to every imported trade.
+    """
+    from services.trade_import import mark_duplicates, parse_trades_csv
+    body = await request.json()
+    text = body.get('csv') if isinstance(body, dict) else None
+    if not isinstance(text, str):
+        raise HTTPException(status_code=400, detail='Send {"csv": "<file text>"}')
+    parsed = parse_trades_csv(text)
+    parsed['rows'] = mark_duplicates(parsed['rows'], load_journal())
+    parsed['new_count'] = sum(1 for r in parsed['rows'] if not r['duplicate'])
+    return parsed
+
+
 @app.post('/journal/add')
 async def journal_add(request: Request):
     body      = await request.json()
