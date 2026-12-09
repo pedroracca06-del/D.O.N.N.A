@@ -27,6 +27,7 @@ VOICE_HUD_HTML = '''
         <span>Read answers aloud</span>
       </label>
       <button class="voice-stop-speech" id="voiceStopSpeaking" type="button" disabled>Stop reading</button>
+      <span class="voice-hud-usage" id="voiceUsage" title="Estimate kept in this browser only. Speech-to-text is priced per minute recorded; the read-aloud voice is counted in characters."></span>
       <span class="voice-hud-hint" id="voiceHint">Voice needs OPENAI_API_KEY on the server</span>
     </div>
   </section>

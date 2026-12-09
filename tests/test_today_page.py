@@ -36,14 +36,21 @@ def test_every_today_dom_id_is_present_once():
 def test_today_reads_only_existing_endpoints_and_never_touches_the_bot():
     targets = set(re.findall(r"""(?:fetch|tdJson|tdPost)\(\s*['"]([^'"?]+)""", TODAY_JS))
     assert targets == {'/morning-brief', '/market/calendar', '/journal/data', '/journal/add',
-                       '/journal/workspace', '/journal/workspace/plans', '/journal/workspace/reflections'}
+                       '/journal/workspace', '/journal/workspace/plans', '/journal/workspace/reflections',
+                       '/bot/status'}
     for banned in ('/webhook', '/execution', '/risk-engine', 'execute', 'auto_execute', 'broker', '/api/test/purge'):
         assert banned not in TODAY_JS, banned
 
 
-def test_scoreboard_is_an_honest_placeholder_not_a_number():
-    assert 'Not connected yet' in TODAY_HTML
+def test_scoreboard_reads_the_shadow_bot_report_and_is_honest_when_empty_or_stale():
+    assert 'id="tdBotBody"' in TODAY_HTML
     assert 'Bot scoreboard' in TODAY_HTML
+    assert 'Not connected yet' not in TODAY_HTML
+    assert 'No report yet' in TODAY_JS
+    assert 'more than 20 minutes old' in TODAY_JS
+    assert "tdJson('/bot/status')" in TODAY_JS
+    # read-only: the page never POSTs to the bot endpoint
+    assert "tdPost('/bot/status'" not in TODAY_JS
 
 
 def test_ifvg_trade_is_sent_as_a_protocol_label_not_an_unapproved_live_model():
@@ -109,3 +116,12 @@ def test_pre_trade_check_is_advisory_and_review_is_local():
     assert 'preventDefault' not in TODAY_JS.split('function tdCheckOpen')[1].split('function tdReviewOpen')[0]
     review = TODAY_JS.split('function tdReviewOpen')[1].split('async function tdEodOpen')[0]
     assert 'fetch(' not in review and 'tdPost(' not in review and 'tdJson(' not in review
+
+
+def test_voice_hud_shows_an_honest_browser_side_usage_estimate():
+    from ui.html import DASHBOARD_HTML as page
+    assert page.count('id="voiceUsage"') == 1
+    assert 'nova_voice_usage' in page
+    assert 'min recorded' in page and 'characters read aloud' in page
+    # no dollar figure is invented for the read-aloud voice, only characters
+    assert '_VOICE_STT_USD_PER_MIN' in page

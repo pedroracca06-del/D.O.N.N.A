@@ -224,9 +224,9 @@ TODAY_HTML = '''  <!-- ═══════════════════
         </form>
       </section>
 
-      <section class="td-card td-muted">
-        <div class="td-label">Bot scoreboard</div>
-        <div class="td-body">Not connected yet. The shadow bot runs on your computer and does not report to this page, so nothing is shown here rather than a made-up number.</div>
+      <section class="td-card">
+        <div class="td-label">Bot scoreboard <span class="td-dim">(shadow, read-only)</span></div>
+        <div class="td-body" id="tdBotBody"><span class="td-dim">Checking the shadow bot...</span></div>
       </section>
 
     </div>

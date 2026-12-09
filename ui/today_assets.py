@@ -240,6 +240,31 @@ async function tdJson(url) {
   if (!r.ok) throw new Error(url + ' ' + r.status);
   return r.json();
 }
+function tdMoney(v) {
+  const n = Number(v);
+  if (!isFinite(n)) return 'n/a';
+  return (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('en-US', {maximumFractionDigits: 0});
+}
+function tdBotCard(res) {
+  if (!res || res.status === 'error') return '<span class="td-dim">The scoreboard could not be reached right now.</span>';
+  const b = res.bot;
+  if (res.status !== 'ok' || !b) return '<span class="td-dim">No report yet. The shadow bot on your computer has not sent anything to this page, so no numbers are shown.</span>';
+  const row = (k, v) => '<div class="td-row"><b>' + tdEsc(k) + '</b><span>' + v + '</span></div>';
+  const health = (b.collector_alive ? 'Collector up' : 'Collector DOWN') + ', ' + (b.gateway_ok ? 'IB Gateway up' : 'IB Gateway DOWN');
+  const room = Number(b.balance) - Number(b.floor);
+  const toTarget = Number(b.target) - Number(b.balance);
+  const rows = [];
+  if (b.stale) rows.push('<div class="td-row"><b>Warning</b><span>Last report is more than 20 minutes old. Treat these numbers as out of date.</span></div>');
+  rows.push(row('Combine', 'No. ' + tdEsc(b.combine_number) + ', ' + tdEsc(String(b.combine_status).replace('_', ' ').toLowerCase())));
+  rows.push(row('Balance', tdMoney(b.balance) + ' (floor ' + tdMoney(b.floor) + ', ' + tdMoney(room) + ' of room)'));
+  rows.push(row('Target', tdMoney(b.target) + ' (' + tdMoney(toTarget) + ' to go)'));
+  rows.push(row('Today', tdMoney(b.session_pnl) + ' over ' + tdEsc(b.today_trades) + ' trades'));
+  rows.push(row('Best day', tdMoney(b.best_day) + ' of the ' + tdMoney(b.consistency_cap) + ' consistency cap'));
+  rows.push(row('Days', tdEsc(b.trading_days) + ' trading days'));
+  rows.push(row('Health', tdEsc(health) + (b.next_roll ? ', next roll ' + tdEsc(b.next_roll) : '')));
+  rows.push(row('Data', tdEsc(b.data_mode) + ', replay agreement ' + tdEsc(b.replay_agreement) + ', as of ' + tdEsc(b.as_of)));
+  return rows.join('');
+}
 function tdBrief(b) {
   if (!b || b.error) return '<span class="td-dim">The morning brief is not available right now.</span>';
   const rows = [['Thesis', b.thesis || b.thesis_state], ['Draw', b.liquidity_draw], ['Participation', b.participation], ['Macro', b.macro_risk], ['Watch', b.key_question]];
@@ -301,11 +326,13 @@ async function refreshToday() {
   const lim = tdLimits();
   const setVal = (id, v) => { const e = document.getElementById(id); if (e && document.activeElement !== e) e.value = v === null ? '' : v; };
   setVal('tdLimLoss', lim.loss); setVal('tdLimTrades', lim.trades); setVal('tdLimUsd', lim.usd);
-  const [brief, cal, jr] = await Promise.all([
+  const [brief, cal, jr, bot] = await Promise.all([
     tdJson('/morning-brief').catch(() => null),
     tdJson('/market/calendar?days=1').catch(() => null),
-    tdJson('/journal/data').catch(() => null)
+    tdJson('/journal/data').catch(() => null),
+    tdJson('/bot/status').catch(() => ({status: 'error'}))
   ]);
+  setHtml('tdBotBody', tdBotCard(bot));
   window._tdBrief = brief; window._tdCal = cal;
   setHtml('tdBriefBody', tdBrief(brief));
   const ev = tdEvents(cal, n.date);

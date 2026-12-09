@@ -3042,6 +3042,7 @@ html[data-theme="light"] .voice-hud{--text:#e6e9ec;--muted:#8a949f;--muted2:#737
 .voice-switch-track i{position:absolute;left:2px;top:2px;width:7px;height:7px;background:var(--muted2);transition:transform .14s ease,background .14s ease}
 .voice-switch input:checked+.voice-switch-track{border-color:rgba(213,161,80,.7)}
 .voice-switch input:checked+.voice-switch-track i{transform:translateX(14px);background:var(--gold);box-shadow:0 0 5px rgba(213,161,80,.6)}
+.voice-hud-usage{font-size:9px;color:var(--muted);font-family:var(--font-mono)}
 .voice-hud-hint{margin-left:auto;font-size:9px;color:var(--red)}
 .voice-hud-hint[hidden]{display:none}
 
