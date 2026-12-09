@@ -86,7 +86,7 @@ TODAY_HTML = '''  <!-- ═══════════════════
 
           <div class="hud-stage" id="tdStage">
             <div class="hud-status" id="tdStatus">· Core · Loading</div>
-            <div class="hud-orb" id="tdOrb"><canvas id="tdCoreCanvas" aria-label="NOVA core"></canvas></div>
+            <div class="hud-orb" id="tdOrb"><canvas id="tdCoreCanvas" aria-label="NOVA core"></canvas><div class="hud-tip" id="tdTip" hidden aria-hidden="true"></div></div>
             <div class="hud-name">NOVA</div>
             <div class="hud-sub" id="tdOrbSub">Loading</div>
             <div class="hud-ans" id="tdAnswer" hidden aria-live="polite"></div>

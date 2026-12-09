@@ -136,6 +136,8 @@ TODAY_CSS = '''
 .hud-status{font-family:var(--font-mono);font-size:9.5px;letter-spacing:1.5px;text-transform:uppercase;color:var(--hud-mute);text-align:center;line-height:1.7}
 .hud-status b{font-weight:500;color:var(--hud-text)}
 .hud-orb{position:relative;width:100%;flex:1;min-height:380px}
+.hud-tip{position:absolute;left:0;top:0;z-index:2;pointer-events:none;padding:7px 10px;border:1px solid rgba(167,139,250,.45);border-radius:4px;background:rgba(12,10,22,.96);font-family:var(--font-mono);font-size:11.5px;line-height:1.55;color:#ece8fa;white-space:nowrap}
+.hud-tip .d{color:rgba(235,232,244,.72)}
 .hud-orb canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:pan-y;user-select:none}
 .hud-orb canvas.grab{cursor:grabbing}
 .hud-name{font-family:var(--font-display);font-size:38px;font-weight:300;letter-spacing:.42em;padding-left:.42em;margin-top:6px}
@@ -550,10 +552,11 @@ function tdGalaxy() {
   const rnd = () => { s = (s + 1831565813) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const stars = [], dust = [];
   for (let i = 0; i < 240; i++) stars.push({x: rnd(), y: rnd(), a: 0.1 + rnd() * 0.3, r: rnd() < 0.07 ? 1.4 : 0.8, ph: rnd() * TD_TAU});
-  [[0.29, 0.38, 700, 1], [0.6, 0.71, 1300, 1], [0.93, 1.16, 1800, 1.1]].forEach(b => {
+  // Dust is haze, not specks: many faint grains that add up to a soft band, with a few brighter sparkles.
+  [[0.29, 0.38, 1500], [0.6, 0.71, 2800], [0.93, 1.16, 3600]].forEach(b => {
     for (let i = 0; i < b[2]; i++) {
-      const r = b[0] + (b[1] - b[0]) * (rnd() + rnd()) / 2;
-      dust.push({r: r, th: rnd() * TD_TAU, w: 0.05 / Math.pow(r + 0.3, 1.5), z: (rnd() - 0.5) * 0.05, s: (rnd() < 0.15 ? 1.7 : 1) * b[3], a: 0.4 + rnd() * 0.55, warm: rnd() < 0.93});
+      const r = b[0] + (b[1] - b[0]) * (rnd() + rnd() + rnd()) / 3, sp = rnd() < 0.05;
+      dust.push({r: r, th: rnd() * TD_TAU, w: 0.05 / Math.pow(r + 0.3, 1.5), z: (rnd() - 0.5) * 0.05, s: sp ? 1.4 : 0.8, a: sp ? 0.55 + rnd() * 0.4 : 0.1 + rnd() * 0.22, warm: rnd() < 0.9});
     }
   });
   _tdGal = {stars: stars, dust: dust};
@@ -575,10 +578,13 @@ function tdNetFrame(ts) {
   // Pixel-exact canvas: one canvas pixel = one screen pixel. The box it sits in can land on a
   // fractional position (e.g. top 107.14px, height 541.1px); left alone, the browser would stretch
   // the whole picture by a fraction of a pixel and everything in it would look soft.
-  const dpr = Math.min(window.devicePixelRatio || 1, 3), pr = (c.parentElement || c).getBoundingClientRect();
-  const w = Math.max(1, Math.floor(pr.width * dpr)), h = Math.max(1, Math.floor(pr.height * dpr));
-  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; c.style.width = (w / dpr) + 'px'; c.style.height = (h / dpr) + 'px'; }
-  const tf = 'translate(' + (Math.round(pr.left * dpr) / dpr - pr.left).toFixed(3) + 'px,' + (Math.round(pr.top * dpr) / dpr - pr.top).toFixed(3) + 'px)';
+  // On a normal (1x) screen it also draws at exactly 2x and lets the browser shrink it 2:1, which
+  // smooths every edge (supersampling) instead of leaving hard, grainy single pixels.
+  const dev = Math.min(window.devicePixelRatio || 1, 3), ss = dev < 1.5 ? 2 : 1, dpr = dev * ss;
+  const pr = (c.parentElement || c).getBoundingClientRect();
+  const dw = Math.max(1, Math.floor(pr.width * dev)), dh = Math.max(1, Math.floor(pr.height * dev)), w = dw * ss, h = dh * ss;
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; c.style.width = (dw / dev) + 'px'; c.style.height = (dh / dev) + 'px'; }
+  const tf = 'translate(' + (Math.round(pr.left * dev) / dev - pr.left).toFixed(3) + 'px,' + (Math.round(pr.top * dev) / dev - pr.top).toFixed(3) + 'px)';
   if (n.tf !== tf) { n.tf = tf; c.style.transform = tf; }
   const g = c.getContext('2d');
   if (!g) { n.run = false; return; }
@@ -608,37 +614,41 @@ function tdNetFrame(ts) {
   });
   // dust belts: ambient only, drawn behind and in front of the core
   const dustPass = front => {
+    g.globalCompositeOperation = 'lighter';
     gal.dust.forEach(p => {
       const a = p.th + n.t * p.w + n.yaw, sn = Math.sin(a), d = sn * cT;
       if ((d >= 0) !== front) return;
-      g.globalAlpha = Math.min(1, p.a * (0.65 + 0.35 * (d + 1) / 2));
-      g.fillStyle = p.warm ? '#e6d49a' : '#c4b5ff';
+      g.globalAlpha = Math.min(1, p.a * (0.6 + 0.4 * (d + 1) / 2));
+      g.fillStyle = p.warm ? '#f0dca0' : '#cbbcff';
       const sz = Math.max(1, Math.round(p.s * dpr));
       g.fillRect(Math.round(cx + Math.cos(a) * p.r * S), Math.round(cy + (sn * p.r + p.z) * sT * S), sz, sz);
     });
-    g.globalAlpha = 1;
+    g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
   };
   // stars
   const items = [];
   n.nodes.forEach(nd => {
     const q = P(TD_R[nd.ring] + nd.off, nd.th), dep = (q.d + 1) / 2;
     let rad, rgb, hotc;
-    if (nd.kind === 'trade') { rad = (2.4 + Math.min(3.4, Math.sqrt(Math.abs(nd.pnl)) / 9)) * dpr; rgb = nd.pnl > 0 ? '110,240,175' : (nd.pnl < 0 ? '255,110,110' : '205,200,235'); hotc = nd.pnl > 0 ? '#eafff5' : (nd.pnl < 0 ? '#ffe6e6' : '#f1eefb'); }
+    if (nd.kind === 'trade') { rad = (3 + Math.min(3.6, Math.sqrt(Math.abs(nd.pnl)) / 8)) * dpr; rgb = nd.pnl > 0 ? '110,240,175' : (nd.pnl < 0 ? '255,110,110' : '205,200,235'); hotc = nd.pnl > 0 ? '#eafff5' : (nd.pnl < 0 ? '#ffe6e6' : '#f1eefb'); }
     else { rad = (nd.e.a ? 4.2 : 3.4) * dpr; rgb = '240,180,70'; hotc = '#ffe9b8'; }
     items.push({nd: nd, x: q.x, y: q.y, d: q.d, dep: dep, rad: rad * (0.8 + dep * 0.4), rgb: rgb, hot: hotc});
   });
   items.sort((a, b) => a.d - b.d);
   const hit = [], hvId = n.hover;
   const drawStar = o => {
-    const big = o.nd.id === hvId ? 1.5 : 1, sz = o.rad * 4.2 * big;
-    g.globalAlpha = (0.45 + 0.25 * o.dep);
+    const big = o.nd.id === hvId ? 1.5 : 1, sz = o.rad * 5 * big;
+    g.globalCompositeOperation = 'lighter';
+    g.globalAlpha = (0.5 + 0.3 * o.dep);
     g.drawImage(tdSprite(o.rgb), o.x - sz / 2, o.y - sz / 2, sz, sz);
+    g.globalCompositeOperation = 'source-over';
     g.globalAlpha = 0.85 + 0.15 * o.dep;
     g.fillStyle = o.hot;
     g.beginPath();
     if (o.nd.kind === 'news') { const r = o.rad * 0.9; g.moveTo(o.x, o.y - r); g.lineTo(o.x + r, o.y); g.lineTo(o.x, o.y + r); g.lineTo(o.x - r, o.y); g.closePath(); }
     else g.arc(o.x, o.y, o.rad * 0.72, 0, TD_TAU);
     g.fill();
+    if (o.nd.kind !== 'news') { g.fillStyle = '#ffffff'; g.beginPath(); g.arc(o.x, o.y, o.rad * 0.34, 0, TD_TAU); g.fill(); }
     g.globalAlpha = 1;
     hit.push({x: o.x, y: o.y, r: Math.max(o.rad * 1.6, 9 * dpr), nd: o.nd});
   };
@@ -681,17 +691,22 @@ function tdNetFrame(ts) {
   n.hover = found ? found.nd.id : '';
   const cur = found ? 'pointer' : (n.drag ? 'grabbing' : 'grab');
   if (c.style.cursor !== cur) c.style.cursor = cur;
-  if (found) {
-    const lines = found.nd.kind === 'core' ? ['NOVA', 'click the core to talk'] : tdNodeLines(found.nd);
-    g.font = mono; g.textAlign = 'left'; g.textBaseline = 'middle';
-    const pad = 9 * dpr, lh = 15 * dpr;
-    const tw = Math.max.apply(null, lines.map(l => g.measureText(l).width)) + pad * 2, th2 = lines.length * lh + pad * 2 - 4 * dpr;
-    let bx = found.x + 16 * dpr, by = found.y - th2 - 10 * dpr;
-    if (bx + tw > w - 4 * dpr) bx = found.x - tw - 16 * dpr;
-    if (by < 4 * dpr) by = found.y + 16 * dpr;
-    g.fillStyle = 'rgba(12,10,22,0.96)'; g.strokeStyle = 'rgba(167,139,250,0.45)'; g.lineWidth = dpr;
-    g.beginPath(); g.rect(bx, by, tw, th2); g.fill(); g.stroke();
-    lines.forEach((l, i) => { g.fillStyle = i === 0 ? '#ece8fa' : 'rgba(235,232,244,0.68)'; g.fillText(l, bx + pad, by + pad + i * lh + 2 * dpr); });
+  // The hover label is real page text (sharp, like the rest of the page), not text drawn into the canvas.
+  const tip = document.getElementById('tdTip');
+  if (tip) {
+    if (!found) { if (!tip.hidden) { tip.hidden = true; n.tipKey = ''; } }
+    else {
+      const lines = found.nd.kind === 'core' ? ['NOVA', 'click the core to talk'] : tdNodeLines(found.nd);
+      const key = found.nd.id + '|' + lines.join('|');
+      if (n.tipKey !== key) { n.tipKey = key; tip.innerHTML = lines.map((l, i) => '<div' + (i ? ' class="d"' : '') + '>' + tdEsc(l) + '</div>').join(''); }
+      tip.hidden = false;
+      const cw = w / dpr, chh = h / dpr, fx = found.x / dpr, fy = found.y / dpr, tw = tip.offsetWidth, th2 = tip.offsetHeight;
+      let bx = fx + 16, by = fy - th2 - 10;
+      if (bx + tw > cw - 4) bx = fx - tw - 16;
+      if (by < 4) by = fy + 16;
+      if (by + th2 > chh - 2) by = chh - th2 - 2;
+      tip.style.transform = 'translate(' + Math.round(bx) + 'px,' + Math.round(by) + 'px)';
+    }
   }
   if (n.paused) { n.run = false; return; }
   requestAnimationFrame(tdNetFrame);
