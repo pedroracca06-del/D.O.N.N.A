@@ -536,10 +536,10 @@ function tdGalaxy() {
   const rnd = () => { s = (s + 1831565813) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const stars = [], dust = [];
   for (let i = 0; i < 240; i++) stars.push({x: rnd(), y: rnd(), a: 0.1 + rnd() * 0.3, r: rnd() < 0.07 ? 1.4 : 0.8, ph: rnd() * TD_TAU});
-  [[0.29, 0.38, 900, 0.9], [0.6, 0.71, 1700, 1], [0.93, 1.16, 2300, 1.1]].forEach(b => {
+  [[0.29, 0.38, 700, 1], [0.6, 0.71, 1300, 1], [0.93, 1.16, 1800, 1.1]].forEach(b => {
     for (let i = 0; i < b[2]; i++) {
       const r = b[0] + (b[1] - b[0]) * (rnd() + rnd()) / 2;
-      dust.push({r: r, th: rnd() * TD_TAU, w: 0.05 / Math.pow(r + 0.3, 1.5), z: (rnd() - 0.5) * 0.05, s: (rnd() < 0.15 ? 1.7 : 1) * b[3], a: 0.2 + rnd() * 0.6, warm: rnd() < 0.78});
+      dust.push({r: r, th: rnd() * TD_TAU, w: 0.05 / Math.pow(r + 0.3, 1.5), z: (rnd() - 0.5) * 0.05, s: (rnd() < 0.15 ? 1.7 : 1) * b[3], a: 0.4 + rnd() * 0.55, warm: rnd() < 0.93});
     }
   });
   _tdGal = {stars: stars, dust: dust};
@@ -550,7 +550,7 @@ function tdSprite(rgb) {
   if (_tdSpr[rgb]) return _tdSpr[rgb];
   const c = document.createElement('canvas'); c.width = 96; c.height = 96;
   const g = c.getContext('2d'), gr = g.createRadialGradient(48, 48, 0, 48, 48, 48);
-  gr.addColorStop(0, 'rgba(' + rgb + ',0.95)'); gr.addColorStop(0.16, 'rgba(' + rgb + ',0.4)'); gr.addColorStop(0.45, 'rgba(' + rgb + ',0.09)'); gr.addColorStop(1, 'rgba(' + rgb + ',0)');
+  gr.addColorStop(0, 'rgba(' + rgb + ',0.95)'); gr.addColorStop(0.16, 'rgba(' + rgb + ',0.5)'); gr.addColorStop(0.45, 'rgba(' + rgb + ',0.12)'); gr.addColorStop(1, 'rgba(' + rgb + ',0)');
   g.fillStyle = gr; g.fillRect(0, 0, 96, 96);
   _tdSpr[rgb] = c;
   return c;
@@ -576,8 +576,8 @@ function tdNetFrame(ts) {
   const P = (r, th) => { const a = th + n.yaw, z = Math.sin(a) * r; return {x: cx + Math.cos(a) * r * S, y: cy + z * sT * S, d: z * cT}; };
   // background stars: ambient only
   gal.stars.forEach(s => {
-    g.globalAlpha = s.a * (0.7 + 0.3 * Math.sin(n.t * 0.8 + s.ph));
-    g.fillStyle = '#e8e6f5'; g.fillRect(s.x * w, s.y * h, s.r * dpr, s.r * dpr);
+    g.globalAlpha = Math.min(1, s.a * 1.5 * (0.75 + 0.25 * Math.sin(n.t * 0.8 + s.ph)));
+    g.fillStyle = '#e8e6f5'; const sz0 = Math.max(1, Math.round(s.r * dpr)); g.fillRect(Math.round(s.x * w), Math.round(s.y * h), sz0, sz0);
   });
   // orbits: thin and quiet; the inner one carries your rules-guard colour
   const hov = n.nodes.find(x => x.id === n.hover), hring = hov ? hov.ring : -1;
@@ -592,9 +592,10 @@ function tdNetFrame(ts) {
     gal.dust.forEach(p => {
       const a = p.th + n.t * p.w + n.yaw, sn = Math.sin(a), d = sn * cT;
       if ((d >= 0) !== front) return;
-      g.globalAlpha = p.a * (0.5 + 0.5 * (d + 1) / 2);
-      g.fillStyle = p.warm ? '#d8c58c' : '#b9a8ff';
-      g.fillRect(cx + Math.cos(a) * p.r * S, cy + (sn * p.r + p.z) * sT * S, p.s * dpr, p.s * dpr);
+      g.globalAlpha = Math.min(1, p.a * (0.65 + 0.35 * (d + 1) / 2));
+      g.fillStyle = p.warm ? '#e6d49a' : '#c4b5ff';
+      const sz = Math.max(1, Math.round(p.s * dpr));
+      g.fillRect(Math.round(cx + Math.cos(a) * p.r * S), Math.round(cy + (sn * p.r + p.z) * sT * S), sz, sz);
     });
     g.globalAlpha = 1;
   };
@@ -603,21 +604,21 @@ function tdNetFrame(ts) {
   n.nodes.forEach(nd => {
     const q = P(TD_R[nd.ring] + nd.off, nd.th), dep = (q.d + 1) / 2;
     let rad, rgb, hotc;
-    if (nd.kind === 'trade') { rad = (1.7 + Math.min(3.3, Math.sqrt(Math.abs(nd.pnl)) / 9)) * dpr; rgb = nd.pnl > 0 ? '110,240,175' : (nd.pnl < 0 ? '255,110,110' : '205,200,235'); hotc = nd.pnl > 0 ? '#eafff5' : (nd.pnl < 0 ? '#ffe6e6' : '#f1eefb'); }
+    if (nd.kind === 'trade') { rad = (2.4 + Math.min(3.4, Math.sqrt(Math.abs(nd.pnl)) / 9)) * dpr; rgb = nd.pnl > 0 ? '110,240,175' : (nd.pnl < 0 ? '255,110,110' : '205,200,235'); hotc = nd.pnl > 0 ? '#eafff5' : (nd.pnl < 0 ? '#ffe6e6' : '#f1eefb'); }
     else { rad = (nd.e.a ? 4.2 : 3.4) * dpr; rgb = '240,180,70'; hotc = '#ffe9b8'; }
     items.push({nd: nd, x: q.x, y: q.y, d: q.d, dep: dep, rad: rad * (0.8 + dep * 0.4), rgb: rgb, hot: hotc});
   });
   items.sort((a, b) => a.d - b.d);
   const hit = [], hvId = n.hover;
   const drawStar = o => {
-    const big = o.nd.id === hvId ? 1.5 : 1, sz = o.rad * 8 * big;
-    g.globalAlpha = (0.55 + 0.45 * o.dep);
+    const big = o.nd.id === hvId ? 1.5 : 1, sz = o.rad * 7 * big;
+    g.globalAlpha = (0.7 + 0.3 * o.dep);
     g.drawImage(tdSprite(o.rgb), o.x - sz / 2, o.y - sz / 2, sz, sz);
     g.globalAlpha = 0.75 + 0.25 * o.dep;
     g.fillStyle = o.hot;
     g.beginPath();
     if (o.nd.kind === 'news') { const r = o.rad * 0.9; g.moveTo(o.x, o.y - r); g.lineTo(o.x + r, o.y); g.lineTo(o.x, o.y + r); g.lineTo(o.x - r, o.y); g.closePath(); }
-    else g.arc(o.x, o.y, o.rad * 0.62, 0, TD_TAU);
+    else g.arc(o.x, o.y, o.rad * 0.78, 0, TD_TAU);
     g.fill();
     g.globalAlpha = 1;
     hit.push({x: o.x, y: o.y, r: Math.max(o.rad * 1.6, 9 * dpr), nd: o.nd});
