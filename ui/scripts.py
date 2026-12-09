@@ -2936,11 +2936,19 @@ function _voiceUsageAdd(seconds, chars) {
   _voiceUsageRender();
 }
 
+var _voiceVad = {noise: 0, first: 0, last: 0};
 function _voiceTick() {
   if (!_voiceRecorder || _voiceRecorder.state !== 'recording') return;
   const seconds = Math.min(60, Math.floor((Date.now() - _voiceStarted) / 1000));
   if (voiceElapsed) voiceElapsed.textContent = '00:' + String(seconds).padStart(2, '0');
   _voiceDrawWaveform();
+  const lv = _voiceLevelRead(_voiceAnalyser);
+  _voiceOrb('listening', Math.min(1, lv * 6));
+  const now = Date.now(), vad = _voiceVad;
+  if (now - _voiceStarted < 500) vad.noise = Math.max(vad.noise, lv);
+  else if (lv > Math.max(0.03, vad.noise * 2.2)) { if (!vad.first) vad.first = now; vad.last = now; }
+  if (vad.first && now - vad.last > 1100 && vad.last - vad.first > 350) { voiceStopRecording(); return; }
+  if (!vad.first && now - _voiceStarted > 10000) { voiceStopRecording(); return; }
   _voiceFrame = requestAnimationFrame(_voiceTick);
 }
 
@@ -3015,9 +3023,11 @@ function _voiceApplyImmediate(intent) {
     voiceTranscript.textContent = 'Journal filtered to ' + (data.book || 'current book') + ' · ' + data.period + '.';
     _voiceSetState('Ready');
   } else if (intent.intent === 'ask') {
-    _voiceNavigate({page:'assistant',journal_tab:''});
-    _voiceSetState('Ready');
-    voiceTranscript.textContent = 'Asked NOVA. The answer is in the chat.';
+    const todayPage = document.getElementById('page-today');
+    const onToday = !!(todayPage && todayPage.classList.contains('active'));
+    if (!onToday) _voiceNavigate({page:'assistant',journal_tab:''});
+    _voiceSetState(onToday ? 'Understanding' : 'Ready');
+    voiceTranscript.textContent = onToday ? 'Thinking...' : 'Asked NOVA. The answer is in the chat.';
     _voiceAwaitingSince = Date.now();
     sendChat(data.message);
   } else if (intent.intent === 'refuse_order') {
@@ -3109,6 +3119,7 @@ async function voiceStartRecording() {
     voiceHud.hidden = false;
     voiceTranscript.textContent = 'Listening for a command…';
     _voiceStarted = Date.now();
+    _voiceVad = {noise: 0, first: 0, last: 0};
     if (voiceElapsed) voiceElapsed.textContent = '00:00';
     voiceMic.setAttribute('aria-pressed', 'true');
     voiceMic.setAttribute('aria-label', 'Stop voice command');
@@ -3143,8 +3154,11 @@ function _voiceStopSpeech() {
   _voiceSpeakSeq += 1;
   _voiceTtsLoading = false;
   if (window.speechSynthesis) window.speechSynthesis.cancel();
+  _voiceOutToken += 1;
   if (_voiceAudio) { _voiceAudio.pause(); _voiceAudio = null; }
+  if (_voicePlayDone) _voicePlayDone();
   if (voiceStopSpeaking) voiceStopSpeaking.disabled = true;
+  _voiceOrb('idle', 0);
 }
 
 function _voiceBrowserVoice() {
@@ -3171,43 +3185,124 @@ function _voiceBrowserSpeak(text) {
   window.speechSynthesis.speak(utterance);
 }
 
+// Reading aloud is pipelined: the reply is cut at sentence ends, every piece is
+// requested at once, and playback starts as soon as the first (short) piece is
+// ready instead of waiting for the whole answer to be synthesised.
+function _voiceSplit(text) {
+  const nl = String.fromCharCode(10);
+  const clean = String(text).split(nl).join(' ').split(/ +/).join(' ').trim().slice(0, 1200);
+  const sentences = [];
+  let cur = '';
+  for (let i = 0; i < clean.length; i++) {
+    cur += clean[i];
+    const end = clean[i] === '.' || clean[i] === '!' || clean[i] === '?';
+    if (end && (i + 1 >= clean.length || clean[i + 1] === ' ')) { sentences.push(cur.trim()); cur = ''; }
+  }
+  if (cur.trim()) sentences.push(cur.trim());
+  const out = [];
+  let acc = '';
+  sentences.forEach(sn => {
+    if (!acc) { acc = sn; return; }
+    const first = out.length === 0;
+    const fits = first ? (acc.length < 40 && (acc + ' ' + sn).length <= 160) : (acc + ' ' + sn).length <= 380;
+    if (fits) acc += ' ' + sn; else { out.push(acc); acc = sn; }
+  });
+  if (acc) out.push(acc);
+  return out;
+}
+
+function _voiceLevelRead(an) {
+  if (!an) return 0;
+  const d = new Uint8Array(an.fftSize);
+  an.getByteTimeDomainData(d);
+  let sum = 0;
+  for (let i = 0; i < d.length; i++) { const v = (d[i] - 128) / 128; sum += v * v; }
+  return Math.sqrt(sum / d.length);
+}
+
+function _voiceOrb(mode, level) {
+  if (typeof tdVoiceOrb === 'function') tdVoiceOrb(mode, level);
+}
+
+var _voiceOutCtx = null;
+var _voiceOutToken = 0;
+var _voicePlayDone = null;
+function _voiceOutWatch(audio) {
+  const token = ++_voiceOutToken;
+  let an = null;
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (Ctx) {
+      if (!_voiceOutCtx) _voiceOutCtx = new Ctx();
+      if (_voiceOutCtx.state === 'suspended') _voiceOutCtx.resume().catch(() => {});
+      const src = _voiceOutCtx.createMediaElementSource(audio);
+      an = _voiceOutCtx.createAnalyser();
+      an.fftSize = 256;
+      src.connect(an);
+      an.connect(_voiceOutCtx.destination);
+    }
+  } catch (e) { an = null; }
+  const t0 = Date.now();
+  const loop = () => {
+    if (token !== _voiceOutToken || audio.paused || audio.ended) return;
+    const lv = an ? Math.min(1, _voiceLevelRead(an) * 5) : 0.35 + 0.25 * Math.sin((Date.now() - t0) / 120);
+    _voiceOrb('speaking', lv);
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+}
+
+function _voicePlayBlob(blob) {
+  return new Promise(resolve => {
+    const url = URL.createObjectURL(blob);
+    const audio = new Audio(url);
+    _voiceAudio = audio;
+    let finished = false;
+    const done = () => {
+      if (finished) return;
+      finished = true;
+      URL.revokeObjectURL(url);
+      if (_voiceAudio === audio) _voiceAudio = null;
+      if (_voicePlayDone === done) _voicePlayDone = null;
+      resolve();
+    };
+    _voicePlayDone = done;
+    audio.addEventListener('ended', done);
+    audio.addEventListener('error', done);
+    audio.play().then(() => _voiceOutWatch(audio)).catch(done);
+  });
+}
+
 async function voiceSpeak(text) {
   if (!voiceReadAloud || !voiceReadAloud.checked || !text) return;
   _voiceStopSpeech();
   const seq = _voiceSpeakSeq;
   if (_voiceTtsConfigured) {
+    const pieces = _voiceSplit(text);
     _voiceTtsLoading = true;
+    _voiceOrb('thinking', 0.3);
     if (voiceStopSpeaking) voiceStopSpeaking.disabled = false;
-    try {
-      const res = await fetch('/assistant/speak', {
-        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({text})
-      });
+    const jobs = pieces.map(piece => fetch('/assistant/speak', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({text: piece})
+    }).then(res => (res.ok ? res.blob() : null)).catch(() => null));
+    let spoke = false;
+    for (let i = 0; i < jobs.length; i++) {
+      const blob = await jobs[i];
       if (seq !== _voiceSpeakSeq) return;
-      if (res.ok) {
-        const url = URL.createObjectURL(await res.blob());
-        if (seq !== _voiceSpeakSeq) { URL.revokeObjectURL(url); return; }
-        _voiceUsageAdd(0, Math.min(1200, String(text).length));
-        const audio = new Audio(url);
-        const done = () => {
-          URL.revokeObjectURL(url);
-          if (_voiceAudio === audio) {
-            _voiceAudio = null;
-            if (voiceStopSpeaking) voiceStopSpeaking.disabled = true;
-          }
-        };
-        audio.addEventListener('ended', done);
-        audio.addEventListener('error', done);
-        _voiceAudio = audio;
-        _voiceTtsLoading = false;
-        await audio.play();
-        return;
-      }
-    } catch (err) {
+      if (!blob) break;
+      _voiceUsageAdd(0, pieces[i].length);
+      _voiceTtsLoading = false;
+      spoke = true;
+      await _voicePlayBlob(blob);
       if (seq !== _voiceSpeakSeq) return;
-      _voiceAudio = null;
-    } finally {
-      if (seq === _voiceSpeakSeq) _voiceTtsLoading = false;
     }
+    if (seq === _voiceSpeakSeq) {
+      _voiceTtsLoading = false;
+      if (voiceStopSpeaking) voiceStopSpeaking.disabled = true;
+      _voiceOrb('idle', 0);
+      if (!spoke) _voiceBrowserSpeak(text);
+    }
+    return;
   }
   if (seq === _voiceSpeakSeq) _voiceBrowserSpeak(text);
 }
@@ -3468,6 +3563,7 @@ function niFillAnswer(card, reply, contextSources, knowledgeSources, knowledgePr
   note.appendChild(niEl('span', null,
     'The intelligence layer returns no claim-level source references. The context strip shows request inclusion only.'));
   card.appendChild(note);
+  if (typeof tdVoiceReply === 'function' && _voiceAwaitingSince > 0 && Date.now() - _voiceAwaitingSince < 90000) tdVoiceReply(String(reply), false);
   voiceSpeak(reply);
   niScroll();
 }
@@ -3476,6 +3572,7 @@ function niFillAnswer(card, reply, contextSources, knowledgeSources, knowledgePr
 // given NOVA's speaker label, never given the inference badge, and never
 // given the grounding strip -- none of which would be true of it.
 function niFillNotice(card, kind, badge, title, detail, meta) {
+  if (typeof tdVoiceReply === 'function' && _voiceAwaitingSince > 0 && Date.now() - _voiceAwaitingSince < 90000) tdVoiceReply(String(title) + ' ' + String(detail || ''), true);
   card.className = 'ni-state-note ' + (kind === 'err' ? 'err' : 'warn');
   card.textContent = '';
   const b = niEl('b');

@@ -86,11 +86,13 @@ TODAY_HTML = '''  <!-- ═══════════════════
 
           <div class="hud-stage" id="tdStage">
             <div class="hud-status" id="tdStatus">· Core · Loading</div>
-            <div class="hud-orb" id="tdOrb"><canvas id="tdCoreCanvas" aria-hidden="true"></canvas></div>
+            <div class="hud-orb" id="tdOrb"><canvas id="tdCoreCanvas" aria-label="NOVA core"></canvas></div>
             <div class="hud-name">NOVA</div>
             <div class="hud-sub" id="tdOrbSub">Loading</div>
+            <div class="hud-ans" id="tdAnswer" hidden aria-live="polite"></div>
             <div class="hud-chips" id="tdChips" aria-hidden="true"><span data-s="idle" class="on">Idle</span><span data-s="working">Working</span><span data-s="error">Error</span></div>
             <button type="button" class="hud-pause" id="tdPause">Pause motion</button>
+            <div class="hud-key" id="tdKey"><span><i class="k win"></i>win</span><span><i class="k loss"></i>loss</span><span><i class="k news"></i>news</span><span>every bright star is a real trade, bigger = more money</span><span>orbits, inside out: today, 7 days, 30 days, 3 months, 6 months, older</span><span>hover a star to read it, click to open</span><span>core colour = your rules</span></div>
           </div>
 
           <div class="hud-col hud-right">
