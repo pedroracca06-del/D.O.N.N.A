@@ -90,7 +90,7 @@ _PARTS = [
     _fn('_jnClosed'), _fn('_jnDir'), _fn('_jnEsc'), _fn('_jnMoney'),
     _fn('_jnPnlClass'), _fn('_jnPnlMark'), _fn('_jnValidDate'),
     _fn('_jnBucketLabel'), _fn('_jnIsAbsentBucket'), _fn('_jnMoneyAxis'),
-    _fn('_jnDistinct'), _fn('_jnFilterGroup'), _fn('_jnDailyTotals'),
+    _fn('jnModelLabel'), _fn('_jnDistinct'), _fn('_jnFilterGroup'), _fn('_jnDailyTotals'),
     _fn('_jnRenderDashboard'),
     _fn('_jnRenderRail'), _fn('_jnRenderLedger'), _fn('_jnRenderReview'),
     _fn('_jnRenderBreakdown'), _fn('_jnRenderDaily'),
@@ -319,7 +319,7 @@ def test_ledger_malformed_record_renders_without_inventing_values():
     assert out['rowCount'] == 1
     html = out['jnLedgerBody']['html']
     assert 'NQ' in html
-    assert 'Not recorded' in html, 'absent session/regime must be stated'
+    assert 'Untagged' in html, 'an absent setup must be stated, not hidden'
     assert '$0.00' in html, 'unknown P&L is 0, never invented'
 
 
@@ -338,7 +338,7 @@ def test_review_shows_selected_trade():
 def test_review_states_missing_optional_fields():
     out = _run({'payload': _payload([_trade()])})   # no setup/session/regime
     txt = out['jnReviewInner']['text']
-    assert txt.count('Not recorded') >= 3
+    assert 'Not recorded:' in txt and 'Untagged' in txt, 'missing optional fields are listed in one line'
 
 
 def test_review_snapshot_and_evidence_unavailable_states():

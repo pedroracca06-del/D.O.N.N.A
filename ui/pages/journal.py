@@ -190,14 +190,13 @@ JOURNAL_HTML = '''  <!-- ══════════════════�
                     <th scope="col">Date &middot; Time</th>
                     <th scope="col">Instr</th>
                     <th scope="col">Dir</th>
-                    <th scope="col" class="num">Entry</th>
-                    <th scope="col" class="num">Exit</th>
+                    <th scope="col">Setup</th>
                     <th scope="col" class="num">Result</th>
-                    <th scope="col" class="ses"><span class="jn-th-full">Session &middot; Regime</span><span class="jn-th-abbr">Session</span></th>
+                    <th scope="col" class="note">Note</th>
                   </tr>
                 </thead>
                 <tbody id="jnLedgerBody">
-                  <tr><td colspan="7" class="jn-none">Loading trades&hellip;</td></tr>
+                  <tr><td colspan="6" class="jn-none">Loading trades&hellip;</td></tr>
                 </tbody>
               </table>
             </div>
@@ -326,125 +325,133 @@ JOURNAL_MODALS_HTML = '''  <!-- TRADE DETAIL MODAL -->
         <div id="jModalTitle" style="font-family:var(--font-display);font-size:20px;font-weight:700;letter-spacing:1px">LOG TRADE</div>
         <button class="j-modal-close" onclick="closeJModal()">✕</button>
       </div>
-      <div class="vstack" style="gap:12px">
-        <div>
-          <label class="trade-label">Journal Book</label>
-          <div class="toggle-group">
+      <div class="vstack jq" style="gap:14px">
+        <div class="jq-book">
+          <div class="toggle-group jq-book-toggle">
             <button type="button" class="toggle-btn active-live" id="jModeLive" onclick="setTradeMode('LIVE')">Live Trade</button>
             <button type="button" class="toggle-btn" id="jModePaper" onclick="setTradeMode('PAPER')">Paper Study</button>
           </div>
         </div>
-        <div><label class="trade-label">Account</label><input class="trade-input" id="jAccount" type="text" placeholder="APEX 50K, Tradovate Live&hellip;" /></div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-          <div><label class="trade-label">Ticker</label><input class="trade-input" id="jTicker" type="text" placeholder="MNQ or NQ" /></div>
+        <div>
+          <label class="trade-label">Setup</label>
+          <div class="jq-chips" id="jSetupChips" role="group" aria-label="Setup">
+            <button type="button" class="toggle-btn" data-setup="POWELL_10AM">10 AM reversal</button>
+            <button type="button" class="toggle-btn" data-setup="IFVG">IFVG</button>
+            <button type="button" class="toggle-btn" data-setup="OTE">OTE</button>
+            <button type="button" class="toggle-btn" data-setup="" data-other="1">Other</button>
+            <button type="button" class="toggle-btn" data-setup="EXPERIMENTAL" id="jSetupChipExp" hidden>Experimental</button>
+            <button type="button" class="toggle-btn" data-setup="KLR" id="jSetupChipKlr" hidden>KLR (old)</button>
+            <button type="button" class="toggle-btn" data-setup="ORB" id="jSetupChipOrb" hidden>ORB (old)</button>
+          </div>
+          <select class="jq-hidden" id="jSetup" tabindex="-1" aria-hidden="true"><option value="">Other</option><option value="POWELL_10AM">10 AM reversal</option><option value="IFVG">IFVG</option><option value="OTE">OTE</option><option value="KLR">KLR</option><option value="ORB">ORB</option><option value="EXPERIMENTAL">Experimental</option></select>
+        </div>
+        <div class="jq-row">
+          <div><label class="trade-label">Ticker</label><input class="trade-input" id="jTicker" type="text" placeholder="MNQ" autocomplete="off" /></div>
           <div><label class="trade-label">Date</label><input class="trade-input" id="jDate" type="date" /></div>
         </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-          <div><label class="trade-label">Entry Time</label><input class="trade-input" id="jEntryTime" type="time" /></div>
-          <div><label class="trade-label">Exit Time</label><input class="trade-input" id="jExitTime" type="time" /></div>
-        </div>
-        <div>
-          <label class="trade-label">Direction</label>
-          <div class="toggle-group">
-            <button type="button" class="toggle-btn active-long" id="jDirLong" onclick="setDir(\'LONG\')">▲ LONG</button>
-            <button type="button" class="toggle-btn" id="jDirShort" onclick="setDir(\'SHORT\')">▼ SHORT</button>
+        <div class="jq-row">
+          <div>
+            <label class="trade-label">Direction</label>
+            <div class="toggle-group">
+              <button type="button" class="toggle-btn active-long" id="jDirLong" onclick="setDir('LONG')">▲ LONG</button>
+              <button type="button" class="toggle-btn" id="jDirShort" onclick="setDir('SHORT')">▼ SHORT</button>
+            </div>
+          </div>
+          <div>
+            <label class="trade-label">Result</label>
+            <div class="toggle-group">
+              <button type="button" class="toggle-btn active-win" id="jOutWin" onclick="setOutcome('WIN')">WIN</button>
+              <button type="button" class="toggle-btn" id="jOutLoss" onclick="setOutcome('LOSS')">LOSS</button>
+              <button type="button" class="toggle-btn" id="jOutBE" onclick="setOutcome('BREAKEVEN')">BE</button>
+            </div>
           </div>
         </div>
         <div>
-          <label class="trade-label">Outcome</label>
-          <div class="toggle-group">
-            <button type="button" class="toggle-btn active-win" id="jOutWin" onclick="setOutcome(\'WIN\')">WIN</button>
-            <button type="button" class="toggle-btn" id="jOutLoss" onclick="setOutcome(\'LOSS\')">LOSS</button>
-            <button type="button" class="toggle-btn" id="jOutBE" onclick="setOutcome(\'BREAKEVEN\')">BE</button>
-          </div>
+          <label class="trade-label" for="jRealizedPnl">Amount ($) <span class="jn-optional">just the number, win or loss sets the sign</span></label>
+          <input class="trade-input jq-amount" id="jRealizedPnl" type="number" step="any" placeholder="e.g. 250" />
         </div>
+        <div class="jq-row">
+          <div><label class="trade-label">Entry time</label><input class="trade-input" id="jEntryTime" type="time" /></div>
+          <div><label class="trade-label">Exit time</label><input class="trade-input" id="jExitTime" type="time" /></div>
+        </div>
+        <div><label class="trade-label">Note <span class="jn-optional">optional</span></label><input class="trade-input" id="jNotes" type="text" placeholder="One line: what happened" /></div>
         <div>
-          <label class="trade-label">Net P&amp;L ($)</label>
-          <input class="trade-input" id="jRealizedPnl" type="number" step="any" placeholder="e.g. 120.00 or -60" style="font-size:16px;font-weight:700" />
-        </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
-          <div><label class="trade-label">Entry <span class="jn-optional">optional</span></label><input class="trade-input" id="jEntry" type="number" step="any" placeholder="0.00" /></div>
-          <div><label class="trade-label">Exit <span class="jn-optional">optional</span></label><input class="trade-input" id="jExit" type="number" step="any" placeholder="0.00" /></div>
-          <div><label class="trade-label">Size</label><input class="trade-input" id="jSize" type="number" step="any" placeholder="1" /></div>
-        </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-          <div><label class="trade-label">Stop</label><input class="trade-input" id="jStop" type="number" step="any" placeholder="0.00" /></div>
-          <div><label class="trade-label">TP1</label><input class="trade-input" id="jTp1" type="number" step="any" placeholder="0.00" /></div>
-        </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-          <div><label class="trade-label">Commission</label><input class="trade-input" id="jCommission" type="number" step="any" min="0" placeholder="0.00" /></div>
-          <div><label class="trade-label">Performance / 10</label><input class="trade-input" id="jPerformanceRating" type="number" min="0" max="10" step="0.5" /></div>
-        </div>
-        <div><label class="trade-label">Model</label><select class="trade-input trade-select" id="jSetup"><option value="">&mdash; Select model &mdash;</option><option value="KLR">KLR</option><option value="OTE">OTE</option><option value="ORB">ORB</option><option value="POWELL_10AM">Powell 10AM</option><option value="EXPERIMENTAL">Experimental &mdash; Paper only</option></select></div>
-        <div><label class="trade-label">Daily Protocol</label><input class="trade-input" id="jProtocol" type="text" placeholder="A+ only, 2 trades max, 1% risk&hellip;" /></div>
-        <div><label class="trade-label">Session</label>
-          <select class="trade-input trade-select" id="jSession">
-            <option value="">— Select session —</option>
-            <option value="NY_OPEN">NY_OPEN</option>
-            <option value="NY_AM">NY_AM</option>
-            <option value="NY_PM">NY_PM</option>
-            <option value="LONDON">LONDON</option>
-            <option value="ASIA">ASIA</option>
-          </select>
-        </div>
-        <div><label class="trade-label">Linked Pre-Market Plan</label><select class="trade-input trade-select" id="jPremarketPlan"><option value="">&mdash; No linked plan &mdash;</option></select></div>
-        <div>
-          <label class="trade-label">Risk Checklist</label>
-          <div class="flag-checks">
-            <label class="flag-check"><input type="checkbox" id="jRiskSize" value="SIZE_WITHIN_PLAN" /> Size within plan</label>
-            <label class="flag-check"><input type="checkbox" id="jRiskTrades" value="WITHIN_TRADE_LIMIT" /> Within 2-trade limit</label>
-            <label class="flag-check"><input type="checkbox" id="jRiskLosses" value="WITHIN_LOSS_LIMIT" /> Fewer than 2 losses</label>
-            <label class="flag-check"><input type="checkbox" id="jRiskSession" value="VALID_SESSION" /> Valid live session</label>
-          </div>
-        </div>
-        <div>
-          <label class="trade-label">PRIME Checklist</label>
-          <div class="flag-checks">
-            <label class="flag-check"><input type="checkbox" id="jPrimePosition" value="POSITION" /> Position</label>
-            <label class="flag-check"><input type="checkbox" id="jPrimeLevel" value="RELEVANT_LEVEL" /> Relevant Level</label>
-            <label class="flag-check"><input type="checkbox" id="jPrimeInteraction" value="INTERACTION" /> Interaction</label>
-            <label class="flag-check"><input type="checkbox" id="jPrimeConfirmation" value="MARKET_CONFIRMATION" /> Market Confirmation</label>
-            <label class="flag-check"><input type="checkbox" id="jPrimeExecution" value="EXECUTION" /> Execution</label>
-          </div>
-        </div>
-        <div><label class="trade-label">Confluences</label><input class="trade-input" id="jConfluences" type="text" placeholder="Comma-separated evidence" /></div>
-        <div><label class="trade-label">Trade Management</label><textarea class="trade-input" id="jTradeManagement" rows="2" placeholder="How did you manage the position?"></textarea></div>
-        <div><label class="trade-label">Notes</label><input class="trade-input" id="jNotes" type="text" placeholder="What happened…" /></div>
-        <div>
-          <label class="trade-label" for="jScreenshot">Trade Screenshot <span class="jn-optional">optional</span></label>
+          <label class="trade-label" for="jScreenshot">Screenshot <span class="jn-optional">optional</span></label>
           <label class="jn-upload-field" for="jScreenshot">
             <span class="jn-upload-title">Attach chart screenshot</span>
             <span class="jn-upload-copy" id="jScreenshotName">PNG, JPEG, or WebP · up to 8 MB</span>
           </label>
           <input id="jScreenshot" class="jn-file-input" type="file" accept="image/png,image/jpeg,image/webp" />
         </div>
-        <div>
-          <label class="trade-label">Emotional State</label>
-          <select class="trade-input trade-select" id="jEmotionalState">
-            <option value="">— Not reported —</option>
-            <option value="CALM">Calm</option>
-            <option value="CONFIDENT">Confident</option>
-            <option value="ANXIOUS">Anxious</option>
-            <option value="HESITANT">Hesitant</option>
-            <option value="IMPULSIVE">Impulsive</option>
-            <option value="FRUSTRATED">Frustrated</option>
-          </select>
-        </div>
-        <div>
-          <label class="trade-label">Behavioral Flags</label>
-          <div class="flag-checks">
-            <label class="flag-check"><input type="checkbox" id="jFlagEarlyExit" value="EARLY_EXIT" /> Early Exit</label>
-            <label class="flag-check"><input type="checkbox" id="jFlagLateEntry" value="LATE_ENTRY" /> Late Entry</label>
-            <label class="flag-check"><input type="checkbox" id="jFlagHesitation" value="HESITATION" /> Hesitation</label>
-            <label class="flag-check"><input type="checkbox" id="jFlagOversized" value="OVERSIZED" /> Oversized</label>
-            <label class="flag-check"><input type="checkbox" id="jFlagFomo" value="FOMO" /> FOMO</label>
-            <label class="flag-check"><input type="checkbox" id="jFlagRevenge" value="REVENGE" /> Revenge</label>
+        <details class="jq-more" id="jMoreDetails">
+          <summary><span>More details</span><small>account, prices, size, stop, checklist, how it felt</small></summary>
+          <div class="jq-more-body">
+            <div><label class="trade-label">Account</label><input class="trade-input" id="jAccount" type="text" placeholder="TopStep 50K, Tradovate Live&hellip;" /></div>
+            <div class="jq-row3">
+              <div><label class="trade-label">Entry</label><input class="trade-input" id="jEntry" type="number" step="any" placeholder="0.00" /></div>
+              <div><label class="trade-label">Exit</label><input class="trade-input" id="jExit" type="number" step="any" placeholder="0.00" /></div>
+              <div><label class="trade-label">Size</label><input class="trade-input" id="jSize" type="number" step="any" placeholder="1" /></div>
+            </div>
+            <div class="jq-row3">
+              <div><label class="trade-label">Stop</label><input class="trade-input" id="jStop" type="number" step="any" placeholder="0.00" /></div>
+              <div><label class="trade-label">TP1</label><input class="trade-input" id="jTp1" type="number" step="any" placeholder="0.00" /></div>
+              <div><label class="trade-label">Commission</label><input class="trade-input" id="jCommission" type="number" step="any" min="0" placeholder="0.00" /></div>
+            </div>
+            <div class="jq-row">
+              <div><label class="trade-label">Session</label>
+                <select class="trade-input trade-select" id="jSession">
+                  <option value="">Auto</option>
+                  <option value="NY_OPEN">NY_OPEN</option>
+                  <option value="NY_AM">NY_AM</option>
+                  <option value="NY_PM">NY_PM</option>
+                  <option value="LONDON">LONDON</option>
+                  <option value="ASIA">ASIA</option>
+                </select>
+              </div>
+              <div><label class="trade-label">Grade / 10</label><input class="trade-input" id="jPerformanceRating" type="number" min="0" max="10" step="0.5" /></div>
+            </div>
+            <div><label class="trade-label">Daily plan</label><input class="trade-input" id="jProtocol" type="text" placeholder="A+ only, 2 trades max, 1% risk&hellip;" /></div>
+            <div><label class="trade-label">Linked pre-market plan</label><select class="trade-input trade-select" id="jPremarketPlan"><option value="">&mdash; No linked plan &mdash;</option></select></div>
+            <div>
+              <label class="trade-label">Did I follow my rules?</label>
+              <div class="flag-checks">
+                <label class="flag-check"><input type="checkbox" id="jRiskSize" value="SIZE_WITHIN_PLAN" /> Size within plan</label>
+                <label class="flag-check"><input type="checkbox" id="jRiskTrades" value="WITHIN_TRADE_LIMIT" /> Within 2-trade limit</label>
+                <label class="flag-check"><input type="checkbox" id="jRiskLosses" value="WITHIN_LOSS_LIMIT" /> Fewer than 2 losses</label>
+                <label class="flag-check"><input type="checkbox" id="jRiskSession" value="VALID_SESSION" /> Valid live session</label>
+              </div>
+            </div>
+            <div><label class="trade-label">Confluences</label><input class="trade-input" id="jConfluences" type="text" placeholder="Comma-separated evidence" /></div>
+            <div><label class="trade-label">Trade management</label><textarea class="trade-input" id="jTradeManagement" rows="2" placeholder="How did you manage the position?"></textarea></div>
+            <div>
+              <label class="trade-label">How did I feel</label>
+              <select class="trade-input trade-select" id="jEmotionalState">
+                <option value="">— Not reported —</option>
+                <option value="CALM">Calm</option>
+                <option value="CONFIDENT">Confident</option>
+                <option value="ANXIOUS">Anxious</option>
+                <option value="HESITANT">Hesitant</option>
+                <option value="IMPULSIVE">Impulsive</option>
+                <option value="FRUSTRATED">Frustrated</option>
+              </select>
+            </div>
+            <div>
+              <label class="trade-label">Mistakes</label>
+              <div class="flag-checks">
+                <label class="flag-check"><input type="checkbox" id="jFlagEarlyExit" value="EARLY_EXIT" /> Early Exit</label>
+                <label class="flag-check"><input type="checkbox" id="jFlagLateEntry" value="LATE_ENTRY" /> Late Entry</label>
+                <label class="flag-check"><input type="checkbox" id="jFlagHesitation" value="HESITATION" /> Hesitation</label>
+                <label class="flag-check"><input type="checkbox" id="jFlagOversized" value="OVERSIZED" /> Oversized</label>
+                <label class="flag-check"><input type="checkbox" id="jFlagFomo" value="FOMO" /> FOMO</label>
+                <label class="flag-check"><input type="checkbox" id="jFlagRevenge" value="REVENGE" /> Revenge</label>
+              </div>
+            </div>
+            <div>
+              <label class="trade-label">Reflection</label>
+              <textarea class="trade-input" id="jReflection" rows="2" placeholder="What would you do differently? What did you learn?" style="resize:vertical;min-height:60px;font-size:12px;line-height:1.5"></textarea>
+            </div>
           </div>
-        </div>
-        <div>
-          <label class="trade-label">Post-Trade Reflection</label>
-          <textarea class="trade-input" id="jReflection" rows="2" placeholder="What would you do differently? What did you learn?" style="resize:vertical;min-height:60px;font-size:12px;line-height:1.5"></textarea>
-        </div>
+        </details>
         <button class="submit-trade-btn" id="jSubmitBtn">LOG TRADE</button>
         <div id="jFormMsg" style="text-align:center;font-size:12px;display:none"></div>
       </div>

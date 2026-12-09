@@ -55,7 +55,7 @@ def test_scoreboard_reads_the_shadow_bot_report_and_is_honest_when_empty_or_stal
 
 def test_ifvg_trade_is_sent_as_a_protocol_label_not_an_unapproved_live_model():
     # The journal rejects unapproved LIVE setup_type values, so IFVG must not travel as setup_type.
-    assert "setup_type: (model === 'POWELL_10AM' || model === 'OTE') ? model : ''" in TODAY_JS
+    assert "setup_type: (model === 'POWELL_10AM' || model === 'OTE' || model === 'IFVG') ? model : ''" in TODAY_JS
     assert "protocol: model === 'IFVG' ? 'IFVG'" in TODAY_JS
 
 

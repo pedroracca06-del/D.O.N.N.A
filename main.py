@@ -205,6 +205,10 @@ _FASTAPI_KWARGS: dict = {}
 if 'telemetry' in inspect.signature(FastAPI.__init__).parameters:
     _FASTAPI_KWARGS['telemetry'] = {'tracing': False, 'metrics': False, 'logs': False}
 
+# Models a live trade may be tagged with. POWELL_10AM is the stored code for "10 AM reversal".
+LIVE_MODELS = {'KLR', 'OTE', 'ORB', 'POWELL_10AM', 'IFVG'}
+LIVE_MODEL_ERROR = 'Live model must be 10 AM reversal (POWELL_10AM), IFVG, OTE, KLR, or ORB'
+
 app = FastAPI(title='NOVA v5.0 Live Market Core', version='5.0', **_FASTAPI_KWARGS)
 app.mount('/static', StaticFiles(directory=str(Path(__file__).parent / 'ui' / 'static')), name='static')
 app.include_router(pocket_router)
@@ -3252,7 +3256,7 @@ async def _journal_system_update(request: Request):
     if unknown:
         raise HTTPException(status_code=400, detail=f'Unknown system field: {sorted(unknown)[0]}')
 
-    valid_models = {'KLR', 'OTE', 'ORB', 'POWELL_10AM'}
+    valid_models = LIVE_MODELS
     models = body.get('approved_models')
     if not isinstance(models, list) or not models:
         raise HTTPException(status_code=400, detail='Select at least one approved model')
@@ -3341,8 +3345,8 @@ async def journal_trade_update(request: Request):
         updated['pnl'] = pnl
         updated['outcome'] = 'WIN' if pnl > 0 else ('LOSS' if pnl < 0 else 'BREAKEVEN')
     setup = str(updated.get('setup_type', '')).upper().strip()
-    if mode == 'LIVE' and setup and setup not in {'KLR', 'OTE', 'ORB', 'POWELL_10AM'}:
-        raise HTTPException(status_code=400, detail='Live model must be KLR, OTE, ORB, or POWELL_10AM')
+    if mode == 'LIVE' and setup and setup not in LIVE_MODELS:
+        raise HTTPException(status_code=400, detail=LIVE_MODEL_ERROR)
     updated['setup_type'] = setup
     if 'trade_date' in body:
         updated['trade_date_explicit'] = True  # an edited date is the user's choice
@@ -3508,9 +3512,8 @@ async def journal_add(request: Request):
     # Session: use provided value if given, else auto-detect
     session_val = str(body.get('session', '')).strip() or session_label()
     setup_type = str(body.get('setup_type', '')).strip().upper()
-    approved_live_models = {'KLR', 'OTE', 'ORB', 'POWELL_10AM'}
-    if trade_mode == 'LIVE' and setup_type and setup_type not in approved_live_models:
-        raise HTTPException(status_code=400, detail='Live model must be KLR, OTE, ORB, or POWELL_10AM')
+    if trade_mode == 'LIVE' and setup_type and setup_type not in LIVE_MODELS:
+        raise HTTPException(status_code=400, detail=LIVE_MODEL_ERROR)
 
     def _bounded_text(key: str, limit: int = 12000) -> str:
         return str(body.get(key, '') or '').strip()[:limit]

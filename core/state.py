@@ -229,7 +229,7 @@ def default_journal_workspace() -> dict:
         'studies': [],
         'goals': [],
         'system': {
-            'approved_models': ['KLR', 'OTE', 'ORB', 'POWELL_10AM'],
+            'approved_models': ['KLR', 'OTE', 'ORB', 'POWELL_10AM', 'IFVG'],
             'max_trades_per_day': 2,
             'daily_risk_pct': 1.0,
             'max_losses_per_day': 2,

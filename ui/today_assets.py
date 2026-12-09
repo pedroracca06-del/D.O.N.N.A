@@ -526,7 +526,7 @@ function tdBuildNodes() {
 function tdMoneySigned(v) { return (v > 0 ? '+' : (v < 0 ? '-' : '')) + '$' + Math.abs(Math.round(v)).toLocaleString('en-US'); }
 function tdNodeLines(nd) {
   if (nd.kind === 'news') return [tdFmt(nd.e.m) + ' ET · ' + nd.e.title.slice(0, 40), nd.e.a ? 'High-impact news (major)' : 'High-impact news'];
-  const t = nd.t, setup = String(t.protocol || t.setup_type || 'untagged');
+  const t = nd.t, st = String(t.setup_type || ''), setup = st === 'POWELL_10AM' ? '10 AM reversal' : String(st || t.protocol || 'untagged');
   return [nd.date + (tdTradeMin(t) >= 0 ? ' ' + tdFmt(tdTradeMin(t)) : '') + ' · ' + String(t.ticker || ''), String(t.direction || '').toLowerCase() + ' · ' + setup, tdMoneySigned(nd.pnl) + ' · ' + TD_ORB[nd.ring] + ' · click to open'];
 }
 var _tdGal = null;
@@ -947,8 +947,7 @@ async function tdSubmit(ev) {
   const model = v('tdSetup');
   const body = {ticker: v('tdTicker'), direction: v('tdDir'), trade_mode: v('tdMode'), notes: v('tdNotes').trim(),
     protocol: model === 'IFVG' ? 'IFVG' : (model === 'POWELL_10AM' ? '10 AM reversal' : (model === 'OTE' ? 'OTE' : '')),
-    // IFVG is not on the journal's approved live-model list, so it travels as the protocol label only.
-    setup_type: (model === 'POWELL_10AM' || model === 'OTE') ? model : ''};
+    setup_type: (model === 'POWELL_10AM' || model === 'OTE' || model === 'IFVG') ? model : ''};
   ['Entry:entry_price', 'Exit:exit_price', 'Stop:stop', 'Target:tp1', 'Pnl:realized_pnl'].forEach(p => {
     const parts = p.split(':'); const val = v('td' + parts[0]);
     if (val !== '') body[parts[1]] = Number(val);
