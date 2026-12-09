@@ -726,6 +726,8 @@ async function tdSubmit(ev) {
   const sp = document.getElementById('tdSkillPanel');
   if (sp) { sp.addEventListener('click', tdSkillClick); sp.addEventListener('input', () => { if (_tdSkill === 'check') tdCheckEval(); }); sp.addEventListener('change', () => { if (_tdSkill === 'check') tdCheckEval(); }); }
   on('tdSkAll', () => tdGo('dashboard'));
+  const nav = document.getElementById('tdNav');
+  if (nav) nav.addEventListener('click', ev => { const b = ev.target.closest('button[data-go]'); if (b) tdGo(b.getAttribute('data-go')); });
   on('tdPause', () => { _tdNet.paused = !_tdNet.paused; setText('tdPause', _tdNet.paused ? 'Resume motion' : 'Pause motion'); if (!_tdNet.paused) tdNetStart(); });
   const dock = document.getElementById('tdDock');
   if (dock) dock.addEventListener('submit', ev => {

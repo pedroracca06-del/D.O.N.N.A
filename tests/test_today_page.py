@@ -125,3 +125,22 @@ def test_voice_hud_shows_an_honest_browser_side_usage_estimate():
     assert 'min recorded' in page and 'characters read aloud' in page
     # no dollar figure is invented for the read-aloud voice, only characters
     assert '_VOICE_STT_USD_PER_MIN' in page
+
+
+def test_today_is_a_full_screen_purple_command_center_with_its_own_page_menu():
+    from ui.html import DASHBOARD_HTML as page
+    assert page.count('id="tdNav"') == 1
+    for target in ('today', 'dashboard', 'journal', 'pipeline', 'news', 'assistant', 'settings'):
+        assert f'data-go="{target}"' in page
+    # the old sidebar, top bar and ticker are hidden only while Today is the active page
+    assert '.app-shell:has(#page-today.active) .sidebar' in page
+    # the old warm-metal accent is gone from the assembled page
+    for old in ('#c59b51', '#e5c678', '184,134,11', '197,155,81'):
+        assert old not in page, old
+    assert '#8b5cf6' in page
+
+
+def test_purple_theme_keeps_warning_and_loss_colours_meaningful():
+    from ui.purple_theme import PURPLE_CSS
+    for kept in ('--red', '--green', '--yellow', '--amber-text'):
+        assert kept + ':' not in PURPLE_CSS

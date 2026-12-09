@@ -33,6 +33,15 @@ TODAY_HTML = '''  <!-- ═══════════════════
 
         <header class="hud-top">
           <div class="hud-brand"><b>NOVA</b><small>/ HOME</small><span>Your trading command center</span></div>
+          <div class="hud-nav" id="tdNav" role="group" aria-label="Pages">
+            <button type="button" class="on" data-go="today" aria-current="page">Today</button>
+            <button type="button" data-go="dashboard">Overview</button>
+            <button type="button" data-go="journal">Journal</button>
+            <button type="button" data-go="pipeline">Pipeline</button>
+            <button type="button" data-go="news">News</button>
+            <button type="button" data-go="assistant">Intelligence</button>
+            <button type="button" data-go="settings">Settings</button>
+          </div>
           <div class="hud-clock" aria-label="New York time"><b id="tdClock">--:--</b><span id="tdDate">—</span></div>
         </header>
 
