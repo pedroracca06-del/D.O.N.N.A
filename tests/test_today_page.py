@@ -185,3 +185,13 @@ def test_core_is_a_status_instrument_not_decoration():
     assert 'function tdSprite' in page and 'function tdGalaxy' in page
     # hover reads a dot, a click opens it
     assert "hv.nd.kind === 'trade'" in page and "switchJournalView('trades')" in page
+
+
+def test_mic_button_in_the_ask_bar_starts_and_stops_voice():
+    from ui.html import DASHBOARD_HTML as page
+    dock = page.split('id="tdDock"')[1].split('</form>')[0]
+    assert 'id="tdVoice"' in dock and 'class="hud-mic"' in dock and 'aria-pressed="false"' in dock
+    assert "on('tdVoice'" in TODAY_JS and "document.getElementById('voiceMic')" in TODAY_JS
+    # listening is shown on the button itself and announced; no shortcut hint is shown any more
+    assert "btn.setAttribute('data-state', mode)" in TODAY_JS and "'Stop listening'" in TODAY_JS
+    assert 'Ctrl+Shift+Space also works' not in page and 'Start voice</button>' not in page

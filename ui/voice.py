@@ -10,7 +10,7 @@ VOICE_HUD_HTML = '''
       <button class="voice-hud-close" id="voiceClose" type="button" aria-label="Close voice panel" title="Close (Esc)">&times;</button>
     </div>
     <canvas class="voice-waveform" id="voiceWaveform" width="720" height="70" aria-hidden="true"></canvas>
-    <div class="voice-transcript" id="voiceTranscript">Press the mic or Ctrl+Shift+Space to speak.</div>
+    <div class="voice-transcript" id="voiceTranscript">Press the mic to speak, press it again to stop.</div>
     <div class="voice-confirm-card" id="voiceConfirmCard" hidden>
       <div class="voice-confirm-label">PROPOSED ACTION · NOTHING SAVED YET</div>
       <div class="voice-fields" id="voiceFields"></div>

@@ -106,18 +106,17 @@ TODAY_HTML = '''  <!-- ═══════════════════
               <button type="button" id="tdSkAsk">Ask NOVA<i>→</i></button>
             </div>
             <button type="button" class="hud-link" id="tdSkAll">Browse all pages<i>↗</i></button>
-            <div class="hud-h">Voice <small>start live call</small></div>
-            <button type="button" class="hud-voice" id="tdVoice">Start voice</button>
-            <div class="hud-s" id="tdVoiceNote"></div>
           </div>
 
         </div>
 
         <form class="hud-dock" id="tdDock" autocomplete="off">
           <span aria-hidden="true">⌘</span>
-          <input type="text" id="tdDockInput" maxlength="400" placeholder="Ask NOVA anything. Press Enter." aria-label="Ask NOVA">
+          <input type="text" id="tdDockInput" maxlength="400" placeholder="Ask NOVA anything, or tap the mic to talk." aria-label="Ask NOVA">
+          <button type="button" class="hud-mic" id="tdVoice" aria-label="Talk to NOVA" aria-pressed="false" data-state="idle" title="Talk to NOVA"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg><i class="hud-mic-stop" aria-hidden="true"></i></button>
           <button type="submit" id="tdDockGo">Ask</button>
         </form>
+        <div class="hud-s hud-vnote" id="tdVoiceNote" hidden></div>
 
       </section>
 
