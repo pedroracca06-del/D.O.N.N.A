@@ -2936,11 +2936,19 @@ function _voiceUsageAdd(seconds, chars) {
   _voiceUsageRender();
 }
 
+var _voiceVad = {noise: 0, first: 0, last: 0};
 function _voiceTick() {
   if (!_voiceRecorder || _voiceRecorder.state !== 'recording') return;
   const seconds = Math.min(60, Math.floor((Date.now() - _voiceStarted) / 1000));
   if (voiceElapsed) voiceElapsed.textContent = '00:' + String(seconds).padStart(2, '0');
   _voiceDrawWaveform();
+  const lv = _voiceLevelRead(_voiceAnalyser);
+  _voiceOrb('listening', Math.min(1, lv * 6));
+  const now = Date.now(), vad = _voiceVad;
+  if (now - _voiceStarted < 500) vad.noise = Math.max(vad.noise, lv);
+  else if (lv > Math.max(0.03, vad.noise * 2.2)) { if (!vad.first) vad.first = now; vad.last = now; }
+  if (vad.first && now - vad.last > 1100 && vad.last - vad.first > 350) { voiceStopRecording(); return; }
+  if (!vad.first && now - _voiceStarted > 10000) { voiceStopRecording(); return; }
   _voiceFrame = requestAnimationFrame(_voiceTick);
 }
 
@@ -3015,9 +3023,11 @@ function _voiceApplyImmediate(intent) {
     voiceTranscript.textContent = 'Journal filtered to ' + (data.book || 'current book') + ' · ' + data.period + '.';
     _voiceSetState('Ready');
   } else if (intent.intent === 'ask') {
-    _voiceNavigate({page:'assistant',journal_tab:''});
-    _voiceSetState('Ready');
-    voiceTranscript.textContent = 'Asked NOVA. The answer is in the chat.';
+    const todayPage = document.getElementById('page-today');
+    const onToday = !!(todayPage && todayPage.classList.contains('active'));
+    if (!onToday) _voiceNavigate({page:'assistant',journal_tab:''});
+    _voiceSetState(onToday ? 'Understanding' : 'Ready');
+    voiceTranscript.textContent = onToday ? 'Thinking...' : 'Asked NOVA. The answer is in the chat.';
     _voiceAwaitingSince = Date.now();
     sendChat(data.message);
   } else if (intent.intent === 'refuse_order') {
@@ -3109,6 +3119,7 @@ async function voiceStartRecording() {
     voiceHud.hidden = false;
     voiceTranscript.textContent = 'Listening for a command…';
     _voiceStarted = Date.now();
+    _voiceVad = {noise: 0, first: 0, last: 0};
     if (voiceElapsed) voiceElapsed.textContent = '00:00';
     voiceMic.setAttribute('aria-pressed', 'true');
     voiceMic.setAttribute('aria-label', 'Stop voice command');
@@ -3143,8 +3154,11 @@ function _voiceStopSpeech() {
   _voiceSpeakSeq += 1;
   _voiceTtsLoading = false;
   if (window.speechSynthesis) window.speechSynthesis.cancel();
+  _voiceOutToken += 1;
   if (_voiceAudio) { _voiceAudio.pause(); _voiceAudio = null; }
+  if (_voicePlayDone) _voicePlayDone();
   if (voiceStopSpeaking) voiceStopSpeaking.disabled = true;
+  _voiceOrb('idle', 0);
 }
 
 function _voiceBrowserVoice() {
@@ -3171,43 +3185,124 @@ function _voiceBrowserSpeak(text) {
   window.speechSynthesis.speak(utterance);
 }
 
+// Reading aloud is pipelined: the reply is cut at sentence ends, every piece is
+// requested at once, and playback starts as soon as the first (short) piece is
+// ready instead of waiting for the whole answer to be synthesised.
+function _voiceSplit(text) {
+  const nl = String.fromCharCode(10);
+  const clean = String(text).split(nl).join(' ').split(/ +/).join(' ').trim().slice(0, 1200);
+  const sentences = [];
+  let cur = '';
+  for (let i = 0; i < clean.length; i++) {
+    cur += clean[i];
+    const end = clean[i] === '.' || clean[i] === '!' || clean[i] === '?';
+    if (end && (i + 1 >= clean.length || clean[i + 1] === ' ')) { sentences.push(cur.trim()); cur = ''; }
+  }
+  if (cur.trim()) sentences.push(cur.trim());
+  const out = [];
+  let acc = '';
+  sentences.forEach(sn => {
+    if (!acc) { acc = sn; return; }
+    const first = out.length === 0;
+    const fits = first ? (acc.length < 40 && (acc + ' ' + sn).length <= 160) : (acc + ' ' + sn).length <= 380;
+    if (fits) acc += ' ' + sn; else { out.push(acc); acc = sn; }
+  });
+  if (acc) out.push(acc);
+  return out;
+}
+
+function _voiceLevelRead(an) {
+  if (!an) return 0;
+  const d = new Uint8Array(an.fftSize);
+  an.getByteTimeDomainData(d);
+  let sum = 0;
+  for (let i = 0; i < d.length; i++) { const v = (d[i] - 128) / 128; sum += v * v; }
+  return Math.sqrt(sum / d.length);
+}
+
+function _voiceOrb(mode, level) {
+  if (typeof tdVoiceOrb === 'function') tdVoiceOrb(mode, level);
+}
+
+var _voiceOutCtx = null;
+var _voiceOutToken = 0;
+var _voicePlayDone = null;
+function _voiceOutWatch(audio) {
+  const token = ++_voiceOutToken;
+  let an = null;
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (Ctx) {
+      if (!_voiceOutCtx) _voiceOutCtx = new Ctx();
+      if (_voiceOutCtx.state === 'suspended') _voiceOutCtx.resume().catch(() => {});
+      const src = _voiceOutCtx.createMediaElementSource(audio);
+      an = _voiceOutCtx.createAnalyser();
+      an.fftSize = 256;
+      src.connect(an);
+      an.connect(_voiceOutCtx.destination);
+    }
+  } catch (e) { an = null; }
+  const t0 = Date.now();
+  const loop = () => {
+    if (token !== _voiceOutToken || audio.paused || audio.ended) return;
+    const lv = an ? Math.min(1, _voiceLevelRead(an) * 5) : 0.35 + 0.25 * Math.sin((Date.now() - t0) / 120);
+    _voiceOrb('speaking', lv);
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+}
+
+function _voicePlayBlob(blob) {
+  return new Promise(resolve => {
+    const url = URL.createObjectURL(blob);
+    const audio = new Audio(url);
+    _voiceAudio = audio;
+    let finished = false;
+    const done = () => {
+      if (finished) return;
+      finished = true;
+      URL.revokeObjectURL(url);
+      if (_voiceAudio === audio) _voiceAudio = null;
+      if (_voicePlayDone === done) _voicePlayDone = null;
+      resolve();
+    };
+    _voicePlayDone = done;
+    audio.addEventListener('ended', done);
+    audio.addEventListener('error', done);
+    audio.play().then(() => _voiceOutWatch(audio)).catch(done);
+  });
+}
+
 async function voiceSpeak(text) {
   if (!voiceReadAloud || !voiceReadAloud.checked || !text) return;
   _voiceStopSpeech();
   const seq = _voiceSpeakSeq;
   if (_voiceTtsConfigured) {
+    const pieces = _voiceSplit(text);
     _voiceTtsLoading = true;
+    _voiceOrb('thinking', 0.3);
     if (voiceStopSpeaking) voiceStopSpeaking.disabled = false;
-    try {
-      const res = await fetch('/assistant/speak', {
-        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({text})
-      });
+    const jobs = pieces.map(piece => fetch('/assistant/speak', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({text: piece})
+    }).then(res => (res.ok ? res.blob() : null)).catch(() => null));
+    let spoke = false;
+    for (let i = 0; i < jobs.length; i++) {
+      const blob = await jobs[i];
       if (seq !== _voiceSpeakSeq) return;
-      if (res.ok) {
-        const url = URL.createObjectURL(await res.blob());
-        if (seq !== _voiceSpeakSeq) { URL.revokeObjectURL(url); return; }
-        _voiceUsageAdd(0, Math.min(1200, String(text).length));
-        const audio = new Audio(url);
-        const done = () => {
-          URL.revokeObjectURL(url);
-          if (_voiceAudio === audio) {
-            _voiceAudio = null;
-            if (voiceStopSpeaking) voiceStopSpeaking.disabled = true;
-          }
-        };
-        audio.addEventListener('ended', done);
-        audio.addEventListener('error', done);
-        _voiceAudio = audio;
-        _voiceTtsLoading = false;
-        await audio.play();
-        return;
-      }
-    } catch (err) {
+      if (!blob) break;
+      _voiceUsageAdd(0, pieces[i].length);
+      _voiceTtsLoading = false;
+      spoke = true;
+      await _voicePlayBlob(blob);
       if (seq !== _voiceSpeakSeq) return;
-      _voiceAudio = null;
-    } finally {
-      if (seq === _voiceSpeakSeq) _voiceTtsLoading = false;
     }
+    if (seq === _voiceSpeakSeq) {
+      _voiceTtsLoading = false;
+      if (voiceStopSpeaking) voiceStopSpeaking.disabled = true;
+      _voiceOrb('idle', 0);
+      if (!spoke) _voiceBrowserSpeak(text);
+    }
+    return;
   }
   if (seq === _voiceSpeakSeq) _voiceBrowserSpeak(text);
 }
@@ -3468,6 +3563,7 @@ function niFillAnswer(card, reply, contextSources, knowledgeSources, knowledgePr
   note.appendChild(niEl('span', null,
     'The intelligence layer returns no claim-level source references. The context strip shows request inclusion only.'));
   card.appendChild(note);
+  if (typeof tdVoiceReply === 'function' && _voiceAwaitingSince > 0 && Date.now() - _voiceAwaitingSince < 90000) tdVoiceReply(String(reply), false);
   voiceSpeak(reply);
   niScroll();
 }
@@ -3476,6 +3572,7 @@ function niFillAnswer(card, reply, contextSources, knowledgeSources, knowledgePr
 // given NOVA's speaker label, never given the inference badge, and never
 // given the grounding strip -- none of which would be true of it.
 function niFillNotice(card, kind, badge, title, detail, meta) {
+  if (typeof tdVoiceReply === 'function' && _voiceAwaitingSince > 0 && Date.now() - _voiceAwaitingSince < 90000) tdVoiceReply(String(title) + ' ' + String(detail || ''), true);
   card.className = 'ni-state-note ' + (kind === 'err' ? 'err' : 'warn');
   card.textContent = '';
   const b = niEl('b');
@@ -3656,7 +3753,37 @@ function setTradeMode(mode) {
     if (experimental) experimental.disabled = _jTradeMode === 'LIVE';
     if (_jTradeMode === 'LIVE' && setup.value === 'EXPERIMENTAL') setup.value = '';
   }
+  syncSetupChips();
 }
+// One-tap setup buttons: they drive the hidden #jSetup select, so saving and editing are unchanged.
+function syncSetupChips() {
+  const sel = document.getElementById('jSetup'), box = document.getElementById('jSetupChips');
+  if (!sel || !box) return;
+  const v = sel.value, paper = _jTradeMode === 'PAPER';
+  const exp = document.getElementById('jSetupChipExp'), klr = document.getElementById('jSetupChipKlr'), orb = document.getElementById('jSetupChipOrb');
+  if (exp) exp.hidden = !paper && v !== 'EXPERIMENTAL';
+  if (klr) klr.hidden = v !== 'KLR';
+  if (orb) orb.hidden = v !== 'ORB';
+  Array.from(box.querySelectorAll('button')).forEach(b => {
+    const val = b.getAttribute('data-setup'), other = b.getAttribute('data-other') === '1';
+    const on = other ? (v === '' && box.getAttribute('data-picked') === '1') : val === v;
+    b.className = 'toggle-btn' + (on ? ' active-model' : '');
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+}
+(function wireSetupChips() {
+  const box = document.getElementById('jSetupChips'), sel = document.getElementById('jSetup');
+  if (!box || !sel) return;
+  box.addEventListener('click', ev => {
+    const b = ev.target.closest('button[data-setup]');
+    if (!b) return;
+    const v = b.getAttribute('data-setup');
+    sel.value = v;
+    box.setAttribute('data-picked', b.getAttribute('data-other') === '1' ? '1' : '0');
+    syncSetupChips();
+  });
+})();
+function jnModelLabel(m) { return m === 'POWELL_10AM' ? '10 AM reversal' : m; }
 
 function openJModal()  { document.getElementById('jModalBackdrop').style.display = 'flex'; }
 function closeJModal() { document.getElementById('jModalBackdrop').style.display = 'none'; }
@@ -3666,6 +3793,16 @@ document.getElementById('jOpenModal').addEventListener('click', () => {
   // Log into whatever the journal is filtered to: the selected book (Live/Paper)
   // and, when one account is selected, that account.
   if (typeof _jnMode !== 'undefined') setTradeMode(_jnMode === 'PAPER' ? 'PAPER' : 'LIVE');
+  const chipBox = document.getElementById('jSetupChips');
+  if (chipBox) chipBox.setAttribute('data-picked', '0');
+  const more = document.getElementById('jMoreDetails');
+  if (more) more.open = false;
+  const tk = document.getElementById('jTicker');
+  if (tk && !tk.value) {
+    const rows = (_journalData && _journalData.trades) || [];
+    for (let i = rows.length - 1; i >= 0; i--) { if (rows[i] && rows[i].ticker) { tk.value = rows[i].ticker; break; } }
+  }
+  syncSetupChips();
   const acct = document.getElementById('jAccount');
   if (acct && typeof _jnAccount !== 'undefined') {
     const picked = _jnAccount !== 'all' && _jnAccount !== 'Unassigned' ? _jnAccount : '';
@@ -3686,8 +3823,13 @@ function editTrade(index) {
   set('jCommission',t.commission);set('jPerformanceRating',t.performance_rating);set('jSetup',t.setup_type);set('jProtocol',t.protocol);set('jSession',t.session);
   set('jPremarketPlan',t.premarket_plan_id);set('jConfluences',(t.confluences||[]).join(', '));set('jTradeManagement',t.trade_management);set('jNotes',t.notes);set('jEmotionalState',t.emotional_state);set('jReflection',t.reflection);
   setTradeMode(_jnTradeMode(t));setDir(String(t.direction||'LONG').toUpperCase());setOutcome(_jnOutcome(t));
-  const checked = new Set([...(t.behavioral_flags||[]),...(t.risk_checklist||[]),...(t.trade_checklist||[])]);
-  ['jFlagEarlyExit','jFlagLateEntry','jFlagHesitation','jFlagOversized','jFlagFomo','jFlagRevenge','jRiskSize','jRiskTrades','jRiskLosses','jRiskSession','jPrimePosition','jPrimeLevel','jPrimeInteraction','jPrimeConfirmation','jPrimeExecution'].forEach(id=>{const el=document.getElementById(id);if(el)el.checked=checked.has(el.value);});
+  const checked = new Set([...(t.behavioral_flags||[]),...(t.risk_checklist||[])]);
+  ['jFlagEarlyExit','jFlagLateEntry','jFlagHesitation','jFlagOversized','jFlagFomo','jFlagRevenge','jRiskSize','jRiskTrades','jRiskLosses','jRiskSession'].forEach(id=>{const el=document.getElementById(id);if(el)el.checked=checked.has(el.value);});
+  const chipBox = document.getElementById('jSetupChips');
+  if (chipBox) chipBox.setAttribute('data-picked', t.setup_type ? '1' : '0');
+  syncSetupChips();
+  const more = document.getElementById('jMoreDetails');
+  if (more) more.open = !!(t.account || t.entry_price || t.exit_price || t.stop || t.tp1 || t.confluences && t.confluences.length || t.trade_management || t.reflection || t.emotional_state || t.behavioral_flags && t.behavioral_flags.length);
   setText('jModalTitle','EDIT TRADE');setText('jSubmitBtn','SAVE CHANGES');openJModal();
 }
 
@@ -3992,7 +4134,7 @@ function _jnRenderLedger(rows, allClosedCount) {
   if (!body) return;
 
   if (!rows.length) {
-    body.innerHTML = `<tr><td colspan="7" class="jn-none">${allClosedCount
+    body.innerHTML = `<tr><td colspan="6" class="jn-none">${allClosedCount
       ? 'No trades match this filter.' : 'No trades logged yet.'}</td></tr>`;
     if (foot) foot.textContent = allClosedCount
       ? `0 shown · filtered from ${allClosedCount} closed`
@@ -4005,16 +4147,18 @@ function _jnRenderLedger(rows, allClosedCount) {
     const sel = r.key === _jnSelectedKey;
     const dir = _jnDir(t);
     const ses = _jnEsc(t.session || ''), reg = _jnEsc(t.active_regime || '');
-    const sesReg = (ses || reg) ? [ses, reg].filter(Boolean).join(' · ') : '<span class="jn-dim">Not recorded</span>';
+    const st = String(t.setup_type || '').toUpperCase();
+    const setupLabel = st ? _jnEsc(jnModelLabel(st)) : (t.protocol ? _jnEsc(t.protocol) : '<span class="jn-untagged">Untagged</span>');
+    const noteTxt = String(t.notes || '').trim();
+    const clock = t.entry_time || t.exit_time || '';
     return `<tr class="jn-row${sel ? ' selected' : ''}" data-key="${_jnEsc(r.key)}"
       tabindex="${sel || (i === 0 && !_jnSelectedKey) ? '0' : '-1'}" aria-selected="${sel}">
-      <td><span class="jn-d">${_jnEsc(t.trade_date || '—')}</span>${t.exit_time ? `<span class="jn-t">${_jnEsc(t.exit_time)}</span>` : ''}</td>
+      <td><span class="jn-d">${_jnEsc(t.trade_date || '—')}</span>${clock ? `<span class="jn-t">${_jnEsc(clock)}${ses ? ' · ' + ses : ''}</span>` : ''}</td>
       <td class="jn-instr">${_jnEsc(t.ticker || '—')}</td>
       <td>${dir ? `<span class="jn-dir ${dir.toLowerCase()}">${dir}</span>` : '<span class="jn-dim">—</span>'}</td>
-      <td class="num">${t.entry_price != null ? _jnEsc(t.entry_price) : '—'}</td>
-      <td class="num">${t.exit_price != null ? _jnEsc(t.exit_price) : '—'}</td>
+      <td class="jn-setup">${setupLabel}</td>
       <td class="num jn-res ${_jnPnlClass(p)}"><span class="jn-mark">${_jnPnlMark(p)}</span>${_jnMoney(p)}</td>
-      <td class="ses">${sesReg}</td>
+      <td class="note" title="${_jnEsc(noteTxt)}">${noteTxt ? _jnEsc(noteTxt) : ''}</td>
     </tr>`;
   }).join('');
 
@@ -4050,23 +4194,24 @@ function _jnRenderReview(row) {
   const tradeChecks = Array.isArray(t.trade_checklist) ? t.trade_checklist : [];
   const confluences = Array.isArray(t.confluences) ? t.confluences : [];
 
+  // Show what was recorded; say in one quiet line what was not.
+  const facts = [], missing = [];
+  const st2 = String(t.setup_type || '').toUpperCase();
+  facts.push(kv('Setup', st2 ? _jnEsc(jnModelLabel(st2)) : '<span class="jn-untagged">Untagged</span>'));
+  const fact = (lab, v, text) => { if (v == null || v === '') missing.push(lab.toLowerCase()); else facts.push(kv(lab, text || _jnEsc(v))); };
+  fact('Entry', t.entry_price); fact('Exit', t.exit_price); fact('Size', t.size); fact('Account', t.account);
+  fact('Session', t.session); fact('Regime at entry', t.active_regime);
+  if (t.commission != null && Number(t.commission) !== 0) facts.push(kv('Commission', _jnMoney(-Math.abs(Number(t.commission) || 0))));
+  if (t.performance_rating != null) facts.push(kv('Grade', _jnEsc(t.performance_rating) + ' / 10'));
+
   host.innerHTML = `
     <div class="jn-rv-head">
       <div class="jn-rv-title">${_jnEsc(t.ticker || '—')}${dir ? ` <span class="jn-dir ${dir.toLowerCase()}">${dir}</span>` : ''}</div>
       <div class="jn-rv-pnl ${_jnPnlClass(p)}"><span class="jn-mark">${_jnPnlMark(p)}</span>${_jnMoney(p)}</div>
     </div>
     <div class="jn-rv-sub"><span class="jn-mode ${_jnTradeMode(t).toLowerCase()}">${_jnTradeMode(t)}</span> · ${_jnEsc(t.trade_date || '—')}${t.exit_time ? ' · ' + _jnEsc(t.exit_time) : ''}${t.size != null ? ' · ' + _jnEsc(t.size) + ' unit' + (Number(t.size) === 1 ? '' : 's') : ''}</div>
-    <div class="jn-kv-grid">
-      ${kv('Entry', or(t.entry_price, 'Not recorded'))}
-      ${kv('Exit', or(t.exit_price, 'Not recorded'))}
-      ${kv('Size', or(t.size, 'Not recorded'))}
-      ${kv('Model', or(t.setup_type, 'Not recorded'))}
-      ${kv('Account', or(t.account, 'Not recorded'))}
-      ${kv('Commission', t.commission != null ? _jnMoney(-Math.abs(Number(t.commission)||0)) : '<span class="jn-dim">Not recorded</span>')}
-      ${kv('Execution rating', t.performance_rating != null ? _jnEsc(t.performance_rating) + ' / 10' : '<span class="jn-dim">Not recorded</span>')}
-      ${kv('Regime at entry', or(t.active_regime, 'Not recorded'))}
-      ${kv('Session', or(t.session, 'Not recorded'))}
-    </div>
+    <div class="jn-kv-grid">${facts.join('')}</div>
+    ${missing.length ? `<div class="jn-missing">Not recorded: ${missing.join(', ')}</div>` : ''}
     ${linkedPlan ? `<div class="jn-rv-block"><h3>Linked Pre-Market Plan</h3><p>${_jnEsc(linkedPlan.date || '')} · ${_jnEsc(linkedPlan.bias || '')}<br>${_jnEsc(linkedPlan.game_plan || 'No game plan recorded.')}</p></div>` : ''}
     ${t.protocol ? `<div class="jn-rv-block"><h3>Daily Protocol</h3><p>${_jnEsc(t.protocol)}</p></div>` : ''}
     ${(riskChecks.length || tradeChecks.length) ? `<div class="jn-rv-block"><h3>Checklist Evidence</h3><p>${riskChecks.map(x=>'✓ '+_jnEsc(x.replace(/_/g,' '))).join('<br>')}${riskChecks.length&&tradeChecks.length?'<br>':''}${tradeChecks.map(x=>'✓ '+_jnEsc(x.replace(/_/g,' '))).join('<br>')}</p></div>` : ''}
@@ -4849,11 +4994,11 @@ function _jnRenderDashboard(rows, allTrades, accounts) {
   setText('jnWeeklyMeta', weekKeys.length ? weekKeys.length + ' weeks' : 'No weeks');
   setHtml('jnWeekly', weekKeys.length ? weekKeys.map(k => '<div class="jn-week-row"><span>Week of ' + k.slice(5).replace('-','/') + '</span><b class="' + _jnPnlClass(weeks[k]) + '">' + _jnEsc(_jnMoney(weeks[k])) + '</b><div class="jn-week-track"><div class="jn-week-fill ' + _jnPnlClass(weeks[k]) + '" style="width:' + (Math.abs(weeks[k])/weekMax*100).toFixed(1) + '%"></div></div></div>').join('') : '<div class="jn-none">No weekly results yet.</div>');
 
-  const models = ['KLR','OTE','ORB','POWELL_10AM'];
+  const models = ['POWELL_10AM','IFVG','OTE','KLR','ORB'];
   const modelTotals = {}, modelCounts = {};
   rows.forEach(t => { const m=String(t.setup_type||'').toUpperCase(); if(models.indexOf(m)>=0){modelTotals[m]=(modelTotals[m]||0)+_jnPnl(t);modelCounts[m]=(modelCounts[m]||0)+1;} });
   const modelMax = Math.max(1,...models.map(m=>Math.abs(modelTotals[m]||0)));
-  const modelHtml = models.map(m => '<div class="jn-model-row"><span>' + (m==='POWELL_10AM'?'Powell 10AM':m) + ' · n=' + (modelCounts[m]||0) + '</span><b class="' + _jnPnlClass(modelTotals[m]||0) + '">' + (modelCounts[m] ? _jnEsc(_jnMoney(modelTotals[m])) : '—') + '</b><div class="jn-model-track"><div class="jn-model-fill" style="width:' + (modelCounts[m] ? Math.abs(modelTotals[m])/modelMax*100 : 0).toFixed(1) + '%"></div></div></div>').join('');
+  const modelHtml = models.map(m => '<div class="jn-model-row"><span>' + jnModelLabel(m) + ' · n=' + (modelCounts[m]||0) + '</span><b class="' + _jnPnlClass(modelTotals[m]||0) + '">' + (modelCounts[m] ? _jnEsc(_jnMoney(modelTotals[m])) : '—') + '</b><div class="jn-model-track"><div class="jn-model-fill" style="width:' + (modelCounts[m] ? Math.abs(modelTotals[m])/modelMax*100 : 0).toFixed(1) + '%"></div></div></div>').join('');
   // Same population split by instrument and direction, so the panel shows
   // where results actually came from even before any trade carries a model tag.
   const split = (fn) => { const g = {}; rows.forEach(t => { const k = fn(t); if (!k) return; g[k] = g[k] || {n:0, net:0}; g[k].n++; g[k].net += _jnPnl(t); }); return g; };
@@ -5009,7 +5154,7 @@ function _jnRenderFailure(msg) {
   const note = document.getElementById('jnRailNote');
   if (note) { note.textContent = text; note.style.display = ''; }
   const body = document.getElementById('jnLedgerBody');
-  if (body) body.innerHTML = `<tr><td colspan="7" class="jn-err">${_jnEsc(text)}</td></tr>`;
+  if (body) body.innerHTML = `<tr><td colspan="6" class="jn-err">${_jnEsc(text)}</td></tr>`;
   const foot = document.getElementById('jnLedgerFoot');
   if (foot) foot.textContent = '';
   ['jnByRegime', 'jnBySession', 'jnByDirection', 'jnBySetup', 'jnDaily'].forEach(id => {
@@ -5586,7 +5731,8 @@ function _jwRenderSystem(system) {
     _jwSystemCheckbox('jSystemModel','KLR','KLR',models.includes('KLR')) +
     _jwSystemCheckbox('jSystemModel','OTE','OTE',models.includes('OTE')) +
     _jwSystemCheckbox('jSystemModel','ORB','ORB',models.includes('ORB')) +
-    _jwSystemCheckbox('jSystemModel','POWELL_10AM','Powell 10AM',models.includes('POWELL_10AM')) + '</div></fieldset>' +
+    _jwSystemCheckbox('jSystemModel','POWELL_10AM','10 AM reversal',models.includes('POWELL_10AM')) +
+    _jwSystemCheckbox('jSystemModel','IFVG','IFVG',models.includes('IFVG')) + '</div></fieldset>' +
     '<div class="jn-system-numbers"><label class="jn-system-field"><span>Daily risk %</span><input id="jSystemRisk" type="number" min="0.1" max="5" step="0.1" value="'+_jnEsc(system.daily_risk_pct == null ? 1 : system.daily_risk_pct)+'" required></label>' +
     '<label class="jn-system-field"><span>Max trades</span><input id="jSystemMaxTrades" type="number" min="1" max="20" value="'+_jnEsc(system.max_trades_per_day || 2)+'" required></label>' +
     '<label class="jn-system-field"><span>Max losses</span><input id="jSystemMaxLosses" type="number" min="1" max="20" value="'+_jnEsc(system.max_losses_per_day || 2)+'" required></label></div>' +
@@ -5815,9 +5961,8 @@ document.getElementById('jSubmitBtn').addEventListener('click', async () => {
       .map(id => document.getElementById(id).value);
     const reflection = (document.getElementById('jReflection').value || '').trim();
     const risk_checklist = ['jRiskSize','jRiskTrades','jRiskLosses','jRiskSession'].filter(id => document.getElementById(id).checked).map(id => document.getElementById(id).value);
-    const trade_checklist = ['jPrimePosition','jPrimeLevel','jPrimeInteraction','jPrimeConfirmation','jPrimeExecution'].filter(id => document.getElementById(id).checked).map(id => document.getElementById(id).value);
 
-    const payload = {account, ticker, direction, outcome, size, setup_type, session, notes, trade_date, trade_date_explicit:dateEl.dataset.explicit === 'true', trade_mode, entry_time, exit_time, commission, performance_rating, protocol, premarket_plan_id, confluences, trade_management, risk_checklist, trade_checklist};
+    const payload = {account, ticker, direction, outcome, size, setup_type, session, notes, trade_date, trade_date_explicit:dateEl.dataset.explicit === 'true', trade_mode, entry_time, exit_time, commission, performance_rating, protocol, premarket_plan_id, confluences, trade_management, risk_checklist};
     if (realized_pnl !== null) payload.realized_pnl = realized_pnl;
     if (entry_price  !== null) payload.entry_price   = entry_price;
     if (exit_price   !== null) payload.exit_price    = exit_price;
@@ -5847,8 +5992,10 @@ document.getElementById('jSubmitBtn').addEventListener('click', async () => {
       document.getElementById('jSession').value = '';
       document.getElementById('jEmotionalState').value = '';
       ['jFlagEarlyExit','jFlagLateEntry','jFlagHesitation','jFlagOversized','jFlagFomo','jFlagRevenge'].forEach(id => { const el = document.getElementById(id); if(el) el.checked = false; });
-      ['jRiskSize','jRiskTrades','jRiskLosses','jRiskSession','jPrimePosition','jPrimeLevel','jPrimeInteraction','jPrimeConfirmation','jPrimeExecution'].forEach(id => { const el = document.getElementById(id); if(el) el.checked = false; });
+      ['jRiskSize','jRiskTrades','jRiskLosses','jRiskSession'].forEach(id => { const el = document.getElementById(id); if(el) el.checked = false; });
       setDir('LONG'); setOutcome('WIN'); setTradeMode('LIVE');
+      const chipBoxR = document.getElementById('jSetupChips'); if (chipBoxR) chipBoxR.setAttribute('data-picked', '0');
+      syncSetupChips();
       const wasEditing = _jEditingIndex !== null;
       _jEditingIndex = null; setText('jModalTitle','LOG TRADE');
       showMsg(screenshotError ? `Trade saved, but ${screenshotError}` : (wasEditing ? 'Trade updated.' : (screenshotFile ? 'Trade and screenshot logged.' : 'Trade logged.')), screenshotError ? 'var(--gold)' : 'var(--green)');

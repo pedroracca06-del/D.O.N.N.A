@@ -35,6 +35,8 @@ _RULE_BREAK_FLAGS = ("broke_rules", "rule_break", "revenge", "fomo", "oversized"
 
 def _setup(trade: dict[str, Any]) -> str:
     label = str(trade.get("setup_type") or trade.get("protocol") or "").strip().upper()
+    if label == "POWELL_10AM":  # stored code for the 10 AM reversal; keep it in one bucket
+        label = "10 AM REVERSAL"
     return label or "UNTAGGED"
 
 

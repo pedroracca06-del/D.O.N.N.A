@@ -858,6 +858,19 @@ tbody tr:hover td{background:var(--panel2)}
 .toggle-btn.active-be{background:rgba(184,134,11,.08);border-color:var(--gold);color:var(--gold)}
 .toggle-btn.active-live{background:rgba(30,110,65,.1);border-color:var(--green);color:var(--green)}
 .toggle-btn.active-paper{background:rgba(126,72,146,.1);border-color:var(--purple);color:var(--purple)}
+.toggle-btn.active-model{background:rgba(167,139,250,.14);border-color:#a78bfa;color:#d8ccff}
+.jq-chips{display:flex;gap:6px;flex-wrap:wrap}.jq-chips .toggle-btn{flex:1 1 auto;min-width:78px}.jq-chips .toggle-btn[hidden]{display:none}
+.jq-hidden{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;overflow:hidden}
+.jq-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}.jq-row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.jq-book-toggle{max-width:260px}.jq-book-toggle .toggle-btn{padding:6px}
+.jq-amount{font-size:18px;font-weight:700}
+.jq-more{border:1px solid var(--line);border-radius:4px;background:var(--panel2)}
+.jq-more>summary{list-style:none;cursor:pointer;display:flex;align-items:baseline;gap:10px;padding:11px 14px;font-family:var(--font-mono);font-size:11px;letter-spacing:1.1px;text-transform:uppercase;color:var(--text)}
+.jq-more>summary::-webkit-details-marker{display:none}
+.jq-more>summary::before{content:'+';color:#a78bfa;font-weight:700;width:10px}
+.jq-more[open]>summary::before{content:'-'}
+.jq-more>summary small{font-size:10px;letter-spacing:.2px;text-transform:none;color:var(--muted2)}
+.jq-more-body{display:flex;flex-direction:column;gap:12px;padding:4px 14px 14px;border-top:1px solid var(--line);padding-top:14px}
 
 /* ── SCROLLBAR ── */
 ::-webkit-scrollbar{width:6px;height:6px}
@@ -1463,6 +1476,14 @@ body.donna-first-load { animation: donnaFadeIn .3s ease-out both; }
 .jn-mark{margin-right:4px;font-size:11px}
 .jn-ledger td.ses{font-family:var(--font-mono);font-size:11px;color:var(--muted);text-align:right;white-space:nowrap}
 .jn-th-abbr{display:none}
+.jn-ledger td.jn-setup{font-family:var(--font-mono);font-size:11px;letter-spacing:.4px;color:var(--text);white-space:nowrap}
+.jn-untagged{color:var(--gold);opacity:.85}
+.jn-ledger td.note{max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:12px}
+.jn-ledger th.note{text-align:left}
+.jn-rv-block .jn-empty-box{border:none;background:none;padding:2px 0;text-align:left;font-size:12px;color:var(--muted2)}
+.jn-rv-block .jn-empty-box span{display:none}
+.jn-missing{margin:10px 0 2px;font-family:var(--font-mono);font-size:10.5px;letter-spacing:.2px;color:var(--muted2)}
+.jq-more>summary span{white-space:nowrap}
 .jn-dim{color:var(--muted2)}
 .jn-none{font-size:13px;color:var(--muted2);line-height:1.5;padding:18px 12px;text-align:center}
 .jn-err{font-size:13px;color:var(--red);line-height:1.5;padding:18px 12px;text-align:center}
@@ -1836,8 +1857,7 @@ body.donna-first-load { animation: donnaFadeIn .3s ease-out both; }
   .jn-rail .ri .v{font-size:19px}
   /* Entry and Exit are dropped so the remaining columns stay legible at
      390px -- both values are still shown in full in the review panel. */
-  .jn-ledger th:nth-child(4),.jn-ledger td:nth-child(4),
-  .jn-ledger th:nth-child(5),.jn-ledger td:nth-child(5){display:none}
+  .jn-ledger th:nth-child(6),.jn-ledger td:nth-child(6){display:none}
   /* Five columns need 368.8px of min-content in the 360px the card offers,
      so the table was spilling ~9px past its own card and relying on the
      scroll wrapper to hide it. Tighter gutters make it fit outright. */

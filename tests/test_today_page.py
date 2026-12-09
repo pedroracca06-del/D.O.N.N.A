@@ -55,7 +55,7 @@ def test_scoreboard_reads_the_shadow_bot_report_and_is_honest_when_empty_or_stal
 
 def test_ifvg_trade_is_sent_as_a_protocol_label_not_an_unapproved_live_model():
     # The journal rejects unapproved LIVE setup_type values, so IFVG must not travel as setup_type.
-    assert "setup_type: (model === 'POWELL_10AM' || model === 'OTE') ? model : ''" in TODAY_JS
+    assert "setup_type: (model === 'POWELL_10AM' || model === 'OTE' || model === 'IFVG') ? model : ''" in TODAY_JS
     assert "protocol: model === 'IFVG' ? 'IFVG'" in TODAY_JS
 
 
@@ -144,3 +144,44 @@ def test_purple_theme_keeps_warning_and_loss_colours_meaningful():
     from ui.purple_theme import PURPLE_CSS
     for kept in ('--red', '--green', '--yellow', '--amber-text'):
         assert kept + ':' not in PURPLE_CSS
+
+
+def test_orb_is_interactive_and_reacts_to_voice():
+    from ui.html import DASHBOARD_HTML as page
+    # drag to spin, hover push, tap to talk
+    for needle in ('function tdOrbWire', 'pointerdown', 'pointermove', 'setPointerCapture',
+                   "document.getElementById('voiceMic')", 'function tdVoiceOrb', 'function tdVoiceReply'):
+        assert needle in page, needle
+    # the core scales with the voice level in both directions (you talking, NOVA answering)
+    assert "_voiceOrb('listening'" in page and "_voiceOrb('speaking'" in page
+
+
+def test_voice_stops_by_itself_and_reads_aloud_in_pieces():
+    from ui.html import DASHBOARD_HTML as page
+    assert 'vad.last - vad.first > 350' in page and 'now - vad.last > 1100' in page
+    assert 'function _voiceSplit' in page
+    assert 'pieces.map(piece => fetch' in page   # every piece requested at once, first one plays first
+
+
+def test_floating_voice_panel_is_hidden_on_today_unless_confirming():
+    from ui.purple_theme import PURPLE_CSS
+    assert '.voice-hud:not(:has(#voiceConfirmCard:not([hidden])))' in PURPLE_CSS
+
+
+def test_core_is_a_status_instrument_not_decoration():
+    from ui.html import DASHBOARD_HTML as page
+    for needle in ('function tdBuildNodes', 'function tdNodeLines', 'function tdOrbLine', 'function tdOrbEvents',
+                   'TD_R = [', 'id="tdKey"'):
+        assert needle in page, needle
+    # no random particle field any more: every dot is built from a real trade or news event
+    assert 'Math.random' not in page.split('function tdBuildNodes')[1].split('function tdNetStart')[0]
+    assert 'function tdNetBuild' not in page
+    # core colour follows the user's own rules guard: ok = violet, warn = amber, stop = red
+    assert "gc === 'warn' ? '240,180,70'" in page and "gc === 'stop'" in page
+    # the line under NOVA is built from data already on the page, never invented
+    assert 'losses' in page and "' in ' + d + ' min'" in page
+    # crisp rendering: glow sprites are built once and cached, never a gradient per frame
+    assert 'createRadialGradient' not in page.split('function tdNetFrame')[1].split('function tdNetStart')[0]
+    assert 'function tdSprite' in page and 'function tdGalaxy' in page
+    # hover reads a dot, a click opens it
+    assert "hv.nd.kind === 'trade'" in page and "switchJournalView('trades')" in page

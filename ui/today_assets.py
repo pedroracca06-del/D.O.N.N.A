@@ -9,6 +9,12 @@ backslashes on purpose.
 
 TODAY_CSS = '''
 /* ═══ TODAY PAGE ═══ */
+.hud-ans{margin:10px auto 0;max-width:620px;max-height:150px;overflow:auto;padding:10px 14px;border-radius:12px;border:1px solid rgba(167,139,250,.22);background:rgba(139,92,246,.07);font-size:14px;line-height:1.55;color:var(--hud-text,#ebe8f4);text-align:left}
+.hud-ans.err{border-color:rgba(255,139,139,.35);background:rgba(255,139,139,.06)}
+.hud-ans[hidden]{display:none}
+.hud-key{margin:10px auto 0;max-width:640px;display:flex;flex-wrap:wrap;gap:4px 14px;justify-content:center;font-family:var(--font-mono);font-size:9.5px;letter-spacing:.3px;color:var(--hud-dim,#6d6a80)}
+.hud-key .k{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.hud-key .k.win{background:#3ddc97}.hud-key .k.loss{background:#ff6b6b}.hud-key .k.news{background:#f0b446;border-radius:1px;transform:rotate(45deg)}
 .wrap:has(> #page-today.active) > .content-header,
 .wrap:has(> #page-today.active) > .live-strip-row{display:none}
 #page-today .vstack{gap:14px}
@@ -130,7 +136,8 @@ TODAY_CSS = '''
 .hud-status{font-family:var(--font-mono);font-size:9.5px;letter-spacing:1.5px;text-transform:uppercase;color:var(--hud-mute);text-align:center;line-height:1.7}
 .hud-status b{font-weight:500;color:var(--hud-text)}
 .hud-orb{position:relative;width:100%;flex:1;min-height:380px}
-.hud-orb canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.hud-orb canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:pan-y;user-select:none}
+.hud-orb canvas.grab{cursor:grabbing}
 .hud-name{font-family:var(--font-display);font-size:38px;font-weight:300;letter-spacing:.42em;padding-left:.42em;margin-top:6px}
 .hud-sub{margin-top:4px;font-family:var(--font-mono);font-size:10.5px;letter-spacing:.8px;color:var(--hud-mute);text-align:center}
 .hud-chips{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;justify-content:center}
@@ -214,6 +221,7 @@ function tdTick() {
   setHtml('tdClock', tdFmt(n.mod) + '<i>:' + n.ss + '</i>');
   const weekend = n.weekday === 'Saturday' || n.weekday === 'Sunday';
   setText('tdDate', n.weekday + ' ' + n.date);
+  tdOrbData(); tdOrbRefreshLine();
   let cur = TD_BLOCKS.find(b => n.mod >= b.s && n.mod < b.e) || TD_BLOCKS[0];
   if (weekend) {
     setText('tdNowTitle', 'Weekend');
@@ -310,8 +318,9 @@ function tdGuardRender(trades) {
   }
   const el = document.getElementById('tdGuardState');
   if (el) { el.textContent = state; el.className = 'td-guard-state ' + cls; }
-  _tdGuard = {state: state, cls: cls};
+  _tdGuard = {state: state, cls: cls, losses: losses, limit: (lim.loss !== null && lim.loss > 0) ? lim.loss : null};
   tdHomeRender(trades, state, cls);
+  tdOrbData();
   const sign = pnl > 0 ? '+' : '';
   setHtml('tdGuardStats', '<div>Trades<b>' + trades.length + '</b></div><div>Losses<b>' + losses + '</b></div><div>P&amp;L<b>' + sign + pnl.toFixed(2) + '</b></div>');
 }
@@ -366,7 +375,7 @@ function tdSetState(st, ok) {
   if (!sub) return;
   if (st === 'working') { sub.textContent = 'Working · reading your data'; return; }
   if (st === 'error') { sub.textContent = 'Error · could not load your data'; return; }
-  sub.textContent = 'Ready · idle · ' + tdFmt(tdNy().mod) + ' ET';
+  sub.textContent = tdOrbLine();
 }
 function tdStatusLine(p) {
   const f = (name, good) => '<b>' + name + '</b> ' + (good ? 'connected' : 'unavailable');
@@ -472,64 +481,320 @@ function tdVoiceSync() {
   b.disabled = off;
   setText('tdVoiceNote', off ? ((m && m.title) || 'Voice is not available') : 'Ctrl+Shift+Space also works');
 }
-var _tdNet = {run: false, paused: false, state: 'idle', pulse: 0, pts: null, edges: null, ang: 0, last: 0};
-function tdNetBuild() {
-  const N = 520, P = [], E = [];
-  for (let i = 0; i < N; i++) {
-    const th = 2 * Math.PI * Math.random(), ph = Math.acos(2 * Math.random() - 1), r = Math.pow(Math.random(), 1.25);
-    P.push({x: r * Math.sin(ph) * Math.cos(th), y: r * Math.sin(ph) * Math.sin(th), z: r * Math.cos(ph), b: Math.random() < 0.12 ? 1 : 0.3 + Math.random() * 0.4});
-  }
-  for (let i = 0; i < N; i++) {
-    const d = [];
-    for (let j = 0; j < N; j++) { if (j === i) continue; const dx = P[i].x - P[j].x, dy = P[i].y - P[j].y, dz = P[i].z - P[j].z; d.push([dx * dx + dy * dy + dz * dz, j]); }
-    d.sort((a, b) => a[0] - b[0]);
-    for (let k = 0; k < 3; k++) if (d[k][0] < 0.05) E.push([i, d[k][1]]);
-  }
-  _tdNet.pts = P; _tdNet.edges = E;
+// ════════ THE CORE: a small galaxy of your trading ════════
+// Every bright star is one real trade. Each orbit is a stretch of time: the inner one is today by time of day,
+// then the last 7 days, 30 days, 3 months, 6 months and older. Gold diamonds are today's high-impact news.
+// Green glow = win, red glow = loss, bigger = more money. The faint dust and background stars are ambient only.
+var _tdNet = {run: false, paused: false, state: 'idle', pulse: 0, last: 0, t: 0, vm: 'idle', vt: 0, vl: 0, yaw: 0.35, pitch: 0, vy: 0, mx: null, my: null, drag: null, nodes: [], hover: '', hit: [], ring: null, hold: 0};
+var TD_TILT = 0.6;
+var TD_R = [0.2, 0.38, 0.56, 0.72, 0.86, 1.0];
+var TD_ORB = ['today', 'last 7 days', 'last 30 days', 'last 3 months', 'last 6 months', 'older'];
+var TD_LIM = [0, 1, 7, 30, 90, 180];
+var TD_TAU = 6.2832;
+function tdTradeMin(t) {
+  const s = String(t.entry_time || ''), h = parseInt(s.slice(0, 2), 10), m = parseInt(s.slice(3, 5), 10);
+  return (isNaN(h) || isNaN(m)) ? -1 : h * 60 + m;
+}
+function tdDayAngle(m) { return ((Math.max(480, Math.min(960, m)) - 480) / 480) * TD_TAU - 1.5708; }
+function tdDayNum(s) { return Math.round(Date.UTC(parseInt(s.slice(0, 4), 10), parseInt(s.slice(5, 7), 10) - 1, parseInt(s.slice(8, 10), 10)) / 86400000); }
+function tdHash(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return ((h >>> 0) % 10000) / 10000; }
+function tdBuildNodes() {
+  const n = tdNy(), today = tdDayNum(n.date), nodes = [], used = {}, hi = [0, 6, 29, 89, 179, 180];
+  const rows = [];
+  (window._tdAllTrades || []).forEach((t, i) => {
+    const d = String(t.trade_date || '').slice(0, 10);
+    if (d.length !== 10) return;
+    const ago = today - tdDayNum(d);
+    if (ago < 0) return;
+    rows.push({t: t, i: i, d: d, ago: ago});
+    if (ago > hi[5]) hi[5] = ago;
+  });
+  rows.forEach(r => {
+    let ring = 0;
+    for (let k = 5; k >= 0; k--) { if (r.ago >= TD_LIM[k]) { ring = k; break; } }
+    let th;
+    if (ring === 0) { let m = tdTradeMin(r.t); if (m < 0) m = 540 + 25 * nodes.filter(x => x.ring === 0).length; th = tdDayAngle(m); }
+    else th = (r.ago - TD_LIM[ring] + 0.5) / (hi[ring] - TD_LIM[ring] + 1) * TD_TAU - 1.5708;
+    const key = ring + ':' + Math.round(th * 40), k2 = used[key] = (used[key] || 0) + 1, id = 't' + r.i;
+    nodes.push({id: id, kind: 'trade', ring: ring, th: th, off: (k2 - 1) * 0.034 * (k2 % 2 ? 1 : -1) + (tdHash(id) - 0.5) * 0.045, pnl: Number(r.t.realized_pnl) || 0, t: r.t, date: r.d});
+  });
+  tdOrbEvents().filter(e => e.m >= 480 && e.m <= 960).forEach((e, i) => {
+    nodes.push({id: 'e' + i, kind: 'news', ring: 0, th: tdDayAngle(e.m), off: 0.07, e: e});
+  });
+  return nodes;
+}
+function tdMoneySigned(v) { return (v > 0 ? '+' : (v < 0 ? '-' : '')) + '$' + Math.abs(Math.round(v)).toLocaleString('en-US'); }
+function tdNodeLines(nd) {
+  if (nd.kind === 'news') return [tdFmt(nd.e.m) + ' ET · ' + nd.e.title.slice(0, 40), nd.e.a ? 'High-impact news (major)' : 'High-impact news'];
+  const t = nd.t, st = String(t.setup_type || ''), setup = st === 'POWELL_10AM' ? '10 AM reversal' : String(st || t.protocol || 'untagged');
+  return [nd.date + (tdTradeMin(t) >= 0 ? ' ' + tdFmt(tdTradeMin(t)) : '') + ' · ' + String(t.ticker || ''), String(t.direction || '').toLowerCase() + ' · ' + setup, tdMoneySigned(nd.pnl) + ' · ' + TD_ORB[nd.ring] + ' · click to open'];
+}
+var _tdGal = null;
+function tdGalaxy() {
+  if (_tdGal) return _tdGal;
+  let s = 20261209;
+  const rnd = () => { s = (s + 1831565813) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const stars = [], dust = [];
+  for (let i = 0; i < 240; i++) stars.push({x: rnd(), y: rnd(), a: 0.1 + rnd() * 0.3, r: rnd() < 0.07 ? 1.4 : 0.8, ph: rnd() * TD_TAU});
+  [[0.29, 0.38, 900, 0.9], [0.6, 0.71, 1700, 1], [0.93, 1.16, 2300, 1.1]].forEach(b => {
+    for (let i = 0; i < b[2]; i++) {
+      const r = b[0] + (b[1] - b[0]) * (rnd() + rnd()) / 2;
+      dust.push({r: r, th: rnd() * TD_TAU, w: 0.05 / Math.pow(r + 0.3, 1.5), z: (rnd() - 0.5) * 0.05, s: (rnd() < 0.15 ? 1.7 : 1) * b[3], a: 0.2 + rnd() * 0.6, warm: rnd() < 0.78});
+    }
+  });
+  _tdGal = {stars: stars, dust: dust};
+  return _tdGal;
+}
+var _tdSpr = {};
+function tdSprite(rgb) {
+  if (_tdSpr[rgb]) return _tdSpr[rgb];
+  const c = document.createElement('canvas'); c.width = 96; c.height = 96;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(48, 48, 0, 48, 48, 48);
+  gr.addColorStop(0, 'rgba(' + rgb + ',0.95)'); gr.addColorStop(0.16, 'rgba(' + rgb + ',0.4)'); gr.addColorStop(0.45, 'rgba(' + rgb + ',0.09)'); gr.addColorStop(1, 'rgba(' + rgb + ',0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 96, 96);
+  _tdSpr[rgb] = c;
+  return c;
 }
 function tdNetFrame(ts) {
   const n = _tdNet, c = document.getElementById('tdCoreCanvas'), page = document.getElementById('page-today');
   if (!c || !page || !page.classList.contains('active') || document.hidden) { n.run = false; return; }
-  const dpr = Math.min(window.devicePixelRatio || 1, 2), rc = c.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 3), rc = c.getBoundingClientRect();
   const w = Math.max(1, Math.round(rc.width * dpr)), h = Math.max(1, Math.round(rc.height * dpr));
   if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
   const g = c.getContext('2d');
   if (!g) { n.run = false; return; }
-  const dt = n.last ? Math.min(0.05, (ts - n.last) / 1000) : 0; n.last = ts;
-  const speed = n.paused ? 0 : (n.state === 'working' ? 0.55 : (n.state === 'error' ? 0.05 : 0.12));
-  n.ang += dt * speed; n.pulse = Math.max(0, n.pulse - dt * 0.8);
+  const dt = n.last ? Math.min(0.05, (ts - n.last) / 1000) : 0; n.last = ts; n.t += dt;
+  const drift = (n.paused || n.mx !== null) ? 0 : 0.03;
+  if (!n.drag) { n.yaw += (n.vy + drift) * dt; n.vy *= Math.pow(0.05, dt); n.pitch *= Math.pow(0.25, dt); }
+  n.pulse = Math.max(0, n.pulse - dt * 0.8);
+  n.vl += (n.vt - n.vl) * Math.min(1, dt * 14);
+  const vb = n.vl, vm = n.vm, gc = _tdGuard.cls, gal = tdGalaxy();
+  const col = n.state === 'error' || gc === 'stop' ? '255,110,110' : (gc === 'warn' ? '240,180,70' : (vm === 'speaking' ? '205,170,255' : '185,150,255'));
+  const tilt = Math.max(0.3, Math.min(1.2, TD_TILT + n.pitch)), sT = Math.sin(tilt), cT = Math.cos(tilt);
+  const cx = w / 2, cy = h / 2, S = Math.min(w * 0.42, h * 0.42 / Math.max(0.3, sT));
   g.clearRect(0, 0, w, h);
-  const cx = w / 2, cy = h / 2, R = Math.min(w, h) * 0.42;
-  const ca = Math.cos(n.ang), sa = Math.sin(n.ang), ct = Math.cos(0.35), st = Math.sin(0.35);
-  const col = n.state === 'error' ? '255,110,110' : '170,120,255';
-  const q = n.pts.map(p => {
-    const x1 = p.x * ca + p.z * sa, z1 = -p.x * sa + p.z * ca, y1 = p.y * ct - z1 * st, z2 = p.y * st + z1 * ct, k = 1 / (1 - z2 * 0.35);
-    return {x: cx + x1 * R * k, y: cy + y1 * R * k, d: (z2 + 1) / 2, b: p.b};
+  const P = (r, th) => { const a = th + n.yaw, z = Math.sin(a) * r; return {x: cx + Math.cos(a) * r * S, y: cy + z * sT * S, d: z * cT}; };
+  // background stars: ambient only
+  gal.stars.forEach(s => {
+    g.globalAlpha = s.a * (0.7 + 0.3 * Math.sin(n.t * 0.8 + s.ph));
+    g.fillStyle = '#e8e6f5'; g.fillRect(s.x * w, s.y * h, s.r * dpr, s.r * dpr);
   });
-  const gl = g.createRadialGradient(cx, cy, 0, cx, cy, R * 1.05);
-  gl.addColorStop(0, 'rgba(' + col + ',' + (0.16 + n.pulse * 0.1).toFixed(3) + ')'); gl.addColorStop(1, 'rgba(' + col + ',0)');
-  g.fillStyle = gl; g.fillRect(0, 0, w, h);
-  g.lineWidth = Math.max(1, dpr * 0.6);
-  n.edges.forEach(e => {
-    const a = q[e[0]], b = q[e[1]];
-    g.strokeStyle = 'rgba(' + col + ',' + ((0.05 + 0.2 * (a.d + b.d) / 2) * (1 + n.pulse)).toFixed(3) + ')';
-    g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
+  // orbits: thin and quiet; the inner one carries your rules-guard colour
+  const hov = n.nodes.find(x => x.id === n.hover), hring = hov ? hov.ring : -1;
+  TD_R.forEach((r, k) => {
+    g.globalAlpha = 1;
+    g.strokeStyle = k === 0 ? 'rgba(' + col + ',' + (0.4 + vb * 0.4).toFixed(2) + ')' : 'rgba(215,205,255,' + ((k === hring ? 0.3 : 0.09) + vb * 0.08).toFixed(2) + ')';
+    g.lineWidth = (k === 0 || k === hring ? 1.3 : 1) * dpr;
+    g.beginPath(); g.ellipse(cx, cy, r * S, r * S * sT, 0, 0, TD_TAU); g.stroke();
   });
-  q.forEach(p => {
-    const r = (0.7 + 1.9 * p.b * (0.4 + p.d)) * dpr;
-    g.fillStyle = p.b >= 1 ? 'rgba(255,255,255,' + (0.55 + 0.4 * p.d).toFixed(2) + ')' : 'rgba(' + col + ',' + Math.min(1, (0.25 + 0.6 * p.d + n.pulse * 0.3)).toFixed(2) + ')';
-    g.beginPath(); g.arc(p.x, p.y, r, 0, 6.2832); g.fill();
+  // dust belts: ambient only, drawn behind and in front of the core
+  const dustPass = front => {
+    gal.dust.forEach(p => {
+      const a = p.th + n.t * p.w + n.yaw, sn = Math.sin(a), d = sn * cT;
+      if ((d >= 0) !== front) return;
+      g.globalAlpha = p.a * (0.5 + 0.5 * (d + 1) / 2);
+      g.fillStyle = p.warm ? '#d8c58c' : '#b9a8ff';
+      g.fillRect(cx + Math.cos(a) * p.r * S, cy + (sn * p.r + p.z) * sT * S, p.s * dpr, p.s * dpr);
+    });
+    g.globalAlpha = 1;
+  };
+  // stars
+  const items = [];
+  n.nodes.forEach(nd => {
+    const q = P(TD_R[nd.ring] + nd.off, nd.th), dep = (q.d + 1) / 2;
+    let rad, rgb, hotc;
+    if (nd.kind === 'trade') { rad = (1.7 + Math.min(3.3, Math.sqrt(Math.abs(nd.pnl)) / 9)) * dpr; rgb = nd.pnl > 0 ? '110,240,175' : (nd.pnl < 0 ? '255,110,110' : '205,200,235'); hotc = nd.pnl > 0 ? '#eafff5' : (nd.pnl < 0 ? '#ffe6e6' : '#f1eefb'); }
+    else { rad = (nd.e.a ? 4.2 : 3.4) * dpr; rgb = '240,180,70'; hotc = '#ffe9b8'; }
+    items.push({nd: nd, x: q.x, y: q.y, d: q.d, dep: dep, rad: rad * (0.8 + dep * 0.4), rgb: rgb, hot: hotc});
   });
+  items.sort((a, b) => a.d - b.d);
+  const hit = [], hvId = n.hover;
+  const drawStar = o => {
+    const big = o.nd.id === hvId ? 1.5 : 1, sz = o.rad * 8 * big;
+    g.globalAlpha = (0.55 + 0.45 * o.dep);
+    g.drawImage(tdSprite(o.rgb), o.x - sz / 2, o.y - sz / 2, sz, sz);
+    g.globalAlpha = 0.75 + 0.25 * o.dep;
+    g.fillStyle = o.hot;
+    g.beginPath();
+    if (o.nd.kind === 'news') { const r = o.rad * 0.9; g.moveTo(o.x, o.y - r); g.lineTo(o.x + r, o.y); g.lineTo(o.x, o.y + r); g.lineTo(o.x - r, o.y); g.closePath(); }
+    else g.arc(o.x, o.y, o.rad * 0.62, 0, TD_TAU);
+    g.fill();
+    g.globalAlpha = 1;
+    hit.push({x: o.x, y: o.y, r: Math.max(o.rad * 1.6, 9 * dpr), nd: o.nd});
+  };
+  // now marker on the today orbit
+  const rg = n.ring || {mod: 0, weekend: true, events: []};
+  dustPass(false);
+  items.filter(o => o.d < 0).forEach(drawStar);
+  // core: a small wire globe that carries the voice
+  const cr = (Math.min(w, h) * 0.034 + n.pulse * 5 * dpr) * (1 + vb * 0.3);
+  if (vm !== 'idle') {
+    for (let i = 0; i < 3; i++) {
+      const ph = (n.t * 0.7 + i / 3) % 1, rr = cr + ph * (TD_R[5] * S - cr);
+      g.strokeStyle = 'rgba(' + col + ',' + ((1 - ph) * (0.12 + vb * 0.5)).toFixed(3) + ')'; g.lineWidth = dpr;
+      g.beginPath(); g.ellipse(cx, cy, rr, rr * sT, 0, 0, TD_TAU); g.stroke();
+    }
+  }
+  const gl = cr * (5 + vb * 3);
+  g.globalAlpha = 0.5 + vb * 0.4; g.drawImage(tdSprite(col), cx - gl, cy - gl, gl * 2, gl * 2); g.globalAlpha = 1;
+  g.fillStyle = 'rgba(8,6,16,0.85)'; g.beginPath(); g.arc(cx, cy, cr, 0, TD_TAU); g.fill();
+  g.strokeStyle = 'rgba(' + col + ',0.95)'; g.lineWidth = 1.2 * dpr; g.beginPath(); g.arc(cx, cy, cr, 0, TD_TAU); g.stroke();
+  g.lineWidth = 0.8 * dpr; g.strokeStyle = 'rgba(235,228,255,0.7)';
+  [0, 1, 2].forEach(k => { g.beginPath(); g.ellipse(cx, cy, Math.abs(Math.cos(n.yaw * 1.5 + k * 1.0472)) * cr, cr, 0, 0, TD_TAU); g.stroke(); });
+  g.beginPath(); g.ellipse(cx, cy, cr, cr * 0.3, 0, 0, TD_TAU); g.stroke();
+  const mono = (10 * dpr) + 'px monospace';
+  g.textAlign = 'left';
+  hit.push({x: cx, y: cy, r: Math.max(cr * 1.5, 18 * dpr), nd: {kind: 'core', id: 'core'}});
+  items.filter(o => o.d >= 0).forEach(drawStar);
+  if (!rg.weekend && rg.mod >= 480 && rg.mod <= 960) {
+    const q = P(TD_R[0], tdDayAngle(rg.mod));
+    g.fillStyle = '#fff'; g.globalAlpha = 0.9; g.beginPath(); g.arc(q.x, q.y, 2.2 * dpr, 0, TD_TAU); g.fill();
+    g.globalAlpha = 0.35; g.strokeStyle = '#fff'; g.lineWidth = dpr; g.beginPath(); g.arc(q.x, q.y, 6 * dpr, 0, TD_TAU); g.stroke(); g.globalAlpha = 1;
+  }
+  dustPass(true);
+  // hover + tooltip
+  n.hit = hit; let found = null;
+  if (n.mx !== null) {
+    let best = 1e9;
+    hit.forEach(hh => { const d = Math.hypot(hh.x - n.mx, hh.y - n.my); if (d <= hh.r && d < best) { best = d; found = hh; } });
+  }
+  n.hover = found ? found.nd.id : '';
+  const cur = found ? 'pointer' : (n.drag ? 'grabbing' : 'grab');
+  if (c.style.cursor !== cur) c.style.cursor = cur;
+  if (found) {
+    const lines = found.nd.kind === 'core' ? ['NOVA', 'click the core to talk'] : tdNodeLines(found.nd);
+    g.font = mono; g.textAlign = 'left'; g.textBaseline = 'middle';
+    const pad = 9 * dpr, lh = 15 * dpr;
+    const tw = Math.max.apply(null, lines.map(l => g.measureText(l).width)) + pad * 2, th2 = lines.length * lh + pad * 2 - 4 * dpr;
+    let bx = found.x + 16 * dpr, by = found.y - th2 - 10 * dpr;
+    if (bx + tw > w - 4 * dpr) bx = found.x - tw - 16 * dpr;
+    if (by < 4 * dpr) by = found.y + 16 * dpr;
+    g.fillStyle = 'rgba(12,10,22,0.96)'; g.strokeStyle = 'rgba(167,139,250,0.45)'; g.lineWidth = dpr;
+    g.beginPath(); g.rect(bx, by, tw, th2); g.fill(); g.stroke();
+    lines.forEach((l, i) => { g.fillStyle = i === 0 ? '#ece8fa' : 'rgba(235,232,244,0.68)'; g.fillText(l, bx + pad, by + pad + i * lh + 2 * dpr); });
+  }
   if (n.paused) { n.run = false; return; }
   requestAnimationFrame(tdNetFrame);
 }
 function tdNetStart() {
   if (_tdNet.run) return;
-  if (!_tdNet.pts) tdNetBuild();
   _tdNet.run = true; _tdNet.last = 0;
   requestAnimationFrame(tdNetFrame);
 }
 function tdNetPulse() { _tdNet.pulse = 0.8; }
+// ════════ STATUS RING: the core is an instrument, not decoration ════════
+// Ring = the working morning (08:00 to 12:00 ET). Core colour = your own rules guard.
+// Ticks = today's high-impact news. Everything here comes from data the page already loaded.
+function tdOrbEvents() {
+  const cal = window._tdCal, n = tdNy();
+  if (!cal || !Array.isArray(cal.items)) return [];
+  return cal.items.filter(i => i.importance === 'high' && String(i.time_et || '').slice(0, 10) === n.date)
+    .map(i => { const t = String(i.time_et).slice(11, 16), h = parseInt(t.slice(0, 2), 10), mi = parseInt(t.slice(3, 5), 10);
+      return {m: (isNaN(h) || isNaN(mi) || t === '00:00') ? -1 : h * 60 + mi, title: String(i.title || ''), a: TD_TIER_A.test(String(i.title || ''))}; })
+    .filter(e => e.m >= 0).sort((a, b) => a.m - b.m);
+}
+function tdOrbData() {
+  const n = tdNy(), weekend = n.weekday === 'Saturday' || n.weekday === 'Sunday';
+  _tdNet.ring = {mod: n.mod, weekend: weekend, events: tdOrbEvents()};
+  _tdNet.nodes = tdBuildNodes();
+  const c = document.getElementById('tdCoreCanvas');
+  if (c) { const tt = _tdNet.nodes.filter(x => x.kind === 'trade' && x.ring === 0).length, mm = _tdNet.nodes.filter(x => x.kind === 'trade').length; c.setAttribute('aria-label', 'NOVA core: ' + tt + ' trades today, ' + mm + ' trades in your journal, ' + _tdNet.ring.events.length + ' high-impact news events today. Drag to spin, click the core to talk.'); }
+}
+function tdOrbLine() {
+  const n = tdNy();
+  if (n.weekday === 'Saturday' || n.weekday === 'Sunday') return 'Weekend · markets closed';
+  const cur = TD_BLOCKS.find(b => n.mod >= b.s && n.mod < b.e) || TD_BLOCKS[0];
+  const parts = [cur.n];
+  if (_tdGuard.limit) parts.push(_tdGuard.losses + ' of ' + _tdGuard.limit + ' losses');
+  else if (_tdGuard.state) parts.push(_tdGuard.state);
+  const next = tdOrbEvents().find(e => e.m >= n.mod);
+  if (next) { const d = next.m - n.mod; parts.push(next.title.slice(0, 22) + (d <= 180 ? ' in ' + d + ' min' : ' at ' + tdFmt(next.m))); }
+  return parts.join(' · ');
+}
+function tdOrbHold() { return _tdNet.hold && Date.now() < _tdNet.hold; }
+function tdOrbRefreshLine() {
+  if (_tdNet.vm !== 'idle' || _tdNet.state !== 'idle' || tdOrbHold()) return;
+  const sub = document.getElementById('tdOrbSub'), t = tdOrbLine();
+  if (sub && sub.textContent !== t) sub.textContent = t;
+}
+// ════════ VOICE: the core reacts while you talk and while NOVA answers ════════
+var _tdVoiceTimer = 0;
+function tdVoiceOrb(mode, level) {
+  _tdNet.vm = mode;
+  _tdNet.vt = mode === 'idle' ? 0 : Math.max(0, Math.min(1, level || 0));
+  if (mode !== 'idle') tdNetStart();
+  const sub = document.getElementById('tdOrbSub');
+  if (sub && mode !== 'idle') { clearTimeout(_tdVoiceTimer); }
+  const names = {listening: 'listening', thinking: 'thinking', speaking: 'speaking', idle: ''};
+  const st = document.getElementById('tdStatus');
+  if (st && names[mode]) st.setAttribute('data-voice', names[mode]); else if (st) st.removeAttribute('data-voice');
+  const btn = document.getElementById('tdVoice');
+  if (btn) btn.textContent = mode === 'listening' ? 'Stop listening' : 'Start voice';
+}
+function tdVoiceText(text) {
+  const sub = document.getElementById('tdOrbSub');
+  if (sub && text) { sub.textContent = text; _tdNet.hold = Date.now() + 8000; }
+}
+function tdVoiceReply(text, isErr) {
+  const el = document.getElementById('tdAnswer');
+  if (!el) return;
+  el.textContent = String(text || '').slice(0, 900);
+  el.className = 'hud-ans' + (isErr ? ' err' : '');
+  el.hidden = !text;
+}
+function tdOrbWire() {
+  const c = document.getElementById('tdCoreCanvas');
+  if (!c || c.getAttribute('data-wired')) return;
+  c.setAttribute('data-wired', '1');
+  const pos = ev => { const r = c.getBoundingClientRect(); return {x: (ev.clientX - r.left) * (c.width / Math.max(1, r.width)), y: (ev.clientY - r.top) * (c.height / Math.max(1, r.height))}; };
+  c.addEventListener('pointermove', ev => {
+    const p = pos(ev), n = _tdNet;
+    n.mx = p.x; n.my = p.y;
+    if (n.drag) {
+      const dx = ev.clientX - n.drag.x, dy = ev.clientY - n.drag.y, now = ev.timeStamp;
+      n.drag.moved += Math.abs(dx) + Math.abs(dy);
+      n.yaw += dx * 0.008; n.pitch = Math.max(-0.7, Math.min(0.7, n.pitch + dy * 0.006));
+      const dt = Math.max(8, now - n.drag.t);
+      n.vy = Math.max(-6, Math.min(6, (dx * 0.008) / (dt / 1000)));
+      n.drag.x = ev.clientX; n.drag.y = ev.clientY; n.drag.t = now;
+    }
+    tdNetStart();
+  });
+  c.addEventListener('pointerleave', () => { if (!_tdNet.drag) { _tdNet.mx = null; _tdNet.my = null; tdNetStart(); } });
+  c.addEventListener('pointerdown', ev => {
+    try { c.setPointerCapture(ev.pointerId); } catch (e) { /* capture is optional */ }
+    _tdNet.drag = {x: ev.clientX, y: ev.clientY, t: ev.timeStamp, t0: ev.timeStamp, moved: 0};
+    _tdNet.vy = 0; c.classList.add('grab'); tdNetStart();
+  });
+  const end = ev => {
+    const d = _tdNet.drag; _tdNet.drag = null; c.classList.remove('grab');
+    if (ev.type === 'pointercancel' || !d) return;
+    if (d.moved < 6 && ev.timeStamp - d.t0 < 500) {
+      tdNetPulse();
+      const hv = _tdNet.hit.find(hh => hh.nd.id === _tdNet.hover);
+      if (hv && hv.nd.kind === 'core') { const m = document.getElementById('voiceMic'); if (m && !m.disabled) m.click(); }
+      else if (hv && hv.nd.kind === 'trade') { tdGo('journal'); if (typeof switchJournalView === 'function') switchJournalView('trades'); }
+      else if (hv && hv.nd.kind === 'news') tdGo('news');
+    }
+  };
+  c.addEventListener('pointerup', end);
+  c.addEventListener('pointercancel', end);
+}
+function tdVoiceWire() {
+  const vs = document.getElementById('voiceState'), vt = document.getElementById('voiceTranscript');
+  if (typeof MutationObserver === 'undefined') return;
+  if (vs) new MutationObserver(() => {
+    const t = (vs.textContent || '').trim();
+    if (t === 'Listening') { tdVoiceReply('', false); }
+    else if (t === 'Transcribing' || t === 'Understanding') tdVoiceOrb('thinking', 0.3);
+    else if (!(typeof _voiceIsSpeaking === 'function' && _voiceIsSpeaking())) {
+      tdVoiceOrb('idle', 0);
+      clearTimeout(_tdVoiceTimer);
+      _tdVoiceTimer = setTimeout(() => { if (_tdNet.vm === 'idle') tdSetState(_tdNet.state); }, 8000);
+    }
+  }).observe(vs, {childList: true, characterData: true, subtree: true});
+  if (vt) new MutationObserver(() => tdVoiceText((vt.textContent || '').trim())).observe(vt, {childList: true, characterData: true, subtree: true});
+}
 // ════════ SKILLS: each button runs something on data the page already has ════════
 var _tdSkill = '';
 var _tdGuard = {state: '', cls: ''};
@@ -682,8 +947,7 @@ async function tdSubmit(ev) {
   const model = v('tdSetup');
   const body = {ticker: v('tdTicker'), direction: v('tdDir'), trade_mode: v('tdMode'), notes: v('tdNotes').trim(),
     protocol: model === 'IFVG' ? 'IFVG' : (model === 'POWELL_10AM' ? '10 AM reversal' : (model === 'OTE' ? 'OTE' : '')),
-    // IFVG is not on the journal's approved live-model list, so it travels as the protocol label only.
-    setup_type: (model === 'POWELL_10AM' || model === 'OTE') ? model : ''};
+    setup_type: (model === 'POWELL_10AM' || model === 'OTE' || model === 'IFVG') ? model : ''};
   ['Entry:entry_price', 'Exit:exit_price', 'Stop:stop', 'Target:tp1', 'Pnl:realized_pnl'].forEach(p => {
     const parts = p.split(':'); const val = v('td' + parts[0]);
     if (val !== '') body[parts[1]] = Number(val);
@@ -726,6 +990,8 @@ async function tdSubmit(ev) {
   const sp = document.getElementById('tdSkillPanel');
   if (sp) { sp.addEventListener('click', tdSkillClick); sp.addEventListener('input', () => { if (_tdSkill === 'check') tdCheckEval(); }); sp.addEventListener('change', () => { if (_tdSkill === 'check') tdCheckEval(); }); }
   on('tdSkAll', () => tdGo('dashboard'));
+  tdVoiceWire();
+  tdOrbWire();
   const nav = document.getElementById('tdNav');
   if (nav) nav.addEventListener('click', ev => { const b = ev.target.closest('button[data-go]'); if (b) tdGo(b.getAttribute('data-go')); });
   on('tdPause', () => { _tdNet.paused = !_tdNet.paused; setText('tdPause', _tdNet.paused ? 'Resume motion' : 'Pause motion'); if (!_tdNet.paused) tdNetStart(); });

@@ -54,6 +54,10 @@ html:not([data-theme="light"]) body{
 .tab-btn.active{color:#c4b5fd}
 .mc-brand i{color:#a78bfa}
 
+/* Today: the orb is the voice display. The floating voice panel only appears when
+   there is an action to confirm. */
+.app-shell:has(#page-today.active) .voice-hud:not(:has(#voiceConfirmCard:not([hidden]))){display:none!important}
+
 /* Today: the command center fills the screen. The old shell steps aside. */
 .app-shell:has(#page-today.active) .sidebar,
 .app-shell:has(#page-today.active) .mc-topbar,
