@@ -2851,7 +2851,7 @@ function _voiceSetState(text) {
 function _voiceSyncMic() {
   if (!voiceMic) return;
   voiceMic.disabled = !_voiceSttConfigured || _niBusy;
-  voiceMic.title = _voiceSttConfigured ? 'Voice command · Ctrl+Shift+Space' : 'Voice needs OPENAI_API_KEY on the server';
+  voiceMic.title = _voiceSttConfigured ? 'Voice command: tap to start, tap again to stop' : 'Voice needs OPENAI_API_KEY on the server';
 }
 
 async function voiceRefreshConfig() {

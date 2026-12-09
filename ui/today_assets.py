@@ -151,13 +151,25 @@ TODAY_CSS = '''
 .hud-link{border:0;background:none;min-height:30px;padding:2px 2px;color:var(--hud-text);font-weight:600}
 .hud-voice{justify-content:center;background:rgba(var(--hud-core),.14);border-color:rgba(var(--hud-core),.55)}
 .hud-voice[disabled]{opacity:.5;cursor:default}
+.hud-dock .hud-mic{position:relative;flex:none;width:38px;min-width:38px;height:38px;min-height:38px;border-radius:50%;border:1px solid var(--hud-line);background:rgba(255,255,255,.04);color:var(--hud-text);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
+.hud-mic:hover{border-color:rgba(var(--hud-core),.8);background:rgba(var(--hud-core),.14)}
+.hud-mic[disabled]{opacity:.4;cursor:default}
+.hud-mic svg{display:block;width:18px;height:18px;flex:none}
+.hud-mic .hud-mic-stop{display:none;width:12px;height:12px;min-width:12px;flex:none;border-radius:2px;background:currentColor}
+.hud-mic[data-state="listening"]{color:#ff8a8a;border-color:rgba(255,110,110,.85);background:rgba(255,110,110,.14);animation:hudMicPulse 1.4s ease-in-out infinite}
+.hud-mic[data-state="listening"] svg{display:none}
+.hud-mic[data-state="listening"] .hud-mic-stop{display:block}
+.hud-mic[data-state="thinking"],.hud-mic[data-state="speaking"]{border-color:rgba(var(--hud-core),.8);color:rgb(var(--hud-core))}
+@keyframes hudMicPulse{0%,100%{box-shadow:0 0 0 0 rgba(255,110,110,.4)}50%{box-shadow:0 0 0 8px rgba(255,110,110,0)}}
+@media (prefers-reduced-motion:reduce){.hud-mic[data-state="listening"]{animation:none}}
+.hud-vnote{margin-top:6px;text-align:center}
 .hud-dock{display:flex;align-items:center;gap:10px;margin-top:14px;padding:8px 12px;border:1px solid var(--hud-line);border-radius:8px;background:rgba(255,255,255,.03)}
 .hud-dock span{color:var(--hud-mute);font-size:14px}
 .hud-dock input{flex:1;min-width:0;min-height:34px;background:transparent;border:0;color:var(--hud-text);font:inherit;font-size:13.5px}
 .hud-dock input::placeholder{color:var(--hud-dim)}
 .hud-dock input:focus{outline:none}
 .hud-dock:focus-within{border-color:rgba(var(--hud-core),.7)}
-.hud-dock button{min-height:32px;padding:4px 16px;border-radius:6px;border:1px solid rgba(var(--hud-core),.55);background:rgba(var(--hud-core),.16);color:var(--hud-text);font-weight:600;font-size:12px;cursor:pointer}
+.hud-dock button:not(.hud-mic){min-height:32px;padding:4px 16px;border-radius:6px;border:1px solid rgba(var(--hud-core),.55);background:rgba(var(--hud-core),.16);color:var(--hud-text);font-weight:600;font-size:12px;cursor:pointer}
 @media(max-width:1100px){
   .hud-grid{grid-template-columns:1fr 1fr;min-height:0}
   .hud-stage{grid-column:1/-1;order:-1}
@@ -479,7 +491,9 @@ function tdVoiceSync() {
   if (!b) return;
   const off = !m || m.disabled;
   b.disabled = off;
-  setText('tdVoiceNote', off ? ((m && m.title) || 'Voice is not available') : 'Ctrl+Shift+Space also works');
+  const note = document.getElementById('tdVoiceNote');
+  if (note) { note.hidden = !off; note.textContent = off ? ((m && m.title) || 'Voice is not available') : ''; }
+  b.title = off ? ((m && m.title) || 'Voice is not available') : 'Talk to NOVA: tap to start, tap again to stop';
 }
 // ════════ THE CORE: a small galaxy of your trading ════════
 // Every bright star is one real trade. Each orbit is a stretch of time: the inner one is today by time of day,
@@ -730,7 +744,11 @@ function tdVoiceOrb(mode, level) {
   const st = document.getElementById('tdStatus');
   if (st && names[mode]) st.setAttribute('data-voice', names[mode]); else if (st) st.removeAttribute('data-voice');
   const btn = document.getElementById('tdVoice');
-  if (btn) btn.textContent = mode === 'listening' ? 'Stop listening' : 'Start voice';
+  if (btn) {
+    btn.setAttribute('data-state', mode);
+    btn.setAttribute('aria-pressed', mode === 'listening' ? 'true' : 'false');
+    btn.setAttribute('aria-label', mode === 'listening' ? 'Stop listening' : 'Talk to NOVA');
+  }
 }
 function tdVoiceText(text) {
   const sub = document.getElementById('tdOrbSub');
