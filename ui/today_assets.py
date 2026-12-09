@@ -564,7 +564,7 @@ function tdSprite(rgb) {
   if (_tdSpr[rgb]) return _tdSpr[rgb];
   const c = document.createElement('canvas'); c.width = 96; c.height = 96;
   const g = c.getContext('2d'), gr = g.createRadialGradient(48, 48, 0, 48, 48, 48);
-  gr.addColorStop(0, 'rgba(' + rgb + ',0.95)'); gr.addColorStop(0.16, 'rgba(' + rgb + ',0.5)'); gr.addColorStop(0.45, 'rgba(' + rgb + ',0.12)'); gr.addColorStop(1, 'rgba(' + rgb + ',0)');
+  gr.addColorStop(0, 'rgba(' + rgb + ',0.9)'); gr.addColorStop(0.25, 'rgba(' + rgb + ',0.35)'); gr.addColorStop(0.6, 'rgba(' + rgb + ',0.06)'); gr.addColorStop(1, 'rgba(' + rgb + ',0)');
   g.fillStyle = gr; g.fillRect(0, 0, 96, 96);
   _tdSpr[rgb] = c;
   return c;
@@ -572,9 +572,14 @@ function tdSprite(rgb) {
 function tdNetFrame(ts) {
   const n = _tdNet, c = document.getElementById('tdCoreCanvas'), page = document.getElementById('page-today');
   if (!c || !page || !page.classList.contains('active') || document.hidden) { n.run = false; return; }
-  const dpr = Math.min(window.devicePixelRatio || 1, 3), rc = c.getBoundingClientRect();
-  const w = Math.max(1, Math.round(rc.width * dpr)), h = Math.max(1, Math.round(rc.height * dpr));
-  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  // Pixel-exact canvas: one canvas pixel = one screen pixel. The box it sits in can land on a
+  // fractional position (e.g. top 107.14px, height 541.1px); left alone, the browser would stretch
+  // the whole picture by a fraction of a pixel and everything in it would look soft.
+  const dpr = Math.min(window.devicePixelRatio || 1, 3), pr = (c.parentElement || c).getBoundingClientRect();
+  const w = Math.max(1, Math.floor(pr.width * dpr)), h = Math.max(1, Math.floor(pr.height * dpr));
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; c.style.width = (w / dpr) + 'px'; c.style.height = (h / dpr) + 'px'; }
+  const tf = 'translate(' + (Math.round(pr.left * dpr) / dpr - pr.left).toFixed(3) + 'px,' + (Math.round(pr.top * dpr) / dpr - pr.top).toFixed(3) + 'px)';
+  if (n.tf !== tf) { n.tf = tf; c.style.transform = tf; }
   const g = c.getContext('2d');
   if (!g) { n.run = false; return; }
   const dt = n.last ? Math.min(0.05, (ts - n.last) / 1000) : 0; n.last = ts; n.t += dt;
@@ -625,14 +630,14 @@ function tdNetFrame(ts) {
   items.sort((a, b) => a.d - b.d);
   const hit = [], hvId = n.hover;
   const drawStar = o => {
-    const big = o.nd.id === hvId ? 1.5 : 1, sz = o.rad * 7 * big;
-    g.globalAlpha = (0.7 + 0.3 * o.dep);
+    const big = o.nd.id === hvId ? 1.5 : 1, sz = o.rad * 4.2 * big;
+    g.globalAlpha = (0.45 + 0.25 * o.dep);
     g.drawImage(tdSprite(o.rgb), o.x - sz / 2, o.y - sz / 2, sz, sz);
-    g.globalAlpha = 0.75 + 0.25 * o.dep;
+    g.globalAlpha = 0.85 + 0.15 * o.dep;
     g.fillStyle = o.hot;
     g.beginPath();
     if (o.nd.kind === 'news') { const r = o.rad * 0.9; g.moveTo(o.x, o.y - r); g.lineTo(o.x + r, o.y); g.lineTo(o.x, o.y + r); g.lineTo(o.x - r, o.y); g.closePath(); }
-    else g.arc(o.x, o.y, o.rad * 0.78, 0, TD_TAU);
+    else g.arc(o.x, o.y, o.rad * 0.72, 0, TD_TAU);
     g.fill();
     g.globalAlpha = 1;
     hit.push({x: o.x, y: o.y, r: Math.max(o.rad * 1.6, 9 * dpr), nd: o.nd});
@@ -650,7 +655,7 @@ function tdNetFrame(ts) {
       g.beginPath(); g.ellipse(cx, cy, rr, rr * sT, 0, 0, TD_TAU); g.stroke();
     }
   }
-  const gl = cr * (5 + vb * 3);
+  const gl = cr * (3.2 + vb * 3);
   g.globalAlpha = 0.5 + vb * 0.4; g.drawImage(tdSprite(col), cx - gl, cy - gl, gl * 2, gl * 2); g.globalAlpha = 1;
   g.fillStyle = 'rgba(8,6,16,0.85)'; g.beginPath(); g.arc(cx, cy, cr, 0, TD_TAU); g.fill();
   g.strokeStyle = 'rgba(' + col + ',0.95)'; g.lineWidth = 1.2 * dpr; g.beginPath(); g.arc(cx, cy, cr, 0, TD_TAU); g.stroke();

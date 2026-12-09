@@ -5,7 +5,9 @@ import uuid
 
 from core.state import (
     load_risk_state, load_assistant_state, save_assistant_state, load_alert_history,
+    load_journal, load_journal_workspace, with_journal_trading_dates,
 )
+from services.journal_context import journal_context
 from intelligence.gateway import request_intelligence
 from intelligence.research_notes import retrieve_research_notes
 from engines.engines import (
@@ -160,6 +162,16 @@ def _summarize_system_context_parts() -> tuple[str, list[str]]:
         except Exception:
             calendar_line = ''
 
+    # The user's own journal (read-only), so "how many losses do I have today?" has an answer.
+    journal_line = ''
+    try:
+        journal_line = journal_context(with_journal_trading_dates(load_journal()),
+                                       (load_journal_workspace() or {}).get('system') or {})
+        if journal_line:
+            context_sources.append('journal')
+    except Exception:
+        journal_line = ''
+
     cached_context = (
         f"Session: {risk.get('nova_session') or risk.get('donna_session')}\n"
         f"Macro Risk: {risk.get('macro_risk')}\n"
@@ -186,7 +198,8 @@ def _summarize_system_context_parts() -> tuple[str, list[str]]:
     syn_line_s  = f'\n{syn_line}'  if syn_line  else ''
     scanner_line_s = f'\n{scanner_line}' if scanner_line else ''
     calendar_line_s = f'\n{calendar_line}' if calendar_line else ''
-    context = f"{reality_line}{cross_line}{struct_line}{part_line}{liq_line_s}{mem_line_s}{syn_line_s}{scanner_line_s}{calendar_line_s}\n\n{cached_context}"
+    journal_block = f'{journal_line}\n\n' if journal_line else ''
+    context = f"{journal_block}{reality_line}{cross_line}{struct_line}{part_line}{liq_line_s}{mem_line_s}{syn_line_s}{scanner_line_s}{calendar_line_s}\n\n{cached_context}"
     return context, context_sources
 
 

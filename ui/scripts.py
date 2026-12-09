@@ -2436,6 +2436,7 @@ const NI_SOURCES = [
 
 const NI_CONTEXT_NAMES = {
   session_risk:     'Session & risk posture',
+  journal:          'Your journal',
   market_reality:   'Market reality',
   market_structure: 'Market structure',
   liquidity:        'Liquidity',
