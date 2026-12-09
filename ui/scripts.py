@@ -2436,6 +2436,7 @@ const NI_SOURCES = [
 
 const NI_CONTEXT_NAMES = {
   session_risk:     'Session & risk posture',
+  journal:          'Your journal',
   market_reality:   'Market reality',
   market_structure: 'Market structure',
   liquidity:        'Liquidity',
@@ -2987,8 +2988,26 @@ function _voiceSummary(intent) {
   return '';
 }
 
+// Spoken setup names -> the journal's model codes ("ten am reversal" -> POWELL_10AM).
+// Anything unrecognised is kept as words in the notes, never sent as a model it isn't.
+function _voiceSetupCode(raw) {
+  const t = ' ' + String(raw || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+  if (t.trim() === '') return '';
+  if (t.includes(' ifvg ') || t.includes('inverse fair value') || t.includes('inversion fair value') || t.includes('inverted fair value')) return 'IFVG';
+  if (t.includes(' ote ') || t.includes('optimal trade')) return 'OTE';
+  if (t.includes('reversal') || t.includes('powell') || t.includes(' 10am ') || t.includes(' 10 am ') || t.includes(' ten am ') || t.includes(' ten a m ') || t.includes(' 10 a m ')) return 'POWELL_10AM';
+  if (t.includes(' klr ')) return 'KLR';
+  if (t.includes(' orb ') || t.includes('opening range')) return 'ORB';
+  return '';
+}
+
 function _voiceRenderConfirmation(intent) {
   _voiceIntent = intent;
+  if (intent.intent === 'log_trade' && intent.data && intent.data.setup) {
+    intent.setupCode = _voiceSetupCode(intent.data.setup);
+    if (intent.setupCode) intent.data.setup = intent.setupCode === 'POWELL_10AM' ? '10 AM reversal' : intent.setupCode;
+    else intent.data.setup = intent.data.setup + ' (not a known setup: saved in notes, untagged)';
+  }
   voiceFields.textContent = '';
   Object.entries(intent.data || {}).filter(([, value]) => value !== '' && value !== null).forEach(([key, value]) => {
     const field = niEl('div', 'voice-field');
@@ -3357,8 +3376,9 @@ async function voiceConfirmAction() {
     payload = {
       ticker:d.instrument, direction:d.direction, entry_price:d.entry, exit_price:d.exit,
       size:d.size, trade_date:d.trade_date, entry_time:d.entry_time, exit_time:d.exit_time,
-      realized_pnl:d.realized_pnl, outcome:d.outcome, setup_type:d.setup, notes:d.notes,
+      realized_pnl:d.realized_pnl, outcome:d.outcome, setup_type:intent.setupCode || '', notes:d.notes,
     };
+    if (d.setup && !intent.setupCode) payload.notes = [d.notes, 'Setup said: ' + String(d.setup).replace(' (not a known setup: saved in notes, untagged)', '')].filter(Boolean).join(' · ');
     if (d.trade_date) payload.trade_date_explicit = true;
   } else if (intent.intent === 'add_reflection') {
     route = '/journal/workspace/reflections';
@@ -3397,8 +3417,10 @@ function voiceEditAction() {
     setValue('jTicker',d.instrument);setValue('jEntry',d.entry);setValue('jExit',d.exit);setValue('jSize',d.size);
     setValue('jDate',d.trade_date);setValue('jEntryTime',d.entry_time);setValue('jExitTime',d.exit_time);
     const voiceDate=document.getElementById('jDate');if(voiceDate)voiceDate.dataset.explicit=d.trade_date?'true':'false';
-    setValue('jRealizedPnl',d.realized_pnl);setValue('jSetup',d.setup);setValue('jNotes',d.notes);
+    setValue('jRealizedPnl',d.realized_pnl);setValue('jSetup',intent.setupCode || '');setValue('jNotes',d.notes);
     if (d.direction) setDir(d.direction);if(d.outcome) setOutcome(d.outcome);setTradeMode('LIVE');
+    const vChips = document.getElementById('jSetupChips'); if (vChips) vChips.setAttribute('data-picked', intent.setupCode ? '1' : '0');
+    if (typeof syncSetupChips === 'function') syncSetupChips();
     setText('jModalTitle','LOG TRADE');setText('jSubmitBtn','LOG TRADE');openJModal();
   } else if (intent.intent === 'add_reflection') {
     _voiceNavigate({page:'journal',journal_tab:'reflections'});
