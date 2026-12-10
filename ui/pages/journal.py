@@ -43,7 +43,18 @@ behavioralAnalyticsGrid, emotionalAnalyticsGrid). The ones the approved
 composition no longer surfaces are kept in a hidden legacy container rather
 than deleted, so renderSignalFeed() and the analytics renderer keep writing
 successfully while the visible page follows the approved design.
+
+SIMPLIFY (Pedro, 2026-12-10)
+The work tabs come from ui/simplify.py: Trade Log (default), Stats, Notes.
+Notes is one tab holding the Pre-Market Plan, Reflections, Study Book and
+Goals & System panels behind a small segmented control (#jNotesSeg). The old
+Dashboard tab's panel (#jWorkView-dashboard) now sits under Stats inside a
+collapsed "More charts" disclosure (#jMoreCharts). Every tab button and panel
+id is still in the DOM; switchJournalView() maps 'plans', 'reflections',
+'studies', 'goals' and 'dashboard' onto the visible tabs.
 """
+from ui.simplify import journal_tabs_html, notes_segments_html
+
 JOURNAL_HTML = '''  <!-- ════════════════════ JOURNAL ════════════════════ -->
   <div class="page" id="page-journal">
     <div class="vstack">
@@ -58,22 +69,130 @@ JOURNAL_HTML = '''  <!-- ══════════════════�
           <span class="jn-conn connecting" id="jnIdentityStatus"><span class="d"></span>Connecting&hellip;</span>
           <span class="jn-ver">SERVER-SAVED JOURNAL</span>
         </div>
+        <button class="jn-action jn-import-btn" id="jImportOpen" type="button" aria-label="Import trades from a Tradovate CSV">Import trades</button>
         <button class="jn-action" id="jOpenModal" type="button" aria-label="Log a new trade">
           <span aria-hidden="true">+</span> Log Trade
         </button>
       </div>
 
       <div class="jn-work-tabs" role="tablist" aria-label="Journal workspaces">
-        <button class="active" id="jWorkTab-dashboard" data-jview="dashboard" type="button">Dashboard</button>
-        <button id="jWorkTab-plans" data-jview="plans" type="button">Pre-Market Plan</button>
-        <button id="jWorkTab-trades" data-jview="trades" type="button">Trade Log</button>
-        <button id="jWorkTab-stats" data-jview="stats" type="button">Stats</button>
-        <button id="jWorkTab-reflections" data-jview="reflections" type="button">Reflections</button>
-        <button id="jWorkTab-studies" data-jview="studies" type="button">Study Book</button>
-        <button id="jWorkTab-goals" data-jview="goals" type="button">Goals &amp; System</button>
+''' + journal_tabs_html() + '''
       </div>
+      <!-- NOTES: one tab for the plan, reflections, study book and goals. The
+           segmented control picks which existing panel shows (switchJournalView). -->
+      <div class="jn-notes-seg" id="jNotesSeg" role="group" aria-label="Notes" hidden>''' + notes_segments_html() + '''</div>
 
-      <section class="jn-work-view active" id="jWorkView-dashboard" data-jview-panel="dashboard">
+      <!-- 3. FILTER CHIPS -->
+      <section class="jn-work-view active" id="jWorkView-trades" data-jview-panel="trades">
+      <div class="jn-filters" id="jFilterBar" aria-label="Filter trades"></div>
+
+      <!-- 4. LEDGER + REVIEW -->
+      <div class="jn-main">
+
+        <!-- LEFT COLUMN -->
+        <div class="jn-left">
+          <section class="jn-ledger-wrap" aria-labelledby="jnLedgerTitle">
+            <h2 class="jn-sr-only" id="jnLedgerTitle">Trade ledger</h2>
+            <div class="jn-ledger-scroll">
+              <table class="jn-ledger" id="jnLedger">
+                <caption class="jn-sr-only">Closed trades. Use the arrow keys to move between rows and Enter or Space to open a trade in the review panel.</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Date &middot; Time</th>
+                    <th scope="col">Instr</th>
+                    <th scope="col">Dir</th>
+                    <th scope="col">Setup</th>
+                    <th scope="col" class="num">Result</th>
+                    <th scope="col" class="note">Note</th>
+                  </tr>
+                </thead>
+                <tbody id="jnLedgerBody">
+                  <tr><td colspan="6" class="jn-none">Loading trades&hellip;</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="jn-ledger-foot" id="jnLedgerFoot"></div>
+          </section>
+
+          <!-- DAILY P&L STRIP -->
+          <section class="jn-daily" aria-labelledby="jnDailyTitle">
+            <div class="jn-sec-head">
+              <h2 id="jnDailyTitle">Daily Net P&amp;L</h2>
+              <span class="meta" id="jnDailyMeta">&mdash;</span>
+            </div>
+            <div class="jn-dp-ctx" id="jnDailyCtx" style="display:none"></div>
+            <div class="jn-daily-chart" id="jnDaily"><div class="jn-none">&mdash;</div></div>
+            <div class="jn-bd-note" id="jnDailyNote" style="display:none"></div>
+          </section>
+        </div>
+
+        <!-- RIGHT COLUMN — REVIEW + SUPPORTING PERFORMANCE CONTEXT -->
+        <div class="jn-right">
+          <aside class="jn-review" id="jnReview" aria-labelledby="jnReviewTitle" aria-live="polite">
+            <h2 class="jn-sr-only" id="jnReviewTitle">Trade review</h2>
+            <div class="jn-review-inner" id="jnReviewInner">
+              <div class="jn-none jn-review-empty">Select a trade to review it.</div>
+            </div>
+          </aside>
+
+          <section class="jn-breakdown" aria-labelledby="jnBreakdownTitle">
+            <div class="jn-sec-head">
+              <h2 id="jnBreakdownTitle">Performance Breakdown</h2>
+              <span class="meta" id="jnBreakdownMeta">&mdash;</span>
+            </div>
+            <div class="jn-bd-grid">
+              <div class="jn-bd-block">
+                <h3>By Regime &mdash; Win Rate</h3>
+                <div class="jn-bars" id="jnByRegime"><div class="jn-none">&mdash;</div></div>
+              </div>
+              <div class="jn-bd-block">
+                <h3>By Session &mdash; Net P&amp;L</h3>
+                <div class="jn-bars" id="jnBySession"><div class="jn-none">&mdash;</div></div>
+              </div>
+              <div class="jn-bd-block">
+                <h3>By Direction</h3>
+                <div class="jn-bars" id="jnByDirection"><div class="jn-none">&mdash;</div></div>
+                <div class="jn-bd-note" id="jnByDirectionNote" style="display:none"></div>
+              </div>
+              <div class="jn-bd-block">
+                <h3>By Setup &mdash; Trades</h3>
+                <div class="jn-bars" id="jnBySetup"><div class="jn-none">&mdash;</div></div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+      </div>
+      </section>
+
+      <!-- STATS: GET /journal/stats, drawn by ui/journal_stats_assets.py (STATS_JS).
+           Does Pedro's own version of each setup make money, next to the
+           mechanical backtest, and under which conditions. Every number shows n. -->
+      <!-- Pipeline: the Decision Pipeline page is moved in here at load (ui/declutter.py) -->
+      <section class="jn-work-view" id="jWorkView-pipeline" data-jview-panel="pipeline"></section>
+
+      <section class="jn-work-view" id="jWorkView-stats" data-jview-panel="stats" aria-labelledby="jStatsTitle">
+        <div class="jn-workspace-head">
+          <div><div class="jn-kicker">Your judgment vs the rule</div><h2 id="jStatsTitle">Stats</h2></div>
+          <div class="jst-head-tools">
+            <div class="jst-book" role="group" aria-label="Book">
+              <button type="button" class="active" data-stats-book="LIVE" aria-pressed="true">Live</button>
+              <button type="button" data-stats-book="PAPER" aria-pressed="false">Paper</button>
+            </div>
+            <button type="button" class="jst-tv-btn" id="jStatsTvBtn">Show on my TradingView chart</button>
+          </div>
+        </div>
+        <div class="jst-tv-msg" id="jStatsTvMsg" aria-live="polite" hidden></div>
+        <div class="jst-meta" id="jStatsMeta" aria-live="polite"></div>
+        <div class="jst-body" id="jStatsBody"><div class="jn-none">Open this tab to load your stats&hellip;</div></div>
+      </section>
+
+      <!-- MORE CHARTS: the former Journal "Dashboard" tab (rail, equity curves,
+           cumulative P&L, heatmap, calendar). Collapsed under Stats so the tab
+           row stays short; switchJournalView('dashboard') opens it. -->
+      <details class="jn-morecharts" id="jMoreCharts" hidden>
+        <summary><span>More charts</span><small>equity curves, cumulative P&amp;L, calendar, heatmap</small></summary>
+      <section class="jn-work-view" id="jWorkView-dashboard" data-jview-panel="dashboard">
       <div class="jn-dashboard-toolbar" id="jDashboardControls" aria-label="Dashboard population"></div>
 
       <!-- 2. PERFORMANCE RAIL — compute_journal_stats() results.
@@ -171,108 +290,7 @@ JOURNAL_HTML = '''  <!-- ══════════════════�
         </div>
       </div>
       </section>
-
-      <!-- 3. FILTER CHIPS -->
-      <section class="jn-work-view" id="jWorkView-trades" data-jview-panel="trades">
-      <div class="jn-filters" id="jFilterBar" aria-label="Filter trades"></div>
-
-      <!-- 4. LEDGER + REVIEW -->
-      <div class="jn-main">
-
-        <!-- LEFT COLUMN -->
-        <div class="jn-left">
-          <section class="jn-ledger-wrap" aria-labelledby="jnLedgerTitle">
-            <h2 class="jn-sr-only" id="jnLedgerTitle">Trade ledger</h2>
-            <div class="jn-ledger-scroll">
-              <table class="jn-ledger" id="jnLedger">
-                <caption class="jn-sr-only">Closed trades. Use the arrow keys to move between rows and Enter or Space to open a trade in the review panel.</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Date &middot; Time</th>
-                    <th scope="col">Instr</th>
-                    <th scope="col">Dir</th>
-                    <th scope="col">Setup</th>
-                    <th scope="col" class="num">Result</th>
-                    <th scope="col" class="note">Note</th>
-                  </tr>
-                </thead>
-                <tbody id="jnLedgerBody">
-                  <tr><td colspan="6" class="jn-none">Loading trades&hellip;</td></tr>
-                </tbody>
-              </table>
-            </div>
-            <div class="jn-ledger-foot" id="jnLedgerFoot"></div>
-          </section>
-
-          <!-- DAILY P&L STRIP -->
-          <section class="jn-daily" aria-labelledby="jnDailyTitle">
-            <div class="jn-sec-head">
-              <h2 id="jnDailyTitle">Daily Net P&amp;L</h2>
-              <span class="meta" id="jnDailyMeta">&mdash;</span>
-            </div>
-            <div class="jn-dp-ctx" id="jnDailyCtx" style="display:none"></div>
-            <div class="jn-daily-chart" id="jnDaily"><div class="jn-none">&mdash;</div></div>
-            <div class="jn-bd-note" id="jnDailyNote" style="display:none"></div>
-          </section>
-        </div>
-
-        <!-- RIGHT COLUMN — REVIEW + SUPPORTING PERFORMANCE CONTEXT -->
-        <div class="jn-right">
-          <aside class="jn-review" id="jnReview" aria-labelledby="jnReviewTitle" aria-live="polite">
-            <h2 class="jn-sr-only" id="jnReviewTitle">Trade review</h2>
-            <div class="jn-review-inner" id="jnReviewInner">
-              <div class="jn-none jn-review-empty">Select a trade to review it.</div>
-            </div>
-          </aside>
-
-          <section class="jn-breakdown" aria-labelledby="jnBreakdownTitle">
-            <div class="jn-sec-head">
-              <h2 id="jnBreakdownTitle">Performance Breakdown</h2>
-              <span class="meta" id="jnBreakdownMeta">&mdash;</span>
-            </div>
-            <div class="jn-bd-grid">
-              <div class="jn-bd-block">
-                <h3>By Regime &mdash; Win Rate</h3>
-                <div class="jn-bars" id="jnByRegime"><div class="jn-none">&mdash;</div></div>
-              </div>
-              <div class="jn-bd-block">
-                <h3>By Session &mdash; Net P&amp;L</h3>
-                <div class="jn-bars" id="jnBySession"><div class="jn-none">&mdash;</div></div>
-              </div>
-              <div class="jn-bd-block">
-                <h3>By Direction</h3>
-                <div class="jn-bars" id="jnByDirection"><div class="jn-none">&mdash;</div></div>
-                <div class="jn-bd-note" id="jnByDirectionNote" style="display:none"></div>
-              </div>
-              <div class="jn-bd-block">
-                <h3>By Setup &mdash; Trades</h3>
-                <div class="jn-bars" id="jnBySetup"><div class="jn-none">&mdash;</div></div>
-              </div>
-            </div>
-          </section>
-        </div>
-
-      </div>
-      </section>
-
-      <!-- STATS: GET /journal/stats, drawn by ui/journal_stats_assets.py (STATS_JS).
-           Does Pedro's own version of each setup make money, next to the
-           mechanical backtest, and under which conditions. Every number shows n. -->
-      <section class="jn-work-view" id="jWorkView-stats" data-jview-panel="stats" aria-labelledby="jStatsTitle">
-        <div class="jn-workspace-head">
-          <div><div class="jn-kicker">Your judgment vs the rule</div><h2 id="jStatsTitle">Stats</h2></div>
-          <div class="jst-head-tools">
-            <div class="jst-book" role="group" aria-label="Book">
-              <button type="button" class="active" data-stats-book="LIVE" aria-pressed="true">Live</button>
-              <button type="button" data-stats-book="PAPER" aria-pressed="false">Paper</button>
-            </div>
-            <button type="button" class="jst-tv-btn" id="jStatsTvBtn">Show on my TradingView chart</button>
-          </div>
-        </div>
-        <div class="jst-tv-msg" id="jStatsTvMsg" aria-live="polite" hidden></div>
-        <div class="jst-meta" id="jStatsMeta" aria-live="polite"></div>
-        <div class="jst-body" id="jStatsBody"><div class="jn-none">Open this tab to load your stats&hellip;</div></div>
-      </section>
+      </details>
 
       <section class="jn-work-view" id="jWorkView-plans" data-jview-panel="plans">
         <div class="jn-workspace-head"><div><div class="jn-kicker">Before the bell</div><h2>Pre-Market Plans</h2></div><span>Link intent to execution</span></div>

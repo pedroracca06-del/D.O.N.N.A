@@ -25,6 +25,8 @@ Data honesty: every value shown comes from a real endpoint. When one is
 unavailable the card says so instead of guessing. The routine block times
 are defaults, labelled as such. The trading bot is not touched or read.
 """
+from ui.simplify import today_nav_html
+
 TODAY_HTML = '''  <!-- ════════════════════ TODAY ════════════════════ -->
   <div class="page active" id="page-today">
     <div class="vstack">
@@ -34,13 +36,7 @@ TODAY_HTML = '''  <!-- ═══════════════════
         <header class="hud-top">
           <div class="hud-brand"><b>NOVA</b><small>/ HOME</small><span>Your trading command center</span></div>
           <div class="hud-nav" id="tdNav" role="group" aria-label="Pages">
-            <button type="button" class="on" data-go="today" aria-current="page">Today</button>
-            <button type="button" data-go="dashboard">Overview</button>
-            <button type="button" data-go="journal">Journal</button>
-            <button type="button" data-go="pipeline">Pipeline</button>
-            <button type="button" data-go="news">News</button>
-            <button type="button" data-go="assistant">Intelligence</button>
-            <button type="button" data-go="settings">Settings</button>
+''' + today_nav_html() + '''
           </div>
           <div class="hud-clock" aria-label="New York time"><b id="tdClock">--:--</b><span id="tdDate">—</span></div>
         </header>
@@ -107,7 +103,7 @@ TODAY_HTML = '''  <!-- ═══════════════════
             </div>
             <button type="button" class="hud-link" id="tdSkAll">Browse all pages<i>↗</i></button>
 
-            <div class="cp-tv" id="tdTv" aria-label="TradingView companion">
+            <div class="cp-tv" id="tdTv" hidden aria-label="TradingView companion">
               <div class="hud-h">TradingView <small>your chart, read-only</small></div>
               <div class="cp-line" id="tdTvLine"><i class="cp-dot"></i><span>Checking your PC…</span></div>
               <div class="cp-note" id="tdTvNote" hidden aria-live="polite"></div>

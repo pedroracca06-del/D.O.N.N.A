@@ -76,8 +76,8 @@ def test_pine_escapes_labels_and_caps_rows():
     src = stats_to_pine(stats)
     assert 'Evil \\"quote\\" label' in src
     rows = {int(line.split(',')[2]) for line in src.splitlines() if line.strip().startswith('table.cell(')}
-    assert max(rows) <= 11 and len(rows) <= 12
-    assert 'table.new(position.top_right, 4, 12' in src
+    assert max(rows) <= 13 and len(rows) <= 14
+    assert 'table.new(position.top_right, 4, 14' in src
 
 
 def test_pine_header_date_and_book():
@@ -214,7 +214,8 @@ def test_save_edit_reset_and_event_are_wired():
 
 def test_stats_tab_follows_trade_log_and_switches():
     tabs = JOURNAL_HTML.split('class="jn-work-tabs"')[1].split('</div>')[0]
-    assert tabs.index('data-jview="trades"') < tabs.index('data-jview="stats"') < tabs.index('data-jview="reflections"')
+    # Simplify (2026-12-10): the visible tabs are Trade Log, Stats, Notes.
+    assert tabs.index('data-jview="trades"') < tabs.index('data-jview="stats"') < tabs.index('data-jview="notes"')
     assert 'id="jWorkView-stats"' in JOURNAL_HTML and 'id="jStatsTvBtn"' in JOURNAL_HTML
     assert "'trades','stats'," in DASHBOARD_SCRIPT
     assert "if (next === 'stats' && typeof jstOpen === 'function') jstOpen();" in DASHBOARD_SCRIPT

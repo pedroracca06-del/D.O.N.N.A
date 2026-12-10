@@ -100,3 +100,4 @@ nova_knowledge_core/TRANSCRIPTS_RAW/
 
 # local Universal Agent working folder
 .ua/
+companion/state/

@@ -121,6 +121,7 @@ from ui.html import DASHBOARD_HTML
 from ui.pocket_api import router as pocket_router
 from ui.stats_api import router as stats_router
 from ui.companion_api import router as companion_router
+from ui.import_api import router as import_router
 from intelligence.market_scanner import (
     XAI_API_KEY as SCANNER_API_KEY,
     claim_manual_run as claim_market_scan_run,
@@ -216,6 +217,7 @@ app.mount('/static', StaticFiles(directory=str(Path(__file__).parent / 'ui' / 's
 app.include_router(pocket_router)
 app.include_router(stats_router)
 app.include_router(companion_router)
+app.include_router(import_router)
 _sse_clients: list[asyncio.Queue] = []
 
 # ── Background loops ───────────────────────────────────────────
@@ -3426,8 +3428,9 @@ async def journal_workspace_screenshot_upload(request: Request):
 async def journal_import_preview(request: Request):
     """Parse a trades CSV and show what would be imported. Writes nothing.
 
-    The browser then sends each confirmed row to /journal/add, so the journal's
-    own validation still applies to every imported trade.
+    Reports the detected format (Tradovate Performance / Orders, TopstepX,
+    generic) and notes. POST /journal/import/commit (ui/import_api.py) then saves
+    the new rows through build_journal_trade(), the same path as /journal/add.
     """
     from services.trade_import import mark_duplicates, parse_trades_csv
     body = await request.json()
@@ -3437,12 +3440,33 @@ async def journal_import_preview(request: Request):
     parsed = parse_trades_csv(text)
     parsed['rows'] = mark_duplicates(parsed['rows'], load_journal())
     parsed['new_count'] = sum(1 for r in parsed['rows'] if not r['duplicate'])
+    parsed['duplicate_count'] = len(parsed['rows']) - parsed['new_count']
     return parsed
 
 
-@app.post('/journal/add')
-async def journal_add(request: Request):
-    body      = await request.json()
+def journal_trade_context() -> tuple[dict, dict]:
+    """Market context stamped on every logged trade (risk state + Harvey payload).
+
+    Read once per request; an import of many trades reuses one reading.
+    """
+    state = load_risk_state()
+    try:
+        harvey = build_harvey_payload()
+    except Exception:
+        harvey = {}
+    return state, harvey
+
+
+def build_journal_trade(body: dict, context: tuple[dict, dict] | None = None) -> dict:
+    """Validate a /journal/add body and return the trade record to store.
+
+    Shared by POST /journal/add and the CSV import (ui/import_api.py), so an
+    imported trade passes exactly the same checks and has exactly the same
+    shape as one logged by hand. Raises HTTPException(400) on invalid input.
+    Writes nothing.
+    """
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail='Send a JSON object')
     for f in ['ticker', 'direction']:
         if f not in body:
             raise HTTPException(status_code=400, detail=f'Missing field: {f}')
@@ -3500,11 +3524,7 @@ async def journal_add(request: Request):
     # Derive stored outcome from normalized pnl — guaranteed consistent
     outcome = 'WIN' if pnl > 0 else ('LOSS' if pnl < 0 else 'BREAKEVEN')
 
-    state  = load_risk_state()
-    try:
-        harvey = build_harvey_payload()
-    except Exception:
-        harvey = {}
+    state, harvey = context if context is not None else journal_trade_context()
     nq_pts = safe_float(state.get('market_snapshot', {}).get('NQ_SESSION_POINTS', 0))
 
     trade_date_raw = str(body.get('trade_date', '')).strip()
@@ -3601,7 +3621,13 @@ async def journal_add(request: Request):
     news_day = news_day_for(trade['trade_date'], get_calendar_payload)
     if news_day is not None:
         trade['news_day'] = news_day
+    return trade
 
+
+@app.post('/journal/add')
+async def journal_add(request: Request):
+    body = await request.json()
+    trade = build_journal_trade(body)
     trades = load_journal()
     trades.append(trade)
     save_journal(trades)

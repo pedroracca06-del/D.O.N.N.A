@@ -11,7 +11,7 @@ no strategy calls. Every label is escaped before it goes into a Pine string.
 """
 from __future__ import annotations
 
-MAX_ROWS = 12
+MAX_ROWS = 14
 COLUMNS = 4
 
 _BG = '#0e0b19'
@@ -70,6 +70,12 @@ def _rows(stats: dict) -> list:
         ])
     if not cards:
         rows.append([('No closed trades with a setup yet', _MUTED), ('', _MUTED), ('', _MUTED), ('', _MUTED)])
+    overall = stats.get('overall') or {}
+    if overall.get('n'):
+        rows.append([
+            ('All trades', _ACCENT), (str(overall['n']), _MUTED),
+            (_pct(overall.get('win_rate')), _TEXT), (_money(overall.get('avg')), _money_color(overall.get('avg'))),
+        ])
 
     conf = [c for c in (stats.get('confluences') or []) if (c.get('with') or {}).get('n')]
     conf.sort(key=lambda c: (c.get('delta_avg') is None, -(c.get('delta_avg') or 0), -c['with']['n']))
@@ -113,8 +119,17 @@ def stats_to_pine(stats: dict) -> str:
     return '\n'.join(lines) + '\n'
 
 
-def table_lines(stats: dict, condition: str = 'barstate.islast') -> list:
-    """The table part only, so the NOVA Companion indicator can reuse it."""
+def _section_kind(title: str) -> str:
+    return 'confluence' if title.startswith('Confluence') else ('targets' if title.startswith('Targets') else 'setups')
+
+
+def table_lines(stats: dict, condition: str = 'barstate.islast', sections: dict | None = None,
+                text_size: str = 'size.small', position: str = 'position.top_right') -> list:
+    """The table part only, so the NOVA Companion indicator can reuse it.
+
+    sections maps 'setups' / 'confluence' / 'targets' to a Pine condition (an input toggle);
+    a section whose condition is false is simply not drawn."""
+    sections = sections or {}
     stats = stats or {}
     as_of = str(stats.get('as_of') or '')[:10] or 'unknown date'
     book = str(stats.get('book') or 'LIVE')
@@ -122,23 +137,30 @@ def table_lines(stats: dict, condition: str = 'barstate.islast') -> list:
     body = _rows(stats)[:MAX_ROWS - 1]
     n_rows = len(body) + 1
     lines = [
-        f'var table novaStats = table.new(position.top_right, {COLUMNS}, {n_rows}, '
+        f'var table novaStats = table.new({position}, {COLUMNS}, {n_rows}, '
         f'bgcolor = color.new({_BG}, 8), border_color = color.new({_LINE}, 0), border_width = 1)',
         f'if {condition}',
         f'    table.cell(novaStats, 0, 0, {pine_string(title)}, text_color = color.new({_ACCENT}, 0), '
-        f'bgcolor = color.new({_HEAD_BG}, 0), text_size = size.small, text_halign = text.align_left)',
+        f'bgcolor = color.new({_HEAD_BG}, 0), text_size = {text_size}, text_halign = text.align_left)',
         f'    table.merge_cells(novaStats, 0, 0, {COLUMNS - 1}, 0)',
     ]
+    kind = 'setups'
     for r, row in enumerate(body, start=1):
         if isinstance(row, tuple) and row[0] == '__section__':
+            kind = _section_kind(row[1])
+        cond = sections.get(kind)
+        pad = '        ' if cond else '    '
+        if cond:
+            lines.append(f'    if {cond}')
+        if isinstance(row, tuple) and row[0] == '__section__':
             lines.append(
-                f'    table.cell(novaStats, 0, {r}, {pine_string(row[1])}, text_color = color.new({_ACCENT}, 0), '
-                f'text_size = size.small, text_halign = text.align_left)')
-            lines.append(f'    table.merge_cells(novaStats, 0, {r}, {COLUMNS - 1}, {r})')
+                f'{pad}table.cell(novaStats, 0, {r}, {pine_string(row[1])}, text_color = color.new({_ACCENT}, 0), '
+                f'text_size = {text_size}, text_halign = text.align_left)')
+            lines.append(f'{pad}table.merge_cells(novaStats, 0, {r}, {COLUMNS - 1}, {r})')
             continue
         for c, (text, colour) in enumerate(row):
             align = 'text.align_left' if c == 0 else 'text.align_right'
             lines.append(
-                f'    table.cell(novaStats, {c}, {r}, {pine_string(text)}, text_color = color.new({colour}, 0), '
-                f'text_size = size.small, text_halign = {align})')
+                f'{pad}table.cell(novaStats, {c}, {r}, {pine_string(text)}, text_color = color.new({colour}, 0), '
+                f'text_size = {text_size}, text_halign = {align})')
     return lines

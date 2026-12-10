@@ -12,14 +12,20 @@ def test_indicator_is_display_only_and_has_every_part():
     assert src.startswith('//@version=6') and 'indicator("NOVA Companion"' in src
     for banned in ('strategy(', 'strategy.entry', 'strategy.order', 'strategy.exit'):
         assert banned not in src
-    # the only security call reads the previous daily bar, non-repainting form
-    assert src.count('request.security(') == 1 and '[high[1], low[1]]' in src
-    for part in ('10:00 open', 'IFVG', 'OTE', 'sweep', 'NOVA checklist', 'T" + str.tostring(i + 1)', 'var table novaStats',
-                 'if showStats and barstate.islast', 'alertcondition('):
+    # two security calls, both non-repainting: previous daily bar and the 4H structure
+    assert src.count('request.security(') == 2 and '[high[1], low[1]]' in src
+    assert '"240", f_htf(htfLen), lookahead = barmerge.lookahead_on' in src and '[b[1], sh[1], sl[1]]' in src
+    for part in ('open10', 'IFVG', 'sweepMode', '4H BULLISH', 'var table card', 'alertcondition('):
         assert part in src, part
-    # ta.* calls stay at global scope (not inside an if), so they run on every bar
+    # ta.* calls stay at global scope or in a function body (never inside an if), so they run on every bar
+    in_func = False
     for line in src.splitlines():
-        if re.search(r'\bta\.', line):
+        if re.match(r'^[A-Za-z_][A-Za-z_0-9]*\(.*\) =>\s*$', line):
+            in_func = True
+            continue
+        if in_func and not line.startswith(' '):
+            in_func = False
+        if re.search(r'\bta\.', line) and not in_func:
             assert not line.startswith(' '), line
 
 
@@ -27,3 +33,78 @@ def test_route_serves_the_indicator(monkeypatch):
     monkeypatch.setattr('ui.stats_api.load_journal', lambda: [])
     r = TestClient(main.app).get('/companion/indicator.pine')
     assert r.status_code == 200 and 'indicator("NOVA Companion"' in r.text
+
+
+def _sample_trades():
+    out = []
+    for i in range(30):
+        out.append({'outcome': 'WIN' if i % 3 else 'LOSS', 'realized_pnl': 200 if i % 3 else -100, 'trade_mode': 'LIVE',
+                    'trade_date': '2026-12-%02d' % (1 + i % 9), 'entry_time': '10:%02d' % (i * 3 % 60),
+                    'setup_type': 'IFVG' if i % 2 else 'POWELL_10AM', 'direction': 'LONG' if i % 4 else 'SHORT',
+                    'confluence_tags': ['LIQUIDITY_SWEEP'] if i % 5 else ['FVG'],
+                    'target_reached': 'T1' if i % 3 else 'STOP'})
+    return out
+
+
+def test_odds_panel_is_baked_from_the_journal():
+    from services.journal_stats import compute_journal_stats
+    stats = compute_journal_stats(_sample_trades(), today='2026-12-10')
+    src = companion_pine(stats)
+    assert 'your odds ' in src and 'showOdds' in src and 'if barstate.islast and showCard and showStats' in src
+    assert '"All trades"' in src and '__CARD' not in src
+    assert 'oddsAll = 30' in src and 'oIF_n = 15' in src and 'o10_n = 15' in src
+    assert 'var array<float> oIF_slot = array.from(' in src and '__ODDS__' not in src
+    assert '(rough, ' in src
+    # the stats table sections can each be switched off
+    for toggle in ('if showStConf', 'if showStTgt'):
+        assert toggle in src, toggle
+
+
+def test_odds_with_an_empty_journal_say_so():
+    src = companion_pine({'as_of': '2026-12-10', 'book': 'LIVE'})
+    assert 'oddsAll = 0' in src and 'float oIF_avgW = na' in src and 'no journal trades of this setup yet' in src
+    assert 'No closed trades with a setup yet' in src
+
+
+def test_odds_model_shrinks_small_samples():
+    from services.journal_stats import compute_journal_stats
+    one = [{'outcome': 'WIN', 'realized_pnl': 100, 'trade_mode': 'LIVE', 'trade_date': '2026-12-01', 'entry_time': '10:05',
+            'setup_type': 'IFVG', 'direction': 'LONG'}] + [
+           {'outcome': 'LOSS', 'realized_pnl': -100, 'trade_mode': 'LIVE', 'trade_date': '2026-12-02', 'entry_time': '10:05',
+            'setup_type': 'OTE', 'direction': 'LONG'} for _ in range(9)]
+    o = compute_journal_stats(one)['odds']['setups']['IFVG']
+    # 1 win in 1 trade is pulled toward the 10% overall rate, not shown as 100%
+    assert o['n'] == 1 and o['p'] < 0.25
+
+
+def test_htf_bias_and_against_bias_warning():
+    src = companion_pine({'as_of': '2026-12-10', 'book': 'LIVE'})
+    assert '"4H BULLISH ▲"' in src and '"4H BEARISH ▼"' in src and 'flips below ' in src and 'flips above ' in src
+    assert 'evAgainst := htfB != 0 and evDir != htfB' in src and 'against 4H' in src
+    assert 'your rule: no trade against the 4H' in src and 'alertcondition(biasFlipped' in src
+
+
+def test_one_card_and_a_position_tool_setup():
+    src = companion_pine({'as_of': '2026-12-10', 'book': 'LIVE'})
+    # one dark card, top right by default; no other tables
+    assert src.count('table.new(') == 1 and 'input.string("Top right", "Card position"' in src
+    assert 'size.normal' not in src and 'input.string("Key levels", "Mark sweeps"' in src
+    assert 'input.string("All (like Nephew Sam)", "Draw FVG / iFVG boxes"' in src
+    assert 'kName + " sweep"' in src and 'if not kPDH and f_swH(pdh)' in src
+    # setups only in the 08:00-11:30 window; live until the stop or T1 is hit, then shown as the result
+    assert 'ifvgLong = ifvgBull and inWindow' in src and 'evState := 1' in src and 'evState := 2' in src
+    assert '"stopped"' in src and '"hit T1"' in src and 'today = evDir != 0 and evDay == etDay' in src
+    # entry, stop and T1 are fixed at the setup candle
+    assert 'evEntry := close' in src and 'evT1 := f_t1(evDir, close)' in src
+    assert 'riskBox := box.new(' in src and 'rewBox := na(evT1) ? na : box.new(' in src
+
+
+def test_fvg_rules_match_nephew_sam_settings():
+    src = companion_pine({'as_of': '2026-12-10', 'book': 'LIVE'})
+    # 20-bar boxes, not extended, labelled at the right, deleted after a close through them, 300 bars back
+    assert 'input.int(20, "Length of boxes (bars)"' in src and 'input.int(300, "Max bars back to keep FVGs"' in src
+    assert 'extend.right' not in src and 'text_halign = text.align_right' in src
+    assert '"FVG"' in src and '"iFVG"' in src and 'g.dead := true' in src and 'gaps.remove(k)' in src
+    # the stop is protected: beyond the inverted gap, or beyond the move away from the 10:00 open
+    assert 'ifvgStop := g.top' in src and 'ifvgStop := g.bot' in src and 'evStop := tenUp ? open10 - awayDn : open10 + awayUp' in src
+    assert 'kName + " sweep"' in src and 'line.style_dashed' in src

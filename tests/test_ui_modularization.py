@@ -98,7 +98,10 @@ def test_html_py_is_a_thin_composer_not_a_monolith():
     # reached 103 through its module docstring and shell comments -- prose
     # about the split, not page markup creeping back in. Raised rather than
     # met by deleting the explanation, which is the thing worth keeping.
-    assert line_count < 150, f'ui/html.py should be a thin composer, found {line_count} lines'
+    # 2026-12-10: 150 -> 160 for the three-line hook that splices in the
+    # Journal "Import trades" modal (ui/trade_import_assets.py); the markup
+    # itself lives in that module, not here.
+    assert line_count < 160, f'ui/html.py should be a thin composer, found {line_count} lines'
     assert 'from ui.styles import DASHBOARD_CSS' in source
     assert 'from ui.scripts import DASHBOARD_SCRIPT' in source
     assert 'from ui.pages import' in source
@@ -735,7 +738,10 @@ _ACTIVE_PAGE_IDS = (
     'page-today', 'page-dashboard', 'page-journal', 'page-pipeline', 'page-news', 'page-assistant', 'page-settings',
 )
 
-_ACTIVE_NAV_DATA_PAGES = ('today', 'dashboard', 'journal', 'pipeline', 'news', 'assistant', 'settings')
+# Simplify (Pedro, 2026-12-10, ui/simplify.py): menu order is Today, Overview,
+# Journal, Intelligence, News; Pipeline keeps a hidden nav button and Settings
+# moved to the sidebar foot, so all seven controls still exist in this order.
+_ACTIVE_NAV_DATA_PAGES = ('today', 'dashboard', 'journal', 'assistant', 'news', 'pipeline', 'settings')
 
 _CRITICAL_DOM_IDS = (
     # Overview
@@ -864,6 +870,12 @@ _ACTIVE_FETCH_TARGETS = (
     '/journal/stats?book=', '/companion/request', '/companion/jobs/',
     # Companion status chip and the explicit 'Use these' chart-price fill in the review panel.
     '/companion/status', '/journal/trade/update',
+    # Journal "Import trades" (2026-12-10, ui/trade_import_assets.py): the
+    # read-only CSV preview that already existed in main.py, and the new
+    # POST /journal/import/commit (ui/import_api.py) that saves the previewed
+    # trades through the same validation as /journal/add. Both fire only on a
+    # user's file drop / button press; no polling registration.
+    '/journal/import/preview', '/journal/import/commit',
 )
 
 
@@ -1087,7 +1099,7 @@ def test_frontend_needs_no_new_backend_route():
 # (I) Commit #11: information-architecture restructuring safety
 # ═══════════════════════════════════════════════════════════════════════
 
-_APPROVED_NAV_LABELS_IN_ORDER = ('Today', 'Overview', 'Journal', 'Pipeline', 'News', 'NOVA Intelligence', 'Settings')
+_APPROVED_NAV_LABELS_IN_ORDER = ('Today', 'Overview', 'Journal', 'Intelligence', 'News', 'Pipeline', 'Settings')
 
 
 def test_nav_visible_labels_match_approved_ia_order():

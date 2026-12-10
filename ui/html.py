@@ -23,6 +23,11 @@ from ui.pages.today import TODAY_HTML
 from ui.today_assets import TODAY_CSS, TODAY_JS
 from ui.companion_assets import COMPANION_CSS, COMPANION_JS
 from ui.purple_theme import PURPLE_CSS, recolor
+from ui.nova_frame import FRAME_HTML, FRAME_CSS, FRAME_JS
+from ui.welcome import WELCOME_HTML, WELCOME_CSS, WELCOME_JS
+from ui.declutter import DECLUTTER_CSS, DECLUTTER_JS
+from ui.live_sky import LIVE_SKY_HTML, LIVE_SKY_CSS, LIVE_SKY_JS
+from ui.simplify import SIMPLIFY_CSS, SHOW_THEME_TOGGLE, nav_buttons_html, nav_foot_html
 from ui.journal_stats_assets import STATS_CSS, STATS_JS
 from ui.pages import (
     OVERVIEW_HTML, MARKET_NEWS_HTML, NOVA_AI_HTML,
@@ -39,11 +44,13 @@ DASHBOARD_HTML = (
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2306050b'/%3E%3Cpath d='M16 46V18h7l18 20V18h7v28h-7L23 26v20z' fill='%238b5cf6'/%3E%3C/svg%3E" />
 <style>
 '''
-    + recolor(DASHBOARD_CSS + TODAY_CSS) + PURPLE_CSS + STATS_CSS + COMPANION_CSS +
+    + recolor(DASHBOARD_CSS + TODAY_CSS) + STATS_CSS + COMPANION_CSS + PURPLE_CSS + SIMPLIFY_CSS + FRAME_CSS + WELCOME_CSS + DECLUTTER_CSS + LIVE_SKY_CSS +
     '''</style>
 </head>
 <body>
+''' + LIVE_SKY_HTML + '''
 <div class="app-shell">
+''' + WELCOME_HTML + '''
 
   <!-- SIDEBAR / RESPONSIVE NAV (desktop: left sidebar, tablet: compact bar, mobile: bottom bar) -->
   <nav class="sidebar" aria-label="Primary">
@@ -55,24 +62,14 @@ DASHBOARD_HTML = (
       </span>
     </div>
     <div class="nav">
-      <div class="nav-grp" aria-hidden="true">TODAY</div>
-      <button class="tab-btn active" data-page="today" data-tip="Today" aria-current="page">Today</button>
-      <div class="nav-grp" aria-hidden="true">OVERVIEW</div>
-      <button class="tab-btn" data-page="dashboard" data-tip="Overview">Overview</button>
-      <div class="nav-grp" aria-hidden="true">TRADING</div>
-      <button class="tab-btn" data-page="journal" data-tip="Journal">Journal</button>
-      <button class="tab-btn" data-page="pipeline" data-tip="Pipeline">Pipeline</button>
-      <div class="nav-grp" aria-hidden="true">INTEL</div>
-      <button class="tab-btn" data-page="news" data-tip="News">News</button>
-      <button class="tab-btn" data-page="assistant" data-tip="NOVA Intelligence">NOVA Intelligence</button>
-      <div class="nav-grp" aria-hidden="true">SYSTEM</div>
-      <button class="tab-btn" data-page="settings" data-tip="Settings">Settings</button>
+''' + nav_buttons_html() + '''
     </div>
+''' + nav_foot_html() + '''
     <!-- Backend connection state, set by _ovSetConnection() from the actual
          /dashboard-data cycle. Deliberately NOT a hard-coded "All systems
          normal": the frontend cannot substantiate a whole-system health
          claim, so it reports only what it can prove. -->
-    <button class="theme-toggle" id="themeToggle" type="button" data-tip="Switch theme" aria-label="Switch color mode">◐ &nbsp;Light mode</button>
+    <button class="theme-toggle" id="themeToggle" type="button" data-tip="Switch theme" aria-label="Switch color mode"''' + ('' if SHOW_THEME_TOGGLE else ' hidden') + '''>◐ &nbsp;Light mode</button>
     <div class="sidebar-status connecting" id="sidebarStatus" data-tip="Connecting"><span class="d"></span>Connecting…</div>
   </nav>
 
@@ -106,6 +103,7 @@ DASHBOARD_HTML = (
     + VOICE_HUD_HTML +
     '''
   <div class="wrap">
+''' + FRAME_HTML + '''
 
   <!-- CONTENT HEADER -->
   <div class="content-header">
@@ -141,8 +139,12 @@ DASHBOARD_HTML = (
 
 <script>
 '''
-    + recolor(DASHBOARD_SCRIPT) + TODAY_JS + STATS_JS + COMPANION_JS +
+    + recolor(DASHBOARD_SCRIPT) + TODAY_JS + STATS_JS + COMPANION_JS + FRAME_JS + WELCOME_JS + DECLUTTER_JS + LIVE_SKY_JS +
     '''</script>
 </body>
 </html>'''
 )
+
+# Journal "Import trades" modal + its CSS/JS (ui/trade_import_assets.py).
+from ui.trade_import_assets import with_trade_import  # noqa: E402
+DASHBOARD_HTML = with_trade_import(DASHBOARD_HTML)

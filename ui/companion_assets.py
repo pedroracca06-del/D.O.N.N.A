@@ -162,6 +162,9 @@ function cpRenderCard() {
   else { cls = 'on'; txt = [st.symbol, cpTf(st.timeframe)].filter(Boolean).join(' ') + (st.last_price != null ? ' · ' + cpPrice(st.last_price) : '') || 'Connected'; }
   line.className = 'cp-line ' + cls;
   line.innerHTML = '<i class="cp-dot"></i><span>' + cpEsc(txt) + '</span>';
+  // Only show the TradingView card while the companion is actually running (Pedro, 2026-12-10).
+  const card = document.getElementById('tdTv');
+  if (card) card.hidden = !s.online;
   const ready = cpReady();
   document.querySelectorAll('#tdTv button[data-cp]').forEach(b => {
     b.disabled = !ready || s.busy;

@@ -352,6 +352,65 @@ def _protected_stop(trades: list) -> list:
     return out
 
 
+# ── odds: "should I take this one?" (Pedro, 2026-12-10) ──
+# A shrunk win-rate model per setup, read by the NOVA Companion indicator when a
+# setup appears. Every number is pulled toward a wider average by ODDS_K pseudo
+# trades, so a context seen 3 times barely moves the estimate:
+#   setup rate     = (wins + K * overall) / (n + K)
+#   context shift  = logit((wins_c + K * setup) / (n_c + K)) - logit(setup)
+# The indicator adds the shifts for the current time slot, weekday, direction
+# and sweep, then turns it back into a chance. Small samples stay labelled as rough.
+ODDS_K = 10
+import math as _math
+
+
+def _logit(p: float) -> float:
+    p = min(0.98, max(0.02, p))
+    return _math.log(p / (1 - p))
+
+
+def _is_win(t: dict) -> bool:
+    return _result(t) == 'WIN'
+
+
+def _shift(rows: list, base_p: float) -> dict:
+    n = len(rows)
+    w = sum(1 for t in rows if _is_win(t))
+    p = (w + ODDS_K * base_p) / (n + ODDS_K)
+    return {'n': n, 'wins': w, 'shift': round(_logit(p) - _logit(base_p), 4)}
+
+
+def _odds(trades: list) -> dict:
+    n_all = len(trades)
+    if not n_all:
+        return {'k': ODDS_K, 'overall': {'n': 0, 'win_rate': None}, 'setups': {}}
+    p0 = sum(1 for t in trades if _is_win(t)) / n_all
+    out = {'k': ODDS_K, 'overall': {'n': n_all, 'win_rate': round(p0, 4)}, 'setups': {}}
+    for code in CORE_SETUPS:
+        rows = [t for t in trades if str(t.get('setup_type') or '').strip().upper() == code]
+        n = len(rows)
+        wins = sum(1 for t in rows if _is_win(t))
+        p = (wins + ODDS_K * p0) / (n + ODDS_K)
+        win_pnls = [trade_pnl(t) for t in rows if _result(t) == 'WIN']
+        loss_pnls = [-trade_pnl(t) for t in rows if _result(t) == 'LOSS']
+        tagged = [t for t in rows if _tags(t)]
+        out['setups'][code] = {
+            'label': SETUP_LABELS.get(code, code), 'n': n, 'wins': wins,
+            'p': round(p, 4), 'logit': round(_logit(p), 4),
+            'avg': round(sum(trade_pnl(t) for t in rows) / n, 2) if n else None,
+            'avg_win': round(sum(win_pnls) / len(win_pnls), 2) if win_pnls else None,
+            'avg_loss': round(sum(loss_pnls) / len(loss_pnls), 2) if loss_pnls else None,
+            'slot': [dict(key=key, **_shift([t for t in rows if time_bucket(t) == key], p)) for key, _l, _s, _e in TIME_BUCKETS],
+            'day': [dict(key=d, **_shift([t for t in rows if _weekday(t) == d], p)) for d in WEEKDAYS[:5]],
+            'dir': {d: _shift([t for t in rows if str(t.get('direction') or '').upper() == d], p) for d in ('LONG', 'SHORT')},
+            'sweep': {
+                'with': _shift([t for t in tagged if 'LIQUIDITY_SWEEP' in _tags(t)], p),
+                'without': _shift([t for t in tagged if 'LIQUIDITY_SWEEP' not in _tags(t)], p),
+            },
+        }
+    return out
+
+
 def closed_trades(trades: list, book: str = 'LIVE') -> list:
     """Pedro's own closed trades of one book.
 
@@ -420,6 +479,7 @@ def compute_journal_stats(trades: list, book: str = 'LIVE', today=None) -> dict:
         'book': book,
         'as_of': as_of,
         'n_closed': len(rows),
+        'overall': bucket('all', 'All trades', rows),
         'setups': setups,
         'untagged': untagged_card,
         'by_time': by_time,
@@ -433,6 +493,7 @@ def compute_journal_stats(trades: list, book: str = 'LIVE', today=None) -> dict:
         'confluences': _confluences(rows),
         'targets': _targets(rows),
         'protected_stop': _protected_stop(rows),
+        'odds': _odds(rows),
         'min_n': MIN_N,
     }
 

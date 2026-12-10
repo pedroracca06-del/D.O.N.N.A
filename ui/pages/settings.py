@@ -42,6 +42,8 @@ SETTINGS_HTML = '''  <!-- ══════════════════
         <h1>Settings</h1>
       </div>
       <div class="st-id-meta">
+        <!-- Pipeline left the main menu (ui/simplify.py); it stays one click away here. -->
+        <button type="button" class="st-more-link" data-go-page="pipeline">Decision pipeline <span aria-hidden="true">&rarr;</span></button>
         <span class="st-fresh busy" id="setStatusPill">Reading system state</span>
       </div>
     </div>

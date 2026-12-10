@@ -36,8 +36,9 @@ function initNovaTheme() {
   try { saved = localStorage.getItem(THEME_KEY); } catch (e) {}
   const preferred = saved === 'light' || saved === 'dark' ? saved
     : (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
-  setNovaTheme(preferred, false);
   const btn = document.getElementById('themeToggle');
+  // ui/simplify.py hides the toggle while NOVA is midnight-only: always dark then.
+  setNovaTheme(btn && btn.hidden ? 'dark' : preferred, false);
   if (btn) btn.addEventListener('click', () => {
     setNovaTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark', true);
   });
@@ -256,12 +257,21 @@ document.querySelectorAll('.tab-btn[data-page]').forEach(btn => {
     // Keeps the accessible "you are here" state in sync with the visual one.
     btn.setAttribute('aria-current', 'page');
     document.getElementById('page-' + btn.dataset.page).classList.add('active');
-    if (btn.dataset.page === 'journal') { refreshJournal(); refreshJournalWorkspace(); switchJournalView('dashboard'); refreshDecisionPipeline().then(_jnRenderDecisions); }
+    if (btn.dataset.page === 'journal') { refreshJournal(); refreshJournalWorkspace(); switchJournalView('trades'); refreshDecisionPipeline().then(_jnRenderDecisions); }
     if (btn.dataset.page === 'pipeline') { refreshDecisionPipeline(); }
     if (btn.dataset.page === 'today' && typeof refreshToday === 'function') { refreshToday(); }
     if (btn.dataset.page === 'settings') { refreshSettings(); refreshMarketScannerPanels(); }
     if (btn.dataset.page === 'assistant') { refreshNovaIntelligence(); }
   });
+});
+
+// Pages that left the main menu (ui/simplify.py) are opened by any element
+// carrying data-go-page: it clicks that page's (hidden) nav button.
+document.addEventListener('click', e => {
+  const link = e.target.closest ? e.target.closest('[data-go-page]') : null;
+  if (!link) return;
+  const target = document.querySelector('.tab-btn[data-page="' + link.dataset.goPage + '"]');
+  if (target) target.click();
 });
 
 // ════════ HELPERS ════════
@@ -3915,16 +3925,54 @@ function switchJTab(tab) {
   if (tab === 'signals' && !_signalData) refreshSignals();
 }
 
+// Journal workspaces (ui/simplify.py decides which tabs are visible).
+// Visible tabs: Trade Log, Stats, Notes. 'plans', 'reflections', 'studies'
+// and 'goals' (voice and deep links) open Notes on that segment unless that
+// panel has its own visible tab; 'dashboard' opens Stats with the
+// "More charts" disclosure expanded unless the Dashboard tab is visible.
+let _jnNoteSeg = 'plans';
 function switchJournalView(view) {
-  const next = ['dashboard','plans','trades','stats','reflections','studies','goals'].indexOf(view) >= 0 ? view : 'dashboard';
+  const views = ['trades','stats','notes','dashboard','pipeline','plans','reflections','studies','goals'];
+  const tabBtn = v => document.querySelector('.jn-work-tabs [data-jview="' + v + '"]');
+  const shown = v => { const b = tabBtn(v); return !!(b && !b.hidden); };
+  const isNote = v => !!document.querySelector('#jNotesSeg [data-jnote="' + v + '"]');
+  let next = views.indexOf(view) >= 0 ? view : 'trades';
+  if (next === 'notes') next = _jnNoteSeg;
+  let tab = next;
+  if (isNote(next)) { _jnNoteSeg = next; if (!shown(next)) tab = 'notes'; }
+  const dashAsTab = shown('dashboard');
+  if (next === 'dashboard' && !dashAsTab) { next = 'stats'; tab = 'stats'; }
   document.querySelectorAll('[data-jview-panel]').forEach(panel => panel.classList.toggle('active', panel.dataset.jviewPanel === next));
-  document.querySelectorAll('.jn-work-tabs [data-jview]').forEach(btn => btn.classList.toggle('active', btn.dataset.jview === next));
-  if (next !== 'dashboard') window.scrollTo({top:0, behavior:'smooth'});
+  document.querySelectorAll('.jn-work-tabs [data-jview]').forEach(btn => {
+    const on = btn.dataset.jview === tab;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  const seg = document.getElementById('jNotesSeg');
+  if (seg) {
+    seg.hidden = tab !== 'notes';
+    seg.querySelectorAll('[data-jnote]').forEach(b => {
+      const on = b.dataset.jnote === _jnNoteSeg;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+  const more = document.getElementById('jMoreCharts');
+  if (more) {
+    more.classList.toggle('as-tab', dashAsTab);
+    more.hidden = dashAsTab ? next !== 'dashboard' : next !== 'stats';
+    if (view === 'dashboard') more.open = true;
+  }
+  if (view === 'dashboard' && more && !dashAsTab) setTimeout(() => more.scrollIntoView({behavior:'smooth', block:'start'}), 60);
+  else window.scrollTo({top:0, behavior:'smooth'});
   if (next === 'stats' && typeof jstOpen === 'function') jstOpen();
 }
 
 document.querySelectorAll('.jn-work-tabs [data-jview]').forEach(btn => {
   btn.addEventListener('click', () => switchJournalView(btn.dataset.jview));
+});
+document.querySelectorAll('#jNotesSeg [data-jnote]').forEach(btn => {
+  btn.addEventListener('click', () => switchJournalView(btn.dataset.jnote));
 });
 
 function fmtTimeET(isoStr) {
@@ -7720,8 +7768,8 @@ function _mxReveal(page) {
   const h = page.querySelector('h1');
   _mxSplitTitle(h);
   (h ? [...h.querySelectorAll('.mx-w')] : []).forEach((w, i) => _mxAnim(w, [
-    { opacity: 0, transform: 'translateY(14px)', filter: 'blur(8px)' },
-    { opacity: 1, transform: 'none', filter: 'blur(0)' }], { duration: 640, delay: 40 + i * 80, easing: _MX_EASE }));
+    { opacity: 0, transform: 'translateY(8px)' },
+    { opacity: 1, transform: 'none' }], { duration: 640, delay: 40 + i * 80, easing: _MX_EASE }));
   const vh = window.innerHeight;
   const blocks = [...page.querySelectorAll('.panel, .ov-rail > .ri, .jn-rail > .ri, .mk-rail > .mk-cell')]
     .filter(el => !(el.parentElement && el.parentElement.closest('.panel')))
@@ -7729,8 +7777,8 @@ function _mxReveal(page) {
     .filter(o => o.r.height > 0 && o.r.top < vh * 1.3)
     .sort((a, b) => (a.r.top - b.r.top) || (a.r.left - b.r.left));
   blocks.forEach((o, i) => _mxAnim(o.el, [
-    { opacity: 0, transform: 'translateY(22px) scale(.99)', filter: 'blur(10px)' },
-    { opacity: 1, transform: 'none', filter: 'blur(0)' }], { duration: 780, delay: Math.min(140 + i * 60, 900), easing: _MX_EASE, fill: 'backwards' }));
+    { opacity: 0, transform: 'translateY(10px)' },
+    { opacity: 1, transform: 'none' }], { duration: 520, delay: Math.min(140 + i * 60, 900), easing: _MX_EASE, fill: 'backwards' }));
   [...page.querySelectorAll('*')].filter(el => !el.children.length && el.textContent && el.textContent.length < 18 && parseFloat(getComputedStyle(el).fontSize) >= 22 && el.getBoundingClientRect().top < vh)
     .slice(0, 30).forEach(_mxCountUp);
   _mxDrawLines(page);
