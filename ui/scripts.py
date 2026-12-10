@@ -2437,6 +2437,7 @@ const NI_SOURCES = [
 const NI_CONTEXT_NAMES = {
   session_risk:     'Session & risk posture',
   journal:          'Your journal',
+  tradingview_chart: 'Your TradingView chart',
   market_reality:   'Market reality',
   market_structure: 'Market structure',
   liquidity:        'Liquidity',
@@ -3805,6 +3806,47 @@ function syncSetupChips() {
     syncSetupChips();
   });
 })();
+// "Why this trade" / "Stop protected by" / "Target reached": optional Stats-tab tags.
+// Chips only; the pressed state (aria-pressed) is the value that gets saved.
+const _JQ_TAG_BOXES = {jConfluenceChips: true, jStopProtChips: false, jTargetChips: false};
+function jqTagValues(boxId) {
+  const box = document.getElementById(boxId);
+  if (!box) return [];
+  return Array.from(box.querySelectorAll('button[data-tag]'))
+    .filter(b => b.getAttribute('aria-pressed') === 'true')
+    .map(b => b.getAttribute('data-tag'));
+}
+function jqSetTags(boxId, values) {
+  const box = document.getElementById(boxId);
+  if (!box) return;
+  const list = Array.isArray(values) ? values : (values ? [values] : []);
+  const want = new Set(list.map(v => String(v).toUpperCase()));
+  Array.from(box.querySelectorAll('button[data-tag]')).forEach(b => {
+    const on = want.has(b.getAttribute('data-tag'));
+    b.className = 'toggle-btn' + (on ? ' active-model' : '');
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+}
+function jqResetTags() { Object.keys(_JQ_TAG_BOXES).forEach(id => jqSetTags(id, [])); }
+(function wireTagChips() {
+  Object.keys(_JQ_TAG_BOXES).forEach(id => {
+    const box = document.getElementById(id);
+    if (!box) return;
+    const multi = _JQ_TAG_BOXES[id];
+    box.addEventListener('click', ev => {
+      const b = ev.target.closest('button[data-tag]');
+      if (!b) return;
+      const v = b.getAttribute('data-tag'), was = b.getAttribute('aria-pressed') === 'true';
+      if (multi) {
+        const next = jqTagValues(id).filter(x => x !== v);
+        if (!was) next.push(v);
+        jqSetTags(id, next);
+      } else {
+        jqSetTags(id, was ? [] : [v]);
+      }
+    });
+  });
+})();
 function jnModelLabel(m) { return m === 'POWELL_10AM' ? '10 AM reversal' : m; }
 
 function openJModal()  { document.getElementById('jModalBackdrop').style.display = 'flex'; }
@@ -3850,6 +3892,9 @@ function editTrade(index) {
   const chipBox = document.getElementById('jSetupChips');
   if (chipBox) chipBox.setAttribute('data-picked', t.setup_type ? '1' : '0');
   syncSetupChips();
+  jqSetTags('jConfluenceChips', t.confluence_tags || []);
+  jqSetTags('jStopProtChips', t.stop_protection || []);
+  jqSetTags('jTargetChips', t.target_reached || []);
   const more = document.getElementById('jMoreDetails');
   if (more) more.open = !!(t.account || t.entry_price || t.exit_price || t.stop || t.tp1 || t.confluences && t.confluences.length || t.trade_management || t.reflection || t.emotional_state || t.behavioral_flags && t.behavioral_flags.length);
   setText('jModalTitle','EDIT TRADE');setText('jSubmitBtn','SAVE CHANGES');openJModal();
@@ -3871,10 +3916,11 @@ function switchJTab(tab) {
 }
 
 function switchJournalView(view) {
-  const next = ['dashboard','plans','trades','reflections','studies','goals'].indexOf(view) >= 0 ? view : 'dashboard';
+  const next = ['dashboard','plans','trades','stats','reflections','studies','goals'].indexOf(view) >= 0 ? view : 'dashboard';
   document.querySelectorAll('[data-jview-panel]').forEach(panel => panel.classList.toggle('active', panel.dataset.jviewPanel === next));
   document.querySelectorAll('.jn-work-tabs [data-jview]').forEach(btn => btn.classList.toggle('active', btn.dataset.jview === next));
   if (next !== 'dashboard') window.scrollTo({top:0, behavior:'smooth'});
+  if (next === 'stats' && typeof jstOpen === 'function') jstOpen();
 }
 
 document.querySelectorAll('.jn-work-tabs [data-jview]').forEach(btn => {
@@ -5985,6 +6031,9 @@ document.getElementById('jSubmitBtn').addEventListener('click', async () => {
     const risk_checklist = ['jRiskSize','jRiskTrades','jRiskLosses','jRiskSession'].filter(id => document.getElementById(id).checked).map(id => document.getElementById(id).value);
 
     const payload = {account, ticker, direction, outcome, size, setup_type, session, notes, trade_date, trade_date_explicit:dateEl.dataset.explicit === 'true', trade_mode, entry_time, exit_time, commission, performance_rating, protocol, premarket_plan_id, confluences, trade_management, risk_checklist};
+    payload.confluence_tags = jqTagValues('jConfluenceChips');
+    payload.stop_protection = jqTagValues('jStopProtChips')[0] || '';
+    payload.target_reached  = jqTagValues('jTargetChips')[0] || '';
     if (realized_pnl !== null) payload.realized_pnl = realized_pnl;
     if (entry_price  !== null) payload.entry_price   = entry_price;
     if (exit_price   !== null) payload.exit_price    = exit_price;
@@ -6018,7 +6067,9 @@ document.getElementById('jSubmitBtn').addEventListener('click', async () => {
       setDir('LONG'); setOutcome('WIN'); setTradeMode('LIVE');
       const chipBoxR = document.getElementById('jSetupChips'); if (chipBoxR) chipBoxR.setAttribute('data-picked', '0');
       syncSetupChips();
+      jqResetTags();
       const wasEditing = _jEditingIndex !== null;
+      window.dispatchEvent(new CustomEvent('nova:trade-logged', {detail: {index: data.index, editing: wasEditing}}));
       _jEditingIndex = null; setText('jModalTitle','LOG TRADE');
       showMsg(screenshotError ? `Trade saved, but ${screenshotError}` : (wasEditing ? 'Trade updated.' : (screenshotFile ? 'Trade and screenshot logged.' : 'Trade logged.')), screenshotError ? 'var(--gold)' : 'var(--green)');
       setTimeout(() => { msgEl.style.display='none'; closeJModal(); }, screenshotError ? 2600 : 1200);

@@ -65,6 +65,11 @@ try:
     from market_calendar import assistant_context as _calendar_context
 except Exception:
     _calendar_context = None
+try:
+    # Read-only chart state pushed by the TradingView companion. Cannot reach quant or execution.
+    from services.companion import chart_context as _chart_context
+except Exception:
+    _chart_context = None
 
 def _summarize_system_context_parts() -> tuple[str, list[str]]:
     risk      = load_risk_state()
@@ -172,6 +177,16 @@ def _summarize_system_context_parts() -> tuple[str, list[str]]:
     except Exception:
         journal_line = ''
 
+    # Pedro's live TradingView chart (read-only), only while the companion is online and fresh.
+    chart_line = ''
+    if _chart_context:
+        try:
+            chart_line = _chart_context()
+            if chart_line:
+                context_sources.append('tradingview_chart')
+        except Exception:
+            chart_line = ''
+
     cached_context = (
         f"Session: {risk.get('nova_session') or risk.get('donna_session')}\n"
         f"Macro Risk: {risk.get('macro_risk')}\n"
@@ -199,7 +214,8 @@ def _summarize_system_context_parts() -> tuple[str, list[str]]:
     scanner_line_s = f'\n{scanner_line}' if scanner_line else ''
     calendar_line_s = f'\n{calendar_line}' if calendar_line else ''
     journal_block = f'{journal_line}\n\n' if journal_line else ''
-    context = f"{journal_block}{reality_line}{cross_line}{struct_line}{part_line}{liq_line_s}{mem_line_s}{syn_line_s}{scanner_line_s}{calendar_line_s}\n\n{cached_context}"
+    chart_block = f'{chart_line}\n\n' if chart_line else ''
+    context = f"{journal_block}{chart_block}{reality_line}{cross_line}{struct_line}{part_line}{liq_line_s}{mem_line_s}{syn_line_s}{scanner_line_s}{calendar_line_s}\n\n{cached_context}"
     return context, context_sources
 
 

@@ -857,6 +857,13 @@ _ACTIVE_FETCH_TARGETS = (
     # Pipeline reads the existing bounded decision-chain audit endpoint. The
     # backend caps the requested 500 records at its trace-ring maximum.
     '/api/decision-chain?limit=500',
+    # Journal Stats tab (2026-12-10): the read-only GET /journal/stats added in
+    # the same change (ui/stats_api.py), and the dashboard side of the
+    # TradingView companion contract (POST /companion/request {kind:'pine_stats'},
+    # GET /companion/jobs/{id}). No polling registration; offline is handled.
+    '/journal/stats?book=', '/companion/request', '/companion/jobs/',
+    # Companion status chip and the explicit 'Use these' chart-price fill in the review panel.
+    '/companion/status', '/journal/trade/update',
 )
 
 

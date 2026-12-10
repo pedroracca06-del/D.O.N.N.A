@@ -67,6 +67,7 @@ JOURNAL_HTML = '''  <!-- ══════════════════�
         <button class="active" id="jWorkTab-dashboard" data-jview="dashboard" type="button">Dashboard</button>
         <button id="jWorkTab-plans" data-jview="plans" type="button">Pre-Market Plan</button>
         <button id="jWorkTab-trades" data-jview="trades" type="button">Trade Log</button>
+        <button id="jWorkTab-stats" data-jview="stats" type="button">Stats</button>
         <button id="jWorkTab-reflections" data-jview="reflections" type="button">Reflections</button>
         <button id="jWorkTab-studies" data-jview="studies" type="button">Study Book</button>
         <button id="jWorkTab-goals" data-jview="goals" type="button">Goals &amp; System</button>
@@ -254,6 +255,25 @@ JOURNAL_HTML = '''  <!-- ══════════════════�
       </div>
       </section>
 
+      <!-- STATS: GET /journal/stats, drawn by ui/journal_stats_assets.py (STATS_JS).
+           Does Pedro's own version of each setup make money, next to the
+           mechanical backtest, and under which conditions. Every number shows n. -->
+      <section class="jn-work-view" id="jWorkView-stats" data-jview-panel="stats" aria-labelledby="jStatsTitle">
+        <div class="jn-workspace-head">
+          <div><div class="jn-kicker">Your judgment vs the rule</div><h2 id="jStatsTitle">Stats</h2></div>
+          <div class="jst-head-tools">
+            <div class="jst-book" role="group" aria-label="Book">
+              <button type="button" class="active" data-stats-book="LIVE" aria-pressed="true">Live</button>
+              <button type="button" data-stats-book="PAPER" aria-pressed="false">Paper</button>
+            </div>
+            <button type="button" class="jst-tv-btn" id="jStatsTvBtn">Show on my TradingView chart</button>
+          </div>
+        </div>
+        <div class="jst-tv-msg" id="jStatsTvMsg" aria-live="polite" hidden></div>
+        <div class="jst-meta" id="jStatsMeta" aria-live="polite"></div>
+        <div class="jst-body" id="jStatsBody"><div class="jn-none">Open this tab to load your stats&hellip;</div></div>
+      </section>
+
       <section class="jn-work-view" id="jWorkView-plans" data-jview-panel="plans">
         <div class="jn-workspace-head"><div><div class="jn-kicker">Before the bell</div><h2>Pre-Market Plans</h2></div><span>Link intent to execution</span></div>
         <form class="jn-entry-form" id="jPlanForm">
@@ -369,6 +389,47 @@ JOURNAL_MODALS_HTML = '''  <!-- TRADE DETAIL MODAL -->
         <div>
           <label class="trade-label" for="jRealizedPnl">Amount ($) <span class="jn-optional">just the number, win or loss sets the sign</span></label>
           <input class="trade-input jq-amount" id="jRealizedPnl" type="number" step="any" placeholder="e.g. 250" />
+        </div>
+        <!-- WHY THIS TRADE: optional tags the Stats tab reads. Chips only; the
+             free-text Confluences field under More details is untouched. -->
+        <div class="jq-why" id="jWhyBlock">
+          <div>
+            <label class="trade-label">Why this trade <span class="jn-optional">optional, pick any</span></label>
+            <div class="jq-chips jq-tag-chips" id="jConfluenceChips" role="group" aria-label="Why this trade" data-multi="1">
+              <button type="button" class="toggle-btn" data-tag="LIQUIDITY_SWEEP" aria-pressed="false">Liquidity sweep</button>
+              <button type="button" class="toggle-btn" data-tag="FVG" aria-pressed="false">FVG</button>
+              <button type="button" class="toggle-btn" data-tag="IFVG" aria-pressed="false">Inverse FVG</button>
+              <button type="button" class="toggle-btn" data-tag="PD_ARRAY" aria-pressed="false">Premium/discount</button>
+              <button type="button" class="toggle-btn" data-tag="OTE_ZONE" aria-pressed="false">OTE zone</button>
+              <button type="button" class="toggle-btn" data-tag="HTF_FVG" aria-pressed="false">HTF FVG</button>
+              <button type="button" class="toggle-btn" data-tag="SESSION_LEVEL" aria-pressed="false">Session high/low</button>
+              <button type="button" class="toggle-btn" data-tag="PDH_PDL" aria-pressed="false">PDH/PDL</button>
+              <button type="button" class="toggle-btn" data-tag="KEY_OPEN" aria-pressed="false">Key open</button>
+              <button type="button" class="toggle-btn" data-tag="SMT" aria-pressed="false">SMT</button>
+              <button type="button" class="toggle-btn" data-tag="DISPLACEMENT" aria-pressed="false">Displacement</button>
+            </div>
+          </div>
+          <div>
+            <label class="trade-label">Stop protected by <span class="jn-optional">pick one</span></label>
+            <div class="jq-chips jq-tag-chips" id="jStopProtChips" role="group" aria-label="Stop protected by">
+              <button type="button" class="toggle-btn" data-tag="FVG" aria-pressed="false">FVG</button>
+              <button type="button" class="toggle-btn" data-tag="SWEEP_POINT" aria-pressed="false">Sweep point</button>
+              <button type="button" class="toggle-btn" data-tag="OTE_RANGE" aria-pressed="false">OTE range</button>
+              <button type="button" class="toggle-btn" data-tag="HTF_LEVEL" aria-pressed="false">HTF level</button>
+              <button type="button" class="toggle-btn" data-tag="SWING" aria-pressed="false">Swing</button>
+              <button type="button" class="toggle-btn" data-tag="OTHER" aria-pressed="false">Other</button>
+            </div>
+          </div>
+          <div>
+            <label class="trade-label">Target reached <span class="jn-optional">pick one</span></label>
+            <div class="jq-chips jq-tag-chips" id="jTargetChips" role="group" aria-label="Target reached">
+              <button type="button" class="toggle-btn" data-tag="STOP" aria-pressed="false">Stopped</button>
+              <button type="button" class="toggle-btn" data-tag="T1" aria-pressed="false">T1</button>
+              <button type="button" class="toggle-btn" data-tag="T2" aria-pressed="false">T2</button>
+              <button type="button" class="toggle-btn" data-tag="T3" aria-pressed="false">T3</button>
+              <button type="button" class="toggle-btn" data-tag="MANUAL" aria-pressed="false">Manual exit</button>
+            </div>
+          </div>
         </div>
         <div class="jq-row">
           <div><label class="trade-label">Entry time</label><input class="trade-input" id="jEntryTime" type="time" /></div>

@@ -119,6 +119,8 @@ from intelligence.gateway import request_intelligence
 from intelligence.errors import IntelligenceErrorCode
 from ui.html import DASHBOARD_HTML
 from ui.pocket_api import router as pocket_router
+from ui.stats_api import router as stats_router
+from ui.companion_api import router as companion_router
 from intelligence.market_scanner import (
     XAI_API_KEY as SCANNER_API_KEY,
     claim_manual_run as claim_market_scan_run,
@@ -212,6 +214,8 @@ LIVE_MODEL_ERROR = 'Live model must be 10 AM reversal (POWELL_10AM), IFVG, OTE, 
 app = FastAPI(title='NOVA v5.0 Live Market Core', version='5.0', **_FASTAPI_KWARGS)
 app.mount('/static', StaticFiles(directory=str(Path(__file__).parent / 'ui' / 'static')), name='static')
 app.include_router(pocket_router)
+app.include_router(stats_router)
+app.include_router(companion_router)
 _sse_clients: list[asyncio.Queue] = []
 
 # ── Background loops ───────────────────────────────────────────
@@ -3324,6 +3328,16 @@ async def journal_trade_update(request: Request):
     for key in allowed:
         if key in body:
             updated[key] = body[key]
+    from services.journal_stats import tag_fields as _stats_tag_fields
+    try:
+        tag_values = _stats_tag_fields(body)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    for key, value in tag_values.items():
+        if value in (None, []):
+            updated.pop(key, None)
+        else:
+            updated[key] = value
     mode = str(updated.get('trade_mode', 'LIVE')).upper()
     if mode not in ('LIVE', 'PAPER'):
         raise HTTPException(status_code=400, detail='trade_mode must be LIVE or PAPER')
@@ -3514,6 +3528,11 @@ async def journal_add(request: Request):
     setup_type = str(body.get('setup_type', '')).strip().upper()
     if trade_mode == 'LIVE' and setup_type and setup_type not in LIVE_MODELS:
         raise HTTPException(status_code=400, detail=LIVE_MODEL_ERROR)
+    from services.journal_stats import news_day_for, tag_fields as _stats_tag_fields
+    try:
+        tag_values = _stats_tag_fields(body)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
     def _bounded_text(key: str, limit: int = 12000) -> str:
         return str(body.get(key, '') or '').strip()[:limit]
@@ -3575,6 +3594,13 @@ async def journal_add(request: Request):
         'trade_date_explicit': body.get('trade_date_explicit') is True,
     }
     trade['trade_date'] = journal_trading_date(trade)
+    for key, value in tag_values.items():
+        if value not in (None, []):
+            trade[key] = value
+    # Stats tab: high-impact news on the trade date, from the cached calendar only.
+    news_day = news_day_for(trade['trade_date'], get_calendar_payload)
+    if news_day is not None:
+        trade['news_day'] = news_day
 
     trades = load_journal()
     trades.append(trade)

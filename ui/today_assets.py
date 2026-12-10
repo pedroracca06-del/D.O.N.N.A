@@ -378,6 +378,7 @@ async function refreshToday() {
   tdHomeMarket();
   tdSetState((brief || cal || jr) ? 'idle' : 'error');
   tdStatusLine({journal: !!jr, brief: !!brief, news: !!cal});
+  if (typeof cpTodayRefresh === 'function') cpTodayRefresh();
   tdNetStart();
   tdNetPulse();
 }
@@ -392,8 +393,10 @@ function tdSetState(st, ok) {
   sub.textContent = tdOrbLine();
 }
 function tdStatusLine(p) {
+  if (p) tdStatusLine.last = p; else p = tdStatusLine.last;
+  if (!p) return;
   const f = (name, good) => '<b>' + name + '</b> ' + (good ? 'connected' : 'unavailable');
-  setHtml('tdStatus', '· Core · ' + (_tdNet.state === 'working' ? 'working' : (_tdNet.state === 'error' ? 'error' : 'idle')) + ' &nbsp; · ' + f('Journal', p.journal) + ' &nbsp; · ' + f('Brief', p.brief) + ' &nbsp; · ' + f('Calendar', p.news));
+  setHtml('tdStatus', '· Core · ' + (_tdNet.state === 'working' ? 'working' : (_tdNet.state === 'error' ? 'error' : 'idle')) + ' &nbsp; · ' + f('Journal', p.journal) + ' &nbsp; · ' + f('Brief', p.brief) + ' &nbsp; · ' + f('Calendar', p.news) + (typeof cpChip === 'function' ? cpChip() : ''));
 }
 function tdSpark(vals) {
   if (!vals || vals.length < 2) return '<svg viewBox="0 0 100 24" preserveAspectRatio="none"><line class="flat" x1="0" y1="12" x2="100" y2="12"></line></svg>';
