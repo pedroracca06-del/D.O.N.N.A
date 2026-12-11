@@ -165,12 +165,10 @@ f_engine() =>
     var array<float> swLs = array.new<float>()
     if not na(tsH)
         swHs.push(tsH)
-        if swHs.size() > 60
-            swHs.shift()
     if not na(tsL)
         swLs.push(tsL)
-        if swLs.size() > 60
-            swLs.shift()
+    // drop what price has traded through FIRST, then cap the list, so an old unswept high
+    // (e.g. one left on yesterday's sell-off) is never pushed out by newer, already-swept swings
     if swHs.size() > 0
         for j = swHs.size() - 1 to 0
             if high > swHs.get(j)
@@ -179,6 +177,10 @@ f_engine() =>
         for j = swLs.size() - 1 to 0
             if low < swLs.get(j)
                 swLs.remove(j)
+    while swHs.size() > 150
+        swHs.shift()
+    while swLs.size() > 150
+        swLs.shift()
     // sweep state per level
     var array<float> kPx = array.new<float>(10, na)
     var array<int> kTaken = array.new<int>(10, -1)
@@ -337,6 +339,12 @@ f_engine() =>
                 if not dup
                     tg.push(v)
         tg.sort(evDir == 1 ? order.ascending : order.descending)
+        // Pedro's rule of thumb is a clean target at about 2:1. When the nearest resting liquidity is
+        // missing or further than 3R (a straight-line leg leaves no internal highs), TP1 becomes 2R
+        // and the liquidity levels move to TP2 / TP3.
+        riskE = math.abs(close - evStop)
+        if riskE > 0 and (tg.size() == 0 or math.abs(tg.get(0) - close) > 3 * riskE)
+            tg.unshift(close + evDir * 2 * riskE)
         evT1 := tg.size() > 0 ? tg.get(0) : na
         evT2 := tg.size() > 1 ? tg.get(1) : na
         evT3 := tg.size() > 2 ? tg.get(2) : na
