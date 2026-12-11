@@ -59,6 +59,12 @@ class CalendarStore:
             data.setdefault('http_cache', {})[name] = {k: v for k, v in headers.items() if k in ('ETag', 'Last-Modified') and v}
         self._write(data)
 
+    def record_unchanged(self, name: str, *, now: datetime) -> None:
+        """The source answered 304 Not Modified: the cached items are still current, so the check counts."""
+        data = self._read()
+        data.setdefault('sources', {})[name] = {'status': 'ok', 'last_ok': now.astimezone(NY_TZ).isoformat()}
+        self._write(data)
+
     def record_failure(self, name: str, *, now: datetime) -> None:
         data = self._read()
         previous = data.setdefault('sources', {}).get(name, {})
@@ -147,12 +153,16 @@ def fetch_bls(store: CalendarStore, now: datetime) -> None:
     response = _request(BLS_URL, headers=store.http_headers('BLS'))
     if response.status_code != 304:
         store.record_success('BLS', parse_bls_ics(response.text), now=now, headers=response.headers)
+    else:
+        store.record_unchanged('BLS', now=now)
 
 
 def fetch_treasury(store: CalendarStore, now: datetime) -> None:
     response = _request(TREASURY_URL, headers=store.http_headers('Treasury'), params={'page[size]': 100})
     if response.status_code != 304:
         store.record_success('Treasury', parse_treasury(response.json()), now=now, headers=response.headers)
+    else:
+        store.record_unchanged('Treasury', now=now)
 
 
 def fetch_sec(store: CalendarStore, now: datetime) -> None:
@@ -269,3 +279,72 @@ async def calendar_loop() -> None:
         except Exception as exc:
             print(f'[market_calendar] refresh failed: {type(exc).__name__}')
         await asyncio.sleep(_refresh_seconds(now))
+
+
+# ── the crawler feeds Macro week (Pedro, 2026-12-11) ──
+# Official items join the Forex Factory events in /dashboard-data calendar.events, so Macro week,
+# the News field, the morning view and NOVA's own context all see them. Only what moves NQ goes in:
+# every Fed item, high-impact BLS releases, 10/20/30-year Treasury auctions and the earnings of the
+# NQ heavyweights. An item Forex Factory already lists at the same date and time is skipped.
+_LONG_AUCTION = ('10-Year', '20-Year', '30-Year')
+_LABEL = {'fed': 'FED', 'bls': 'BLS', 'treasury': 'UST', 'earnings': 'EARN'}
+
+
+def _macro_item(item: dict) -> dict | None:
+    kind = str(item.get('kind') or '')
+    importance = str(item.get('importance') or '').lower()
+    title = ' '.join(str(item.get('title') or '').split())
+    if not title or kind not in _LABEL:
+        return None
+    if kind == 'bls' and importance != 'high':
+        return None
+    if kind == 'earnings' and importance != 'high':
+        return None
+    if kind == 'treasury' and not any(term in title for term in _LONG_AUCTION):
+        return None
+    try:
+        when = datetime.fromisoformat(str(item.get('time_et')).replace('Z', '+00:00')).astimezone(NY_TZ)
+    except (TypeError, ValueError):
+        return None
+    clock = '' if (when.hour, when.minute) == (0, 0) else f'{when:%H:%M}'
+    if kind == 'earnings':
+        title = title.split(' EPS est.')[0]
+        if 'after close' in title:
+            clock = '16:05'
+        elif 'before open' in title or 'before market' in title:
+            clock = '08:00'
+    if kind == 'treasury' and not clock:
+        clock = '13:00'
+    if len(title) > 90:
+        title = title[:87].rstrip() + '...'
+    return {
+        'title': title, 'event_type': 'earnings' if kind == 'earnings' else 'macro', 'category': kind,
+        'time_et': clock, 'display_time': clock or 'All day', 'importance': 'high' if importance == 'high' else 'medium',
+        'actual': '', 'forecast': '', 'previous': '', 'note': str(item.get('source') or ''),
+        'date': when.date().isoformat(), 'currency': _LABEL[kind], 'source': 'crawler:' + str(item.get('source') or kind),
+        'url': str(item.get('url') or ''), 'speaker_alert': False, 'speaker_kind': '', 'speaker_name': '',
+    }
+
+
+def macro_week_events(existing: list, *, now: datetime | None = None) -> list:
+    """Crawler items for Macro week, minus anything already in `existing` (Forex Factory) at the same slot."""
+    try:
+        payload = get_calendar_payload(days=7, now=now)
+    except Exception:
+        return []
+    taken = {(str(e.get('date') or ''), str(e.get('time_et') or '')) for e in existing or [] if isinstance(e, dict)}
+    seen_titles = set()
+    out = []
+    for item in payload.get('items', []):
+        row = _macro_item(item) if isinstance(item, dict) else None
+        if not row:
+            continue
+        slot = (row['date'], row['time_et'])
+        if row['time_et'] and slot in taken and row['currency'] in ('BLS', 'FED'):
+            continue
+        key = (row['date'], row['title'].lower())
+        if key in seen_titles:
+            continue
+        seen_titles.add(key)
+        out.append(row)
+    return out
