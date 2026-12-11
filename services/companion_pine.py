@@ -31,6 +31,9 @@ fvgMin    = input.float(2.0, "Min FVG size (points)", minval = 0, group = grpE)
 sweepBars = input.int(3, "Sweep: candles allowed to close back", minval = 1, maxval = 10, group = grpE)
 swingLen  = input.int(5, "Swing strength for targets (bars each side)", minval = 2, maxval = 20, group = grpE)
 show10    = input.bool(true, "10 AM reversal heads-up", group = grpE)
+smtOn     = input.bool(true, "SMT filter: only setups with SMT against the pair", group = grpE)
+smtSym    = input.symbol("CME_MINI:MES1!", "SMT pair", group = grpE)
+smtLen    = input.int(1, "SMT swing strength (candles each side, as your SMT indicator)", minval = 1, maxval = 5, group = grpE)
 tenMin    = input.float(10.0, "10 AM: first move away from the open (points)", minval = 0, group = grpE)
 grpD = "Drawing"
 fvgDraw   = input.string("All (like Nephew Sam)", "FVG / iFVG boxes on this chart", options = ["All (like Nephew Sam)", "Off"], group = grpD)
@@ -102,6 +105,38 @@ biasFlipped = htfB != nz(htfB[1]) and nz(htfB[1]) != 0
 // after a first move away. Entry = that candle's close; stop = under the expansion candle (beyond the gap if lower) / beyond the move away;
 // TP1-TP3 = the nearest structure past the entry: unswept swing highs/lows, unfilled FVGs, session levels (no fixed R). LIVE until the stop or TP1, then TP2 / TP3 are ticked.
 f_engine() =>
+    // SMT (Pedro 2026-12-11: "run the bot with a smt filter on"): compare the last two 5m swing lows (smtLen candles
+    // each side, 1 = the setting of his SMT Divergences indicator). NQ makes the lower low while the pair (ES) holds a higher low over the same candles = bullish;
+    // the mirror with swing highs = bearish. The newer swing must be at most 12 candles (1 hour) old.
+    [esL, esH] = request.security(smtSym, timeframe.period, [low, high])
+    pvL = ta.pivotlow(low, smtLen, smtLen)
+    pvH = ta.pivothigh(high, smtLen, smtLen)
+    esWinL = ta.lowest(esL, 2 * smtLen + 1)
+    esWinH = ta.highest(esH, 2 * smtLen + 1)
+    var float nqL1 = na
+    var float nqL2 = na
+    var float esL1 = na
+    var float esL2 = na
+    var int bL1 = na
+    var float nqH1 = na
+    var float nqH2 = na
+    var float esH1 = na
+    var float esH2 = na
+    var int bH1 = na
+    if not na(pvL)
+        nqL2 := nqL1
+        esL2 := esL1
+        nqL1 := pvL
+        esL1 := esWinL
+        bL1 := bar_index
+    if not na(pvH)
+        nqH2 := nqH1
+        esH2 := esH1
+        nqH1 := pvH
+        esH1 := esWinH
+        bH1 := bar_index
+    smtBull = not na(bL1) and bar_index - bL1 <= 12 and nqL1 < nqL2 and esL1 > esL2
+    smtBear = not na(bH1) and bar_index - bH1 <= 12 and nqH1 > nqH2 and esH1 < esH2
     hh5 = hour(time, tz)
     mm5 = minute(time, tz)
     nowM = hh5 * 60 + mm5
@@ -313,10 +348,11 @@ f_engine() =>
     var bool evSwept = false
     var bool evBrk = false
     var int evBrkIdx = -1
+    var bool evSmt = false
     bool fresh = false
     // one setup at a time: while a setup is LIVE (before its stop or TP1) new signals wait
     canNew = na(evEntry) or evState != 0
-    if (tenUp or tenDn) and canNew
+    if (tenUp or tenDn) and canNew and (not smtOn or (tenUp ? smtBull : smtBear))
         tenDone := true
         evCode := 1
         evDir := tenUp ? 1 : -1
@@ -324,7 +360,7 @@ f_engine() =>
         evZTop := na
         evZBot := na
         fresh := true
-    else if inWin and ifDir != 0 and canNew
+    else if inWin and ifDir != 0 and canNew and (not smtOn or (ifDir == 1 ? smtBull : smtBear))
         evCode := 2
         evDir := ifDir
         // protected stop: under the expansion candle that closed through the gap (or under the gap if
@@ -343,6 +379,7 @@ f_engine() =>
         // warning, not a ban: a major level broke AGAINST this setup within the last hour
         evBrk := brkDir == -evDir and not na(brkT) and time - brkT <= 3600000
         evBrkIdx := evBrk ? brkIdx : -1
+        evSmt := evDir == 1 ? smtBull : smtBear
         pool = array.from(pdH, pdL, aH, aL, lH, lL, pmH, pmL, sw1H, sw1L)
         for v in swHs
             pool.push(v)
@@ -390,8 +427,8 @@ f_engine() =>
         if (evDir == 1 ? close < evEntry : close > evEntry) or newDay
             evState := 3
             evEndT := time
-    [swId[1], swIdx[1], swLvl[1], swExt[1], swFromT[1], swT[1], evCode[1], evDir[1], evT[1], evEntry[1], evStop[1], evT1[1], evT2[1], evT3[1], evZTop[1], evZBot[1], evState[1], evHits[1], evEndT[1], evSwept[1], evBrk[1], evBrkIdx[1]]
-[swId, swIdx, swLvl, swExt, swFromT, swT, evCode, evDir, evT, evEntry, evStop, evT1, evT2, evT3, evZTop, evZBot, evState, evHits, evEndT, evSwept, evBrk, evBrkIdx] = request.security(syminfo.tickerid, engTf, f_engine(), lookahead = barmerge.lookahead_on)
+    [swId[1], swIdx[1], swLvl[1], swExt[1], swFromT[1], swT[1], evCode[1], evDir[1], evT[1], evEntry[1], evStop[1], evT1[1], evT2[1], evT3[1], evZTop[1], evZBot[1], evState[1], evHits[1], evEndT[1], evSwept[1], evBrk[1], evBrkIdx[1], evSmt[1]]
+[swId, swIdx, swLvl, swExt, swFromT, swT, evCode, evDir, evT, evEntry, evStop, evT1, evT2, evT3, evZTop, evZBot, evState, evHits, evEndT, evSwept, evBrk, evBrkIdx, evSmt] = request.security(syminfo.tickerid, engTf, f_engine(), lookahead = barmerge.lookahead_on)
 evName = evCode == 1 ? "10 AM reversal" : evCode == 2 ? "IFVG" : "none yet"
 newSetup = not na(evT) and evT != nz(evT[1])
 newSweep = swId != nz(swId[1]) and swId > 0
@@ -495,8 +532,14 @@ if fadeNow
     label.set_textcolor(entLbl, color.new(#ffffff, 35))
     label.set_color(stopLbl, color.new(#f23645, fSt == 1 ? 45 : 80))
     label.set_textcolor(stopLbl, color.new(#ffffff, 35))
-    if fSt == 1
-        label.set_text(stopLbl, "✗ stopped  " + f_fmt(nz(evStop[newSetup ? 1 : 0])))
+    // finished: only the faded boxes and the result tag stay (Pedro: too much on the chart)
+    line.delete(entLine)
+    label.delete(entLbl)
+    label.delete(stopLbl)
+    for l in tpLines
+        line.delete(l)
+    for lb in tpLbls
+        label.delete(lb)
     label.set_text(tagLbl, label.get_text(tagLbl) + "  ·  " + resTxt)
     label.set_color(tagLbl, color.new(resCol, 35))
     evClosed := true
@@ -514,7 +557,7 @@ if newSetup and showSetup
     entLine := line.new(x1, evEntry, x2, evEntry, xloc = xloc.bar_time, color = color.new(#d1d4dc, 0), width = 2)
     entLbl := label.new(x2, evEntry, "entry  " + f_fmt(evEntry), xloc = xloc.bar_time, style = label.style_label_left, color = color.new(#1e222d, 0), textcolor = #ffffff, size = szSub)
     stopLbl := label.new(x2, evStop, "stop  " + f_fmt(evStop), xloc = xloc.bar_time, style = label.style_label_left, color = color.new(#f23645, 0), textcolor = color.white, size = szSub)
-    tagLbl := label.new(x1, evDir == 1 ? math.min(evStop, evEntry) : math.max(evStop, evEntry), evName + (evDir == 1 ? "  long" : "  short") + (evAgainst ? "  ·  against 4H" : "") + (evBrk ? "  ·  ⚠ " + brkName + " broke against" : ""), xloc = xloc.bar_time, style = evDir == 1 ? label.style_label_up : label.style_label_down, color = evBrk ? color.new(#7a5a12, 0) : color.new(#1e222d, 0), textcolor = color.white, size = szSub)
+    tagLbl := label.new(x1, evDir == 1 ? math.min(evStop, evEntry) : math.max(evStop, evEntry), evName + (evDir == 1 ? "  long" : "  short") + (evAgainst ? "  ·  against 4H" : "") + (evSmt ? "  ·  SMT" : "") + (evBrk ? "  ·  ⚠ " + brkName + " broke against" : ""), xloc = xloc.bar_time, style = evDir == 1 ? label.style_label_up : label.style_label_down, color = evBrk ? color.new(#7a5a12, 0) : color.new(#1e222d, 0), textcolor = color.white, size = szSub)
     tps = array.from(evT1, evT2, evT3)
     for [i, lvl] in tps
         if not na(lvl)
@@ -544,7 +587,7 @@ if barstate.islast and showCard
         table.merge_cells(card, 0, 2, 3, 2)
     else
         stTxt = evState == 0 ? "LIVE" : evState == 1 ? "stopped" : evState == 4 ? "no result" : "hit TP" + str.tostring(math.max(evHits, 1)) + (evState == 3 ? " · done" : "")
-        setTxt = evName + (evDir == 1 ? " long" : " short") + "  ·  " + str.format_time(evT, "HH:mm", tz) + "  ·  " + stTxt + (evAgainst ? "  ·  against 4H" : "")
+        setTxt = evName + (evDir == 1 ? " long" : " short") + (evSmt ? " SMT" : "") + "  ·  " + str.format_time(evT, "HH:mm", tz) + "  ·  " + stTxt + (evAgainst ? "  ·  against 4H" : "")
         setCol = evState == 1 ? cMuted : evState >= 2 ? cGreen : cText
         table.cell(card, 0, 2, setTxt, text_color = setCol, text_size = szMain, text_halign = text.align_left)
         table.merge_cells(card, 0, 2, 3, 2)

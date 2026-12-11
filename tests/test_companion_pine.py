@@ -69,7 +69,7 @@ def test_indicator_is_display_only_and_has_every_part():
     for banned in ('strategy(', 'strategy.entry', 'strategy.order', 'strategy.exit'):
         assert banned not in src
     # two security calls, both non-repainting: the 4H structure and the setup engine
-    assert src.count('request.security(') == 2
+    assert src.count('request.security(') == 3   # 4H bias, the engine, and the SMT pair inside the engine
     assert '"240", f_htf(htfLen), lookahead = barmerge.lookahead_on' in src
     assert 'engTf, f_engine(), lookahead = barmerge.lookahead_on' in src and '[swId[1], swIdx[1]' in src
     for part in ('o10', 'IFVG', 'swept', '4H BULLISH', 'var table card', 'alertcondition('):
@@ -170,3 +170,14 @@ def test_major_break_against_the_setup_is_a_warning():
     assert 'evBrk := brkDir == -evDir and not na(brkT) and time - brkT <= 3600000' in src
     assert 'just broke against this trade' in src and 'broke against' in src
     assert 'evAgainst ? cRed' not in src
+
+
+def test_smt_filter_and_lean_finished_setups():
+    src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
+    # Pedro 2026-12-11: "run the bot with a smt filter on" -> setups need SMT against the pair (default MES1!)
+    assert 'smtOn     = input.bool(true' in src and 'input.symbol("CME_MINI:MES1!"' in src
+    assert 'smtBull = not na(bL1) and bar_index - bL1 <= 12 and nqL1 < nqL2 and esL1 > esL2' in src
+    assert 'smtBear = not na(bH1) and bar_index - bH1 <= 12 and nqH1 > nqH2 and esH1 < esH2' in src
+    assert '(not smtOn or (tenUp ? smtBull : smtBear))' in src and '(not smtOn or (ifDir == 1 ? smtBull : smtBear))' in src
+    # finished setups keep only the faded boxes and the result tag
+    assert 'label.delete(entLbl)' in src and 'line.delete(entLine)' in src
