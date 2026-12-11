@@ -113,7 +113,7 @@ def test_position_tool_setup_with_tp1_to_tp3():
     assert '"TP" + str.tostring(i + 1)' in src and 'tps = array.from(evT1, evT2, evT3)' in src
     assert 'evHits := 2' in src and 'evHits := 3' in src and '\u2713 ' in src
     assert 'riskBox := box.new(' in src and 'rewBox := na(evT1) ? na : box.new(' in src and '"5m iFVG"' in src
-    assert 'evStop := ifDir == 1 ? math.min(low, ifBot) - syminfo.mintick : math.max(high, ifTop) + syminfo.mintick' in src and 'evStop := tenUp ? o10 - dnAway : o10 + upAway' in src
+    assert 'evStop := ifDir == 1 ? ifBot - syminfo.mintick : ifTop + syminfo.mintick' in src and 'evStop := tenUp ? o10 - dnAway : o10 + upAway' in src
     # setups only in the 08:00-11:30 window; only today's shows on the card
     assert 'inWin = (nowM >= 480 and nowM < 690)' in src and 'today = evCode != 0 and (evDay == etDay or time - evT < 43200000)' in src
     # one card, bigger text by default, adjustable
@@ -203,3 +203,18 @@ def test_under_one_r_setups_hidden_and_stopped_setups_leave():
     assert 'if time >= g.at' in src
     # the SMT filter is for the shadow bot, off on the chart
     assert 'smtOn     = input.bool(false, "SMT filter (for the shadow bot' in src
+
+
+def test_nova_keeps_its_own_record_of_every_setup():
+    src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
+    # Pedro 2026-12-11: stopped setups leave the chart but stay in NOVA's record on the card
+    assert 'var int recL = 0' in src and 'recR -= 1.0' in src and 'recR += rRR' in src
+    assert '"NOVA record on this chart: "' in src
+    assert ' + 1, bgcolor' in src   # one extra card row for the record
+
+
+def test_setup_drawing_starts_at_the_real_entry():
+    src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
+    # Pedro 2026-12-11: the box starts when the setup could really be taken (bar after the setup candle)
+    assert 'x1 = evT + engMs' in src and 'str.format_time(evT + engMs, "HH:mm", tz)' in src
+

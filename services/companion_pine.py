@@ -104,7 +104,7 @@ biasFlipped = htfB != nz(htfB[1]) and nz(htfB[1]) != 0
 // Liquidity levels, in this order: PDH, PDL, Asia H/L, London H/L, yesterday's NY PM H/L, last 1H swing H/L.
 // A sweep = price trades through the level and CLOSES back within sweepBars candles; staying beyond = a break.
 // Setups (08:00-11:30 New York): IFVG = a candle closes through a whole FVG; 10 AM = back across the 10:00 open
-// after a first move away. Entry = that candle's close; stop = under the expansion candle (beyond the gap if lower) / beyond the move away;
+// after a first move away. Entry = that candle's close; stop = one tick beyond the inverted gap / beyond the move away;
 // TP1-TP3 = the nearest structure past the entry: unswept swing highs/lows, unfilled FVGs, session levels (no fixed R). LIVE until the stop or TP1, then TP2 / TP3 are ticked.
 f_engine() =>
     // SMT (Pedro 2026-12-11: "run the bot with a smt filter on"): compare the last two 5m swing lows (smtLen candles
@@ -371,9 +371,9 @@ f_engine() =>
     else if inWin and ifDir != 0 and canNew and (not smtOn or (ifDir == 1 ? smtBull : smtBear))
         evCode := 2
         evDir := ifDir
-        // protected stop: under the expansion candle that closed through the gap (or under the gap if
-        // that candle opened inside it), one tick beyond -- never placed to make the R:R look better
-        evStop := ifDir == 1 ? math.min(low, ifBot) - syminfo.mintick : math.max(high, ifTop) + syminfo.mintick
+        // protected stop: one tick beyond the inverted gap (Pedro 2026-12-11: under the whole 5m expansion
+        // candle put the stop 157 pts away on a 180-pt candle) -- never placed to make the R:R look better
+        evStop := ifDir == 1 ? ifBot - syminfo.mintick : ifTop + syminfo.mintick
         evZTop := ifTop
         evZBot := ifBot
         fresh := true
@@ -514,6 +514,29 @@ __ODDS__
 // ---------- the setup, drawn like a position tool ----------
 // The live setup is bright; finished setups stay on the chart, faded, with their result
 // (✓ TP / ✗ stopped / no result), so past days can be scrolled and judged.
+// ---------- NOVA's own record: every finished setup, stopped ones included (Pedro 2026-12-11) ----------
+// Scored like the shadow book: TP1 hit = +R to TP1, stopped = -1R, neither within 6 hours = no result.
+var int recW = 0
+var int recL = 0
+var int recX = 0
+var float recR = 0.0
+var bool recOpen = false
+if recOpen and (newSetup or evState == 1 or evState == 3 or evState == 4)
+    rS = newSetup ? nz(evState[1]) : evState
+    rH = newSetup ? nz(evHits[1]) : evHits
+    rRR = newSetup ? nz(evRR[1]) : nz(evRR)
+    if rS == 1
+        recL += 1
+        recR -= 1.0
+    else if rH > 0
+        recW += 1
+        recR += rRR
+    else
+        recX += 1
+    recOpen := false
+if newSetup
+    recOpen := true
+
 var box riskBox = na
 var box rewBox = na
 var box zoneBox = na
@@ -583,11 +606,12 @@ if newSetup and showSetup
     // new arrays: the finished setup's lines and labels stay on the chart
     tpLines := array.new<line>()
     tpLbls := array.new<label>()
-    x1 = evT
+    // starts at the real entry: the open of the bar after the setup candle closed (Pedro 2026-12-11)
+    x1 = evT + engMs
     // fixed width in chart bars, like a position tool: 30 bars is 30 min on 1m, 2.5 h on 5m
     x2 = evT + posLen * tfMs
     if not na(evZTop)
-        zoneBox := box.new(x1 - 2 * engMs, evZTop, x2, evZBot, xloc = xloc.bar_time, border_color = color.new(#000000, 100), bgcolor = evDir == 1 ? cIfvgBull : cIfvgBear, text = "5m iFVG", text_color = evDir == 1 ? color.new(#089981, 0) : color.new(#f23645, 0), text_size = size.small, text_halign = text.align_left, text_valign = text.align_top)
+        zoneBox := box.new(evT - 2 * engMs, evZTop, x2, evZBot, xloc = xloc.bar_time, border_color = color.new(#000000, 100), bgcolor = evDir == 1 ? cIfvgBull : cIfvgBear, text = "5m iFVG", text_color = evDir == 1 ? color.new(#089981, 0) : color.new(#f23645, 0), text_size = size.small, text_halign = text.align_left, text_valign = text.align_top)
     riskBox := box.new(x1, evEntry, x2, evStop, xloc = xloc.bar_time, border_color = color.new(#f23645, 40), bgcolor = color.new(#f23645, 78))
     rewBox := na(evT1) ? na : box.new(x1, evEntry, x2, evT1, xloc = xloc.bar_time, border_color = color.new(#089981, 40), bgcolor = color.new(#089981, 78))
     entLine := line.new(x1, evEntry, x2, evEntry, xloc = xloc.bar_time, color = color.new(#d1d4dc, 0), width = 2)
@@ -607,7 +631,7 @@ if showSetup and not newSetup and evHits != nz(evHits[1])
 
 // ---------- the NOVA card (one place: bias, setup, odds, your stats) ----------
 cardAt = cardPos == "Bottom right" ? position.bottom_right : cardPos == "Top left" ? position.top_left : cardPos == "Bottom left" ? position.bottom_left : position.top_right
-var table card = table.new(cardAt, 4, __CARD_ROWS__, bgcolor = color.new(cPanel, 0), border_color = color.new(#1c1c1c, 0), border_width = 1, frame_color = color.new(#3a3a3a, 0), frame_width = 1)
+var table card = table.new(cardAt, 4, __CARD_ROWS__ + 1, bgcolor = color.new(cPanel, 0), border_color = color.new(#1c1c1c, 0), border_width = 1, frame_color = color.new(#3a3a3a, 0), frame_width = 1)
 if barstate.islast and showCard
     table.clear(card, 0, 0, 3, 4)
     biasTxt = htfB == 1 ? "4H BULLISH ▲" : htfB == -1 ? "4H BEARISH ▼" : "4H bias not set"
@@ -623,7 +647,7 @@ if barstate.islast and showCard
         table.merge_cells(card, 0, 2, 3, 2)
     else
         stTxt = evState == 0 ? "LIVE" : evState == 1 ? "stopped" : evState == 4 ? "no result" : "hit TP" + str.tostring(math.max(evHits, 1)) + (evState == 3 ? " · done" : "")
-        setTxt = evName + (evDir == 1 ? " long" : " short") + (evSmt ? " SMT" : "") + "  ·  " + str.format_time(evT, "HH:mm", tz) + "  ·  " + stTxt + (evAgainst ? "  ·  against 4H" : "")
+        setTxt = evName + (evDir == 1 ? " long" : " short") + (evSmt ? " SMT" : "") + "  ·  " + str.format_time(evT + engMs, "HH:mm", tz) + "  ·  " + stTxt + (evAgainst ? "  ·  against 4H" : "")
         setCol = evState == 1 ? cMuted : evState >= 2 ? cGreen : cText
         table.cell(card, 0, 2, setTxt, text_color = setCol, text_size = szMain, text_halign = text.align_left)
         table.merge_cells(card, 0, 2, 3, 2)
@@ -657,6 +681,12 @@ if barstate.islast and showCard
             table.cell(card, 0, 4, oddsTxt, text_color = oddsCol, text_size = szSub, text_halign = text.align_left)
             table.merge_cells(card, 0, 4, 3, 4)
 __CARD_STATS__
+
+    if barstate.islast and showCard
+        recN = recW + recL + recX
+        recTxt = "NOVA record on this chart: " + (recN == 0 ? "no finished setups yet" : str.tostring(recW) + " ✓   " + str.tostring(recL) + " ✗" + (recX > 0 ? "   " + str.tostring(recX) + " no result" : "") + "  ·  " + str.tostring(math.round(100.0 * recW / math.max(recW + recL, 1))) + "% win  ·  " + (recR >= 0 ? "+" : "") + str.tostring(recR / recN, "#.##") + "R avg")
+        table.cell(card, 0, __CARD_ROWS__, recTxt, text_color = recN == 0 ? cMuted : recR >= 0 ? cGreen : cRed, text_size = szSub, text_halign = text.align_left)
+        table.merge_cells(card, 0, __CARD_ROWS__, 3, __CARD_ROWS__)
 
 // ---------- notifications (TradingView alerts; nothing trades) ----------
 alertcondition(newSetup and evCode == 1, "NOVA: 10 AM back across the open", "NOVA heads-up: price is back across the 10:00 open. Watch for the 2nd rejection.")
