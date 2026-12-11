@@ -70,3 +70,15 @@ def test_bad_fills_are_refused_not_guessed(client):
     reasons = ' '.join(r['reason'] for r in out['rejected'])
     assert out['added'] == 0 and 'no timezone' in reasons and 'buy or sell' in reasons and 'unknown contract' in reasons
     assert _post(client, {'broker': 'robinhood', 'fills': SHORT}).status_code == 400
+
+
+def test_epoch_milliseconds_become_new_york_clock_times(client):
+    # 2026-12-11 09:38:24 and 09:43:11 New York, sent as epoch ms the way TradingView reports them
+    fills = [
+        {'id': 'x1', 'symbol': 'CME_MINI:MNQZ2026', 'side': 'sell', 'qty': 2, 'price': 25998.0, 'time': 1796999904000},
+        {'id': 'x2', 'symbol': 'CME_MINI:MNQZ2026', 'side': 'buy', 'qty': 2, 'price': 26051.0, 'time': 1797000191000},
+    ]
+    out = _post(client, {'broker': 'paper', 'fills': fills}).json()
+    t = client.store['trades'][0]
+    assert out['added'] == 1 and t['entry_time'] == '09:38' and t['exit_time'] == '09:43' and t['trade_date'] == '2026-12-11'
+    assert t['realized_pnl'] == -212.0
