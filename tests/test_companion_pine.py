@@ -191,3 +191,15 @@ def test_asia_session_setups():
     assert 'inWin = (nowM >= 480 and nowM < 690) or (asiaOn and (nowM >= 1200 or nowM < 120))' in src
     # a setup that crosses midnight is not cut off at midnight: 6 hours or the 18:00 session change
     assert 'else if newSess or time - evT >= 21600000' in src
+
+
+def test_under_one_r_setups_hidden_and_stopped_setups_leave():
+    src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
+    # Pedro 2026-12-11: "dont show trade that produce less than a 1/1"
+    assert 'rrMin     = input.float(1.0' in src
+    assert 'if tg.size() == 0 or math.abs(tg.get(0) - close) < rrMin * math.abs(close - evStop)' in src
+    # "remove the trades after a while like if they get sl": stopped setups go 30 minutes after the stop
+    assert 'gone.push(Gone.new(riskBox, rewBox, zoneBox, tagLbl, time + 1800000))' in src
+    assert 'if time >= g.at' in src
+    # the SMT filter is for the shadow bot, off on the chart
+    assert 'smtOn     = input.bool(false, "SMT filter (for the shadow bot' in src

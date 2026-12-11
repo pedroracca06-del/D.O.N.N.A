@@ -31,8 +31,9 @@ fvgMin    = input.float(2.0, "Min FVG size (points)", minval = 0, group = grpE)
 sweepBars = input.int(3, "Sweep: candles allowed to close back", minval = 1, maxval = 10, group = grpE)
 swingLen  = input.int(5, "Swing strength for targets (bars each side)", minval = 2, maxval = 20, group = grpE)
 show10    = input.bool(true, "10 AM reversal heads-up", group = grpE)
-smtOn     = input.bool(false, "SMT filter: only setups with SMT against the pair (off = SMT shown as a note)", group = grpE)
+smtOn     = input.bool(false, "SMT filter (for the shadow bot; off on the chart, SMT shown as a note)", group = grpE)
 smtSym    = input.symbol("CME_MINI:MES1!", "SMT pair", group = grpE)
+rrMin     = input.float(1.0, "Hide setups whose TP1 is under this many R", minval = 0, step = 0.25, group = grpE)
 asiaOn    = input.bool(true, "Setups in the Asia session too (20:00-02:00 New York)", group = grpE)
 smtLen    = input.int(1, "SMT swing strength (candles each side, as your SMT indicator)", minval = 1, maxval = 5, group = grpE)
 tenMin    = input.float(10.0, "10 AM: first move away from the open (points)", minval = 0, group = grpE)
@@ -352,6 +353,11 @@ f_engine() =>
     var int evBrkIdx = -1
     var bool evSmt = false
     bool fresh = false
+    sCode = evCode
+    sDir = evDir
+    sStop = evStop
+    sZT = evZTop
+    sZB = evZBot
     // one setup at a time: while a setup is LIVE (before its stop or TP1) new signals wait
     canNew = na(evEntry) or evState != 0
     if (tenUp or tenDn) and canNew and (not smtOn or (tenUp ? smtBull : smtBear))
@@ -372,16 +378,6 @@ f_engine() =>
         evZBot := ifBot
         fresh := true
     if fresh
-        evT := time
-        evEntry := close
-        evState := 0
-        evHits := 0
-        evEndT := na
-        evSwept := lastSwDir == evDir and lastSwDay == d5
-        // warning, not a ban: a major level broke AGAINST this setup within the last hour
-        evBrk := brkDir == -evDir and not na(brkT) and time - brkT <= 3600000
-        evBrkIdx := evBrk ? brkIdx : -1
-        evSmt := evDir == 1 ? smtBull : smtBear
         pool = array.from(pdH, pdL, aH, aL, lH, lL, pmH, pmL, sw1H, sw1L)
         for v in swHs
             pool.push(v)
@@ -407,9 +403,28 @@ f_engine() =>
                 if not dup
                     tg.push(v)
         tg.sort(evDir == 1 ? order.ascending : order.descending)
-        evT1 := tg.size() > 0 ? tg.get(0) : na
-        evT2 := tg.size() > 1 ? tg.get(1) : na
-        evT3 := tg.size() > 2 ? tg.get(2) : na
+        // Pedro 2026-12-11: no setup whose TP1 pays less than rrMin x the risk (default 1:1)
+        if tg.size() == 0 or math.abs(tg.get(0) - close) < rrMin * math.abs(close - evStop)
+            evCode := sCode
+            evDir := sDir
+            evStop := sStop
+            evZTop := sZT
+            evZBot := sZB
+            fresh := false
+        else
+            evT := time
+            evEntry := close
+            evState := 0
+            evHits := 0
+            evEndT := na
+            evSwept := lastSwDir == evDir and lastSwDay == d5
+            // warning, not a ban: a major level broke AGAINST this setup within the last hour
+            evBrk := brkDir == -evDir and not na(brkT) and time - brkT <= 3600000
+            evBrkIdx := evBrk ? brkIdx : -1
+            evSmt := evDir == 1 ? smtBull : smtBear
+            evT1 := tg.size() > 0 ? tg.get(0) : na
+            evT2 := tg.size() > 1 ? tg.get(1) : na
+            evT3 := tg.size() > 2 ? tg.get(2) : na
     else if evState == 0 and not na(evEntry)
         if evDir == 1 ? low <= evStop : high >= evStop
             evState := 1
@@ -509,6 +524,14 @@ var label stopLbl = na
 var label entLbl = na
 var label tagLbl = na
 var bool evClosed = true
+// stopped setups leave the chart 30 minutes after the stop (Pedro 2026-12-11); TP hits stay, faded
+type Gone
+    box r
+    box w
+    box z
+    label t
+    int at
+var gone = array.new<Gone>()
 f_tpTxt(int i, float lvl) =>
     "TP" + str.tostring(i + 1) + "  " + f_fmt(lvl) + (riskPts > 0 ? "  ·  " + str.tostring(math.abs(lvl - evEntry) / riskPts, "#.#") + "R" : "")
 // fade the previous setup when it finishes, or when a new setup starts after its TP1
@@ -544,7 +567,18 @@ if fadeNow
         label.delete(lb)
     label.set_text(tagLbl, label.get_text(tagLbl) + "  ·  " + resTxt)
     label.set_color(tagLbl, color.new(resCol, 35))
+    if fSt == 1
+        gone.push(Gone.new(riskBox, rewBox, zoneBox, tagLbl, time + 1800000))
     evClosed := true
+if gone.size() > 0
+    for k = gone.size() - 1 to 0
+        g = gone.get(k)
+        if time >= g.at
+            box.delete(g.r)
+            box.delete(g.w)
+            box.delete(g.z)
+            label.delete(g.t)
+            gone.remove(k)
 if newSetup and showSetup
     // new arrays: the finished setup's lines and labels stay on the chart
     tpLines := array.new<line>()
