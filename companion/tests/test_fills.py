@@ -73,3 +73,9 @@ def test_orders_ride_along_for_stop_and_target():
     assert p["orders"] == [{"id": "9", "symbol": "CME_MINI:MNQZ2026", "side": 1, "type": 3, "status": 2,
                             "stop_price": 26070.0, "limit_price": None, "placed": 1796999000500}]
     assert to_payload(RAW)["orders"] == []
+
+
+def test_fill_commission_rides_along():
+    raw = dict(RAW, executions=[dict(e, commission=5.0) for e in RAW["executions"]])
+    assert [f["commission"] for f in to_payload(raw)["fills"]] == [5.0, 5.0]
+    assert [f["commission"] for f in to_payload(RAW)["fills"]] == [None, None]

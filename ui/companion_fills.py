@@ -16,6 +16,9 @@ the whole visible history every time. Paper fills go to the PAPER book, Tradovat
 Each new trade is built by main.build_journal_trade (the /journal/add rules), source
 'auto:tradingview-paper' / 'auto:tradingview-tradovate'. Nothing here trades.
 
+Commission (2026-12-11): each fill may carry TradingView's fee ("commission"); the trade's
+realized_pnl is then net of it (gross kept as gross_pnl, the fee in commission), like the account.
+
 Auto tags (2026-12-11, services/trade_context.py), facts only, never read from free text:
   * "orders" (optional, the stop/limit orders from TradingView's order history) give the stop and
     TP1 of the position, so the journal has the planned risk, planned R:R and result in R;
@@ -67,6 +70,37 @@ def parse_moment(value: Any) -> datetime | None:
     return moment if moment.tzinfo else None   # a time without a timezone is refused, never guessed
 
 
+def _fee(value) -> float | None:
+    """The broker's commission on one fill: a number >= 0, else None (unknown, nothing is deducted)."""
+    if value is None or value == '' or isinstance(value, bool):
+        return None
+    try:
+        fee = abs(float(value))
+    except (TypeError, ValueError):
+        return None
+    return fee if fee == fee and fee != float('inf') else None
+
+
+def round_trip_commission(row: dict, fill_of: dict) -> float | None:
+    """Commission of one round trip, from the fees TradingView charged on its fills.
+
+    A fill can be shared by two trades (a reversal), so the fee is taken per contract: the
+    average fee per contract on the trade's fills x its contracts in and out. None when any of
+    its fills has no fee (then nothing is deducted and the P&L stays as the prices give it).
+    """
+    used = [fill_of[n] for n in row.get('lines') or [] if n in fill_of]
+    if not used or any(f.get('commission') is None for f in used):
+        return None
+    qty = sum(f['qty'] for f in used)
+    try:
+        size = float(row.get('size') or 0)
+    except (TypeError, ValueError):
+        return None
+    if qty <= 0 or size <= 0:
+        return None
+    return round(sum(f['commission'] for f in used) / qty * size * 2, 2)
+
+
 def to_fills(raw: list, account: str) -> tuple[list[dict], list[dict]]:
     fills, rejected = [], []
     for n, item in enumerate(raw, start=1):
@@ -93,7 +127,8 @@ def to_fills(raw: list, account: str) -> tuple[list[dict], list[dict]]:
             rejected.append({'fill': n, 'reason': f'unknown contract {root}'})
         else:
             fills.append({'line': n, 'sign': 1 if side == 'buy' else -1, 'qty': qty, 'price': price,
-                          'at': moment.astimezone(NY), 'root': root, 'contract': contract, 'account': account})  # NY clock times
+                          'at': moment.astimezone(NY), 'root': root, 'contract': contract, 'account': account,  # NY clock times
+                          'commission': _fee(item.get('commission'))})
     return fills, rejected
 
 
@@ -173,6 +208,7 @@ async def companion_fills(request: Request, x_nova_companion_token: str | None =
     context = main.journal_trade_context()
     batch = 'auto_' + datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S') + '_' + uuid.uuid4().hex[:6]
     at_of = {f['line']: f['at'] for f in fills}
+    fill_of = {f['line']: f for f in fills}
     bars: dict = {}
     added, skipped = [], 0
     for row in rows:
@@ -186,6 +222,12 @@ async def companion_fills(request: Request, x_nova_companion_token: str | None =
         if session:
             payload['session'] = session
         extra = auto_tags(row, payload, orders, at_of, bars)
+        fee = round_trip_commission(row, fill_of)
+        if fee is not None and payload.get('realized_pnl') is not None:
+            # the journal's P&L is what the account made: TradingView's commission comes off
+            extra['gross_pnl'] = round(float(payload['realized_pnl']), 2)
+            payload['commission'] = fee
+            payload['realized_pnl'] = round(float(payload['realized_pnl']) - fee, 2)
         try:
             trade = main.build_journal_trade(payload, context)
         except HTTPException as exc:
@@ -203,5 +245,5 @@ async def companion_fills(request: Request, x_nova_companion_token: str | None =
         'rejected': rejected,
         'trades': [{k: t.get(k) for k in ('trade_date', 'ticker', 'direction', 'entry_time', 'exit_time',
                                           'entry_price', 'exit_price', 'size', 'realized_pnl', 'stop', 'tp1',
-                                          'setup_type', 'planned_rr', 'result_r')} for t in added],
+                                          'setup_type', 'planned_rr', 'result_r', 'commission', 'gross_pnl')} for t in added],
     }

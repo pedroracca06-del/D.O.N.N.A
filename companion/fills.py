@@ -66,6 +66,7 @@ def to_payload(raw: dict[str, Any], since_ms: int = 0) -> dict[str, Any] | None:
             "id": str(e.get("id") or ""), "symbol": str(e.get("symbol") or ""),
             "side": "buy" if side in (1, "1", "buy", "Buy") else "sell",
             "qty": e.get("qty"), "price": e.get("price"), "time": e.get("time"),
+            "commission": e.get("commission"),   # TradingView's own fee for this fill (paper: $2.50 a contract)
         })
     orders = []
     for o in raw.get("orders") or []:
