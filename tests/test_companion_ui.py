@@ -42,9 +42,10 @@ def test_buttons_start_disabled_until_the_companion_is_online():
 
 
 def test_assets_are_included_once():
-    assert DASHBOARD_HTML.count(COMPANION_JS) == 1
-    assert DASHBOARD_HTML.count(COMPANION_CSS) == 1
-    assert DASHBOARD_HTML.index(TODAY_JS) < DASHBOARD_HTML.index(COMPANION_JS)
+    from ui.ultra_black import ultra_black as _ub  # the page is shown in the Ultra Black look
+    assert DASHBOARD_HTML.count(_ub(COMPANION_JS)) == 1
+    assert DASHBOARD_HTML.count(_ub(COMPANION_CSS).replace('html,body{background:#000!important}\n', '')) == 1
+    assert DASHBOARD_HTML.index(_ub(TODAY_JS)) < DASHBOARD_HTML.index(_ub(COMPANION_JS))
 
 
 def test_no_backslashes_in_companion_js_or_css():

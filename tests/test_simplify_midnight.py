@@ -240,9 +240,10 @@ def test_midnight_base_and_static_starfield():
     assert 'position:fixed' in sky and 'pointer-events:none' in sky
     assert 'data:image/svg+xml' in sky and 'http' not in sky.replace('http://www.w3.org', '')
     assert 'animation' not in sky
-    assert MIDNIGHT_CSS in DASHBOARD_HTML
+    from ui.ultra_black import ultra_black as _ub  # the page is shown in the Ultra Black look
+    assert _ub(MIDNIGHT_CSS) in DASHBOARD_HTML
     # the midnight layer comes after everything it overrides
-    assert DASHBOARD_HTML.index(MIDNIGHT_CSS) > DASHBOARD_HTML.index('.jst-ci-track{position:relative')
+    assert DASHBOARD_HTML.index(_ub(MIDNIGHT_CSS)) > DASHBOARD_HTML.index('.jst-ci-track{position:relative')
 
 
 def test_tradingview_card_only_shows_while_the_companion_is_online():

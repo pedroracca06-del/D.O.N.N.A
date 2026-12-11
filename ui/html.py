@@ -148,3 +148,7 @@ DASHBOARD_HTML = (
 # Journal "Import trades" modal + its CSS/JS (ui/trade_import_assets.py).
 from ui.trade_import_assets import with_trade_import  # noqa: E402
 DASHBOARD_HTML = with_trade_import(DASHBOARD_HTML)
+
+# Final look (Pedro, 2026-12-11): Ultra Black. Purple colours become neutral greys (ui/ultra_black.py).
+from ui.ultra_black import ultra_black  # noqa: E402
+DASHBOARD_HTML = ultra_black(DASHBOARD_HTML)

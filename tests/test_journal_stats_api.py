@@ -224,7 +224,8 @@ def test_stats_tab_follows_trade_log_and_switches():
 def test_page_invariants_hold():
     assert PAGE.count('<nav') == 1
     assert PAGE.count('setInterval(') == 7
-    assert STATS_JS in PAGE and STATS_CSS in PAGE
+    from ui.ultra_black import ultra_black as _ub  # the page is shown in the Ultra Black look
+    assert _ub(STATS_JS) in PAGE and _ub(STATS_CSS) in PAGE
     assert 'setInterval' not in STATS_JS
 
 
