@@ -166,27 +166,9 @@ def test_valid_package_with_all_seven_documents_still_passes(tmp_path: Path):
     assert set(names) == set(REQUIRED_DOCS)
 
 
-def test_assistant_fails_closed_before_provider_call(monkeypatch):
-    import services.assistant as svc
-
-    def _boom(_query, **_kwargs):
-        raise CurrentKnowledgeIntegrityError("conflict")
-
-    called = {"provider": False}
-
-    def _provider(*_args, **_kwargs):
-        called["provider"] = True
-        raise AssertionError("provider must not be called")
-
-    monkeypatch.setattr(svc, "retrieve_current_prime", _boom)
-    monkeypatch.setattr(svc, "request_intelligence", _provider)
-    result = svc.call_assistant_llm("What are the current PRIME models?")
-
-    assert result["outcome"] == "unavailable"
-    assert result["knowledge_authority"] == "unavailable"
-    assert result["knowledge_sources"] == []
-    assert called["provider"] is False
-
+# test_assistant_fails_closed_before_provider_call was removed on 2026-12-11: PRIME was retired
+# from NOVA and the assistant no longer reads the CURRENT/PRIME package (it reads research notes),
+# so there is no retrieve_current_prime call left to fail closed on.
 
 def test_unexpected_markdown_document_fails_closed(tmp_path: Path):
     """CURRENT/PRIME is an allowlisted authority package, not an open folder."""
