@@ -25,6 +25,8 @@ Data honesty: every value shown comes from a real endpoint. When one is
 unavailable the card says so instead of guessing. The routine block times
 are defaults, labelled as such. The trading bot is not touched or read.
 """
+from ui.simplify import today_nav_html
+
 TODAY_HTML = '''  <!-- ════════════════════ TODAY ════════════════════ -->
   <div class="page active" id="page-today">
     <div class="vstack">
@@ -34,13 +36,7 @@ TODAY_HTML = '''  <!-- ═══════════════════
         <header class="hud-top">
           <div class="hud-brand"><b>NOVA</b><small>/ HOME</small><span>Your trading command center</span></div>
           <div class="hud-nav" id="tdNav" role="group" aria-label="Pages">
-            <button type="button" class="on" data-go="today" aria-current="page">Today</button>
-            <button type="button" data-go="dashboard">Overview</button>
-            <button type="button" data-go="journal">Journal</button>
-            <button type="button" data-go="pipeline">Pipeline</button>
-            <button type="button" data-go="news">News</button>
-            <button type="button" data-go="assistant">Intelligence</button>
-            <button type="button" data-go="settings">Settings</button>
+''' + today_nav_html() + '''
           </div>
           <div class="hud-clock" aria-label="New York time"><b id="tdClock">--:--</b><span id="tdDate">—</span></div>
         </header>
@@ -106,6 +102,30 @@ TODAY_HTML = '''  <!-- ═══════════════════
               <button type="button" id="tdSkAsk">Ask NOVA<i>→</i></button>
             </div>
             <button type="button" class="hud-link" id="tdSkAll">Browse all pages<i>↗</i></button>
+
+            <div class="cp-tv" id="tdTv" hidden aria-label="TradingView companion">
+              <div class="hud-h">TradingView <small>your chart, read-only</small></div>
+              <div class="cp-line" id="tdTvLine"><i class="cp-dot"></i><span>Checking your PC…</span></div>
+              <div class="cp-note" id="tdTvNote" hidden aria-live="polite"></div>
+              <div class="hud-skills">
+                <button type="button" id="tdTvLevels" data-cp="level_map" disabled>Pull my levels<i>→</i></button>
+                <button type="button" id="tdTvAlerts" data-cp="set_alerts" disabled>Set alerts at levels<i>→</i></button>
+                <button type="button" id="tdTvBrief" data-cp="chart_brief" disabled>Brief my chart<i>→</i></button>
+                <button type="button" id="tdTvClear" data-cp="clear_marks" disabled>Clear NOVA marks<i>→</i></button>
+                <button type="button" id="tdTvStats" data-cp="pine_stats" disabled>Show stats on chart<i>→</i></button>
+                <button type="button" id="tdTvCheck" data-cp="pine_check" disabled>Check my scripts<i>→</i></button>
+                <button type="button" id="tdTvReplayBtn" class="cp-wide" data-cp="replay" aria-expanded="false" aria-controls="tdTvReplay" disabled>Replay practice<i>▾</i></button>
+              </div>
+              <div class="cp-replay" id="tdTvReplay" hidden>
+                <input type="date" id="tdTvDate" aria-label="Day to replay">
+                <button type="button" data-cp="replay_start" disabled>Start</button>
+                <button type="button" data-cp="replay_step" data-bars="1" disabled>+1 bar</button>
+                <button type="button" data-cp="replay_step" data-bars="5" disabled>+5 bars</button>
+                <button type="button" data-cp="replay_stop" disabled>Stop</button>
+                <div class="cp-fine">Practice on your own chart with bar replay. Nothing is traded.</div>
+              </div>
+              <div class="cp-out" id="tdTvOut" hidden aria-live="polite"></div>
+            </div>
           </div>
 
         </div>

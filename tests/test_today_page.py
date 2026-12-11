@@ -137,7 +137,8 @@ def test_today_is_a_full_screen_purple_command_center_with_its_own_page_menu():
     # the old warm-metal accent is gone from the assembled page
     for old in ('#c59b51', '#e5c678', '184,134,11', '197,155,81'):
         assert old not in page, old
-    assert '#8b5cf6' in page
+    # Ultra Black (2026-12-11): the purple accent is neutralised on the assembled page
+    assert '#8b5cf6' not in page and 'html,body{background:#000!important}' in page
 
 
 def test_purple_theme_keeps_warning_and_loss_colours_meaningful():
