@@ -203,3 +203,11 @@ def test_under_one_r_setups_hidden_and_stopped_setups_leave():
     assert 'if time >= g.at' in src
     # the SMT filter is for the shadow bot, off on the chart
     assert 'smtOn     = input.bool(false, "SMT filter (for the shadow bot' in src
+
+
+def test_nova_keeps_its_own_record_of_every_setup():
+    src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
+    # Pedro 2026-12-11: stopped setups leave the chart but stay in NOVA's record on the card
+    assert 'var int recL = 0' in src and 'recR -= 1.0' in src and 'recR += rRR' in src
+    assert '"NOVA record on this chart: "' in src
+    assert ' + 1, bgcolor' in src   # one extra card row for the record

@@ -514,6 +514,29 @@ __ODDS__
 // ---------- the setup, drawn like a position tool ----------
 // The live setup is bright; finished setups stay on the chart, faded, with their result
 // (✓ TP / ✗ stopped / no result), so past days can be scrolled and judged.
+// ---------- NOVA's own record: every finished setup, stopped ones included (Pedro 2026-12-11) ----------
+// Scored like the shadow book: TP1 hit = +R to TP1, stopped = -1R, neither within 6 hours = no result.
+var int recW = 0
+var int recL = 0
+var int recX = 0
+var float recR = 0.0
+var bool recOpen = false
+if recOpen and (newSetup or evState == 1 or evState == 3 or evState == 4)
+    rS = newSetup ? nz(evState[1]) : evState
+    rH = newSetup ? nz(evHits[1]) : evHits
+    rRR = newSetup ? nz(evRR[1]) : nz(evRR)
+    if rS == 1
+        recL += 1
+        recR -= 1.0
+    else if rH > 0
+        recW += 1
+        recR += rRR
+    else
+        recX += 1
+    recOpen := false
+if newSetup
+    recOpen := true
+
 var box riskBox = na
 var box rewBox = na
 var box zoneBox = na
@@ -607,7 +630,7 @@ if showSetup and not newSetup and evHits != nz(evHits[1])
 
 // ---------- the NOVA card (one place: bias, setup, odds, your stats) ----------
 cardAt = cardPos == "Bottom right" ? position.bottom_right : cardPos == "Top left" ? position.top_left : cardPos == "Bottom left" ? position.bottom_left : position.top_right
-var table card = table.new(cardAt, 4, __CARD_ROWS__, bgcolor = color.new(cPanel, 0), border_color = color.new(#1c1c1c, 0), border_width = 1, frame_color = color.new(#3a3a3a, 0), frame_width = 1)
+var table card = table.new(cardAt, 4, __CARD_ROWS__ + 1, bgcolor = color.new(cPanel, 0), border_color = color.new(#1c1c1c, 0), border_width = 1, frame_color = color.new(#3a3a3a, 0), frame_width = 1)
 if barstate.islast and showCard
     table.clear(card, 0, 0, 3, 4)
     biasTxt = htfB == 1 ? "4H BULLISH ▲" : htfB == -1 ? "4H BEARISH ▼" : "4H bias not set"
@@ -657,6 +680,12 @@ if barstate.islast and showCard
             table.cell(card, 0, 4, oddsTxt, text_color = oddsCol, text_size = szSub, text_halign = text.align_left)
             table.merge_cells(card, 0, 4, 3, 4)
 __CARD_STATS__
+
+    if barstate.islast and showCard
+        recN = recW + recL + recX
+        recTxt = "NOVA record on this chart: " + (recN == 0 ? "no finished setups yet" : str.tostring(recW) + " ✓   " + str.tostring(recL) + " ✗" + (recX > 0 ? "   " + str.tostring(recX) + " no result" : "") + "  ·  " + str.tostring(math.round(100.0 * recW / math.max(recW + recL, 1))) + "% win  ·  " + (recR >= 0 ? "+" : "") + str.tostring(recR / recN, "#.##") + "R avg")
+        table.cell(card, 0, __CARD_ROWS__, recTxt, text_color = recN == 0 ? cMuted : recR >= 0 ? cGreen : cRed, text_size = szSub, text_halign = text.align_left)
+        table.merge_cells(card, 0, __CARD_ROWS__, 3, __CARD_ROWS__)
 
 // ---------- notifications (TradingView alerts; nothing trades) ----------
 alertcondition(newSetup and evCode == 1, "NOVA: 10 AM back across the open", "NOVA heads-up: price is back across the 10:00 open. Watch for the 2nd rejection.")
