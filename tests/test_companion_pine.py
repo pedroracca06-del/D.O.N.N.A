@@ -113,7 +113,7 @@ def test_position_tool_setup_with_tp1_to_tp3():
     assert '"TP" + str.tostring(i + 1)' in src and 'tps = array.from(evT1, evT2, evT3)' in src
     assert 'evHits := 2' in src and 'evHits := 3' in src and '\u2713 ' in src
     assert 'riskBox := box.new(' in src and 'rewBox := na(evT1) ? na : box.new(' in src and '"5m iFVG"' in src
-    assert 'evStop := ifDir == 1 ? math.min(low, ifBot) - syminfo.mintick : math.max(high, ifTop) + syminfo.mintick' in src and 'evStop := tenUp ? o10 - dnAway : o10 + upAway' in src
+    assert 'evStop := ifDir == 1 ? ifBot - syminfo.mintick : ifTop + syminfo.mintick' in src and 'evStop := tenUp ? o10 - dnAway : o10 + upAway' in src
     # setups only in the 08:00-11:30 window; only today's shows on the card
     assert 'inWin = (nowM >= 480 and nowM < 690)' in src and 'today = evCode != 0 and (evDay == etDay or time - evT < 43200000)' in src
     # one card, bigger text by default, adjustable

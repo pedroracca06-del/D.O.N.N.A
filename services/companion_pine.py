@@ -104,7 +104,7 @@ biasFlipped = htfB != nz(htfB[1]) and nz(htfB[1]) != 0
 // Liquidity levels, in this order: PDH, PDL, Asia H/L, London H/L, yesterday's NY PM H/L, last 1H swing H/L.
 // A sweep = price trades through the level and CLOSES back within sweepBars candles; staying beyond = a break.
 // Setups (08:00-11:30 New York): IFVG = a candle closes through a whole FVG; 10 AM = back across the 10:00 open
-// after a first move away. Entry = that candle's close; stop = under the expansion candle (beyond the gap if lower) / beyond the move away;
+// after a first move away. Entry = that candle's close; stop = one tick beyond the inverted gap / beyond the move away;
 // TP1-TP3 = the nearest structure past the entry: unswept swing highs/lows, unfilled FVGs, session levels (no fixed R). LIVE until the stop or TP1, then TP2 / TP3 are ticked.
 f_engine() =>
     // SMT (Pedro 2026-12-11: "run the bot with a smt filter on"): compare the last two 5m swing lows (smtLen candles
@@ -371,9 +371,9 @@ f_engine() =>
     else if inWin and ifDir != 0 and canNew and (not smtOn or (ifDir == 1 ? smtBull : smtBear))
         evCode := 2
         evDir := ifDir
-        // protected stop: under the expansion candle that closed through the gap (or under the gap if
-        // that candle opened inside it), one tick beyond -- never placed to make the R:R look better
-        evStop := ifDir == 1 ? math.min(low, ifBot) - syminfo.mintick : math.max(high, ifTop) + syminfo.mintick
+        // protected stop: one tick beyond the inverted gap (Pedro 2026-12-11: under the whole 5m expansion
+        // candle put the stop 157 pts away on a 180-pt candle) -- never placed to make the R:R look better
+        evStop := ifDir == 1 ? ifBot - syminfo.mintick : ifTop + syminfo.mintick
         evZTop := ifTop
         evZBot := ifBot
         fresh := true
