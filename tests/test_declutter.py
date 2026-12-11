@@ -36,3 +36,16 @@ def test_pipeline_lives_in_the_journal():
     assert 'id="jWorkView-pipeline" data-jview-panel="pipeline"' in page and 'id="jWorkTab-pipeline"' in page
     assert "plView.appendChild(plPage)" in DECLUTTER_JS and "switchJournalView('pipeline')" in DECLUTTER_JS
     assert "'dashboard','pipeline','plans'" in page
+
+
+def test_news_rows_never_overlap_and_pipeline_never_widens_the_page():
+    from ui.declutter import DECLUTTER_CSS
+    assert 'grid-template-rows:auto auto!important' in DECLUTTER_CSS
+    assert '#page-news .mk-gx-reader{grid-column:2;grid-row:1;height:470px;min-height:0!important;overflow:hidden}' in DECLUTTER_CSS
+    assert '#jWorkView-pipeline .pl-strip-frame{overflow-x:auto!important' in DECLUTTER_CSS
+
+
+def test_reset_all_trades_button_is_back_on_charts():
+    from ui.declutter import DECLUTTER_CSS
+    assert '#jWorkView-dashboard .jn-dashboard-toolbar{display:flex!important' in DECLUTTER_CSS
+    assert '.jn-dashboard-toolbar){display:none' not in DECLUTTER_CSS

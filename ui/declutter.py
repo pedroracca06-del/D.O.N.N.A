@@ -36,6 +36,11 @@ html body,html:not([data-theme="light"]) body{
 
 /* ---- Pipeline: summary + recent decisions; gates open on click ---- */
 #jWorkView-pipeline>#page-pipeline{display:block!important;padding:0!important;margin:0!important;animation:none!important}
+/* the gate strip can be 20+ gates long: it scrolls inside its card, the page never gets wider than the screen */
+#jWorkView-pipeline,#jWorkView-pipeline>#page-pipeline,#jWorkView-pipeline .pl-stack,#jWorkView-pipeline .pl-stage,#jWorkView-pipeline .pl-ledger{min-width:0!important;max-width:100%!important;box-sizing:border-box}
+#jWorkView-pipeline .pl-strip-frame{overflow-x:auto!important;max-width:100%;scrollbar-width:thin}
+#jWorkView-pipeline .pl-node{flex:0 0 176px!important;min-width:176px!important}
+#jWorkView-pipeline .pl-stage,#jWorkView-pipeline .pl-ledger{overflow:hidden}
 #jWorkView-pipeline .pl-identity h1,#jWorkView-pipeline .pl-identity h2{font-size:18px!important}
 #page-pipeline .pl-analytics{display:none!important}
 #page-pipeline .pl-stack{display:flex;flex-direction:column}
@@ -52,7 +57,10 @@ html body,html:not([data-theme="light"]) body{
 #jFilterBar .jn-fgroup:is(:has(#jnfg-account),:has(#jnfg-outcome),:has(#jnfg-instrument),:has(#jnfg-regime)){display:none!important}
 #jWorkView-trades .jn-right > .jn-breakdown,#jWorkView-trades .jn-left > .jn-daily{display:none!important}
 /* Charts = cumulative P&L, calendar, daily P&L, breakdown */
-#jWorkView-dashboard :is(#jnRail,#jnRailNote,.jn-mc-panel,.jn-dec-panel,.jn-recent-panel,.jn-dashboard-toolbar){display:none!important}
+#jWorkView-dashboard :is(#jnRail,#jnRailNote,.jn-mc-panel,.jn-dec-panel,.jn-recent-panel){display:none!important}
+/* Charts keeps only the 'Reset all trades' button from the old toolbar (Pedro wants it back) */
+#jWorkView-dashboard .jn-dashboard-toolbar{display:flex!important;justify-content:flex-end;grid-column:1/-1!important;grid-row:1;margin:-6px 0 -4px}
+#jWorkView-dashboard .jn-dashboard-toolbar .jn-dash-controls{display:none!important}
 #jWorkView-dashboard .jn-dash-panel:has(#jnHeat),#jWorkView-dashboard .jn-dashboard-side{display:none!important}
 #jWorkView-dashboard .jn-mcs{display:block!important}
 #jWorkView-dashboard .jn-mcs > .jn-equity-panel{width:100%}
@@ -61,10 +69,10 @@ html body,html:not([data-theme="light"]) body{
 #jWorkView-dashboard.active{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:stretch}
 #jWorkView-dashboard>:not(.jn-mcs):not(.jn-dashboard-grid):not(.jn-moved){grid-column:1/-1}
 #jWorkView-dashboard .jn-dashboard-grid{display:contents!important}
-#jWorkView-dashboard .jn-mcs{grid-column:1;grid-row:1;margin:0!important}
-#jWorkView-dashboard .jn-dashboard-grid>.jn-dash-panel:first-child{grid-column:2!important;grid-row:1;margin:0!important}
-#jWorkView-dashboard .jn-calendar-panel{grid-column:1!important;grid-row:2;margin:0!important}
-#jWorkView-dashboard .jn-moved{grid-column:2;grid-row:2;margin:0!important}
+#jWorkView-dashboard .jn-mcs{grid-column:1;grid-row:2;margin:0!important}
+#jWorkView-dashboard .jn-dashboard-grid>.jn-dash-panel:first-child{grid-column:2!important;grid-row:2;margin:0!important}
+#jWorkView-dashboard .jn-calendar-panel{grid-column:1!important;grid-row:3;margin:0!important}
+#jWorkView-dashboard .jn-moved{grid-column:2;grid-row:3;margin:0!important}
 #jWorkView-dashboard .jn-mcs>.jn-equity-panel,#jWorkView-dashboard .jn-dash-panel,#jWorkView-dashboard .jn-moved{height:100%;box-sizing:border-box}
 #jWorkView-dashboard .jn-moved .jn-bd-grid{grid-template-columns:1fr;gap:26px}
 @media(max-width:1100px){#jWorkView-dashboard.active{grid-template-columns:1fr}#jWorkView-dashboard :is(.jn-mcs,.jn-dash-panel,.jn-calendar-panel,.jn-moved){grid-column:1!important;grid-row:auto!important}}
@@ -72,9 +80,9 @@ html body,html:not([data-theme="light"]) body{
 /* ---- News: the News field galaxy + Now reading on top, headlines and the macro week below ---- */
 #page-news :is(#mkRail,.mk-field-panel,.mk-liq-panel){display:none!important}
 #page-news .mk-panel:is([aria-labelledby="mkPulseTitle"],[aria-labelledby="mkStructTitle"],[aria-labelledby="mkVolTitle"],[aria-labelledby="mkWireTitle"],[aria-labelledby="mkDriversTitle"]){display:none!important}
-#page-news .mk-command-grid{display:grid!important;grid-template-columns:minmax(0,1.6fr) minmax(320px,1fr);gap:16px;align-items:start}
-#page-news .mk-gx-field{grid-column:1;grid-row:1;min-height:430px}
-#page-news .mk-gx-reader{grid-column:2;grid-row:1;min-height:430px}
+#page-news .mk-command-grid{display:grid!important;grid-template-columns:minmax(0,1.6fr) minmax(320px,1fr);grid-template-rows:auto auto!important;gap:16px;align-items:stretch}
+#page-news .mk-gx-field{grid-column:1;grid-row:1;height:470px;min-height:0!important}
+#page-news .mk-gx-reader{grid-column:2;grid-row:1;height:470px;min-height:0!important;overflow:hidden}
 #page-news .mk-gx>.mk-gx-field{grid-column:1!important;grid-row:1!important}
 #page-news .mk-gx>.mk-gx-reader{grid-column:2!important;grid-row:1!important}
 #page-news .mk-gx>#mkTimelineWrap{grid-column:1/-1!important;grid-row:2!important;justify-self:stretch;width:auto!important;max-width:none!important;margin:0!important}
