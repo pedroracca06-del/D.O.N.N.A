@@ -139,3 +139,11 @@ def test_targets_are_structure_not_a_fixed_r():
     assert 'tg.unshift(close + evDir * 2 * riskE)' not in src and '2 * riskE' not in src
     assert 'if evDir == 1 and not gBull.get(j)' in src and 'pool.push(gBot.get(j))' in src
     assert 'gone = age > 1000' in src and 'if flipped and age <= 300 and ifDir == 0' in src
+
+
+def test_setup_box_width_follows_the_chart_timeframe():
+    src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
+    # Pedro: "make the tp box tf appropriate" -- fixed width in chart bars, not stretched to the trade's end
+    assert 'posLen    = input.int(30, "Length of the setup box (chart bars)"' in src
+    assert 'x2 = evT + posLen * tfMs' in src
+    assert 'x2Now' not in src and 'box.set_right(riskBox' not in src

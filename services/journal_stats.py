@@ -49,6 +49,7 @@ CONFLUENCE_TAGS = (
     ('KEY_OPEN', 'Key open'),
     ('SMT', 'SMT'),
     ('DISPLACEMENT', 'Displacement'),
+    ('HTF_BIAS', 'With HTF bias'),
 )
 CONFLUENCE_CODES = tuple(code for code, _ in CONFLUENCE_TAGS)
 

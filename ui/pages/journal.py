@@ -425,6 +425,7 @@ JOURNAL_MODALS_HTML = '''  <!-- TRADE DETAIL MODAL -->
               <button type="button" class="toggle-btn" data-tag="KEY_OPEN" aria-pressed="false">Key open</button>
               <button type="button" class="toggle-btn" data-tag="SMT" aria-pressed="false">SMT</button>
               <button type="button" class="toggle-btn" data-tag="DISPLACEMENT" aria-pressed="false">Displacement</button>
+              <button type="button" class="toggle-btn" data-tag="HTF_BIAS" aria-pressed="false">With HTF bias</button>
             </div>
           </div>
           <div>

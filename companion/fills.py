@@ -2,7 +2,8 @@
 
 Every FILLS_EVERY cycles the companion runs companion/tv_fills.mjs, a fixed read-only script that
 returns the executions of the account TradingView is trading on (Paper Trading or a connected
-Tradovate account). When the set of executions changed, they are posted to NOVA's
+Tradovate account) and the order history (stop and limit orders, so NOVA knows each position's stop
+and target). When the set of executions changed, they are posted to NOVA's
 POST /companion/fills, which pairs them into round trips and logs the finished ones in the journal
 (Paper book for paper trading, Live book for Tradovate). NOVA skips trades it already has, so the
 whole visible history can be sent every time. Nothing here places, changes or cancels orders.
@@ -66,9 +67,19 @@ def to_payload(raw: dict[str, Any], since_ms: int = 0) -> dict[str, Any] | None:
             "side": "buy" if side in (1, "1", "buy", "Buy") else "sell",
             "qty": e.get("qty"), "price": e.get("price"), "time": e.get("time"),
         })
+    orders = []
+    for o in raw.get("orders") or []:
+        if not isinstance(o, dict):
+            continue
+        try:
+            if since_ms and float(o.get("placed") or 0) < since_ms - 86_400_000:
+                continue
+        except (TypeError, ValueError):
+            continue
+        orders.append({k: o.get(k) for k in ("id", "symbol", "side", "type", "status", "stop_price", "limit_price", "placed")})
     account = str(raw.get("account") or "")
     label = ("TradingView Paper" if kind == "paper" else "Tradovate") + (f" {account}" if account else "")
-    return {"broker": kind, "account": label, "fills": fills[:500]}
+    return {"broker": kind, "account": label, "fills": fills[:500], "orders": orders[-1000:]}
 
 
 def signature(payload: dict[str, Any]) -> str:

@@ -35,6 +35,7 @@ tenMin    = input.float(10.0, "10 AM: first move away from the open (points)", m
 grpD = "Drawing"
 fvgDraw   = input.string("All (like Nephew Sam)", "FVG / iFVG boxes on this chart", options = ["All (like Nephew Sam)", "Off"], group = grpD)
 boxLen    = input.int(20, "Length of boxes (bars)", minval = 3, maxval = 200, group = grpD)
+posLen    = input.int(30, "Length of the setup box (chart bars)", minval = 5, maxval = 300, group = grpD)
 maxBack   = input.int(300, "Max bars back to keep FVGs", minval = 20, maxval = 2000, group = grpD)
 cFvgBull  = input.color(color.new(#089981, 78), "FVG colors (bull / bear)", inline = "fvg", group = grpD)
 cFvgBear  = input.color(color.new(#f23645, 78), "", inline = "fvg", group = grpD)
@@ -447,8 +448,6 @@ var label entLbl = na
 var label tagLbl = na
 f_tpTxt(int i, float lvl) =>
     "TP" + str.tostring(i + 1) + "  " + f_fmt(lvl) + (riskPts > 0 ? "  ·  " + str.tostring(math.abs(lvl - evEntry) / riskPts, "#.#") + "R" : "")
-isLive = evState == 0 or evState == 2
-x2Now = time + 10 * tfMs
 if newSetup and showSetup
     box.delete(riskBox)
     box.delete(rewBox)
@@ -464,7 +463,8 @@ if newSetup and showSetup
     tpLines.clear()
     tpLbls.clear()
     x1 = evT
-    x2 = math.max(x2Now, evT + 10 * engMs)
+    // fixed width in chart bars, like a position tool: 30 bars is 30 min on 1m, 2.5 h on 5m
+    x2 = evT + posLen * tfMs
     if not na(evZTop)
         zoneBox := box.new(x1 - 2 * engMs, evZTop, x2, evZBot, xloc = xloc.bar_time, border_color = color.new(#000000, 100), bgcolor = evDir == 1 ? cIfvgBull : cIfvgBear, text = "5m iFVG", text_color = evDir == 1 ? color.new(#089981, 0) : color.new(#f23645, 0), text_size = size.small, text_halign = text.align_left, text_valign = text.align_top)
     riskBox := box.new(x1, evEntry, x2, evStop, xloc = xloc.bar_time, border_color = color.new(#f23645, 40), bgcolor = color.new(#f23645, 78))
@@ -478,37 +478,14 @@ if newSetup and showSetup
         if not na(lvl)
             tpLines.push(line.new(x1, lvl, x2, lvl, xloc = xloc.bar_time, color = color.new(#089981, i == 0 ? 0 : 30), width = i == 0 ? 2 : 1, style = i == 0 ? line.style_solid : line.style_dashed))
             tpLbls.push(label.new(x2, lvl, f_tpTxt(i, lvl), xloc = xloc.bar_time, style = label.style_label_left, color = color.new(#089981, i == 0 ? 0 : 45), textcolor = color.white, size = szSub))
-else if showSetup and isLive and not na(riskBox) and evDay == etDay
-    // a live setup's drawing runs with price
-    box.set_right(riskBox, x2Now)
-    box.set_right(rewBox, x2Now)
-    box.set_right(zoneBox, x2Now)
-    line.set_x2(entLine, x2Now)
-    label.set_x(entLbl, x2Now)
-    label.set_x(stopLbl, x2Now)
-    for l in tpLines
-        line.set_x2(l, x2Now)
-    for lb in tpLbls
-        label.set_x(lb, x2Now)
 if showSetup and not newSetup and evHits != nz(evHits[1])
     for [i, lb] in tpLbls
         if i < evHits
             label.set_text(lb, "✓ " + f_tpTxt(i, i == 0 ? evT1 : i == 1 ? evT2 : evT3))
 if showSetup and not newSetup and (evState == 1 or evState == 3) and nz(evState[1]) != evState
-    // finished: the drawing stops at the end and fades
-    xe = nz(evEndT, time)
-    box.set_right(riskBox, xe)
-    box.set_right(rewBox, xe)
-    box.set_right(zoneBox, xe)
+    // finished: the drawing keeps its width and fades
     box.set_bgcolor(riskBox, color.new(#f23645, evState == 1 ? 72 : 90))
     box.set_bgcolor(rewBox, color.new(#089981, 90))
-    line.set_x2(entLine, xe)
-    label.set_x(entLbl, xe)
-    label.set_x(stopLbl, xe)
-    for l in tpLines
-        line.set_x2(l, xe)
-    for lb in tpLbls
-        label.set_x(lb, xe)
     if evState == 1
         label.set_text(stopLbl, "✗ stopped  " + f_fmt(evStop))
 
