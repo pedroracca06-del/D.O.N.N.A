@@ -7,28 +7,6 @@ import main
 from services.companion_pine import companion_pine
 
 
-def test_indicator_is_display_only_and_has_every_part():
-    src = companion_pine({'as_of': '2026-12-10', 'book': 'LIVE', 'setups': []})
-    assert src.startswith('//@version=6') and 'indicator("NOVA Companion"' in src
-    for banned in ('strategy(', 'strategy.entry', 'strategy.order', 'strategy.exit'):
-        assert banned not in src
-    # two security calls, both non-repainting: previous daily bar and the 4H structure
-    assert src.count('request.security(') == 2 and '[high[1], low[1]]' in src
-    assert '"240", f_htf(htfLen), lookahead = barmerge.lookahead_on' in src and '[b[1], sh[1], sl[1]]' in src
-    for part in ('open10', 'IFVG', 'sweepMode', '4H BULLISH', 'var table card', 'alertcondition('):
-        assert part in src, part
-    # ta.* calls stay at global scope or in a function body (never inside an if), so they run on every bar
-    in_func = False
-    for line in src.splitlines():
-        if re.match(r'^[A-Za-z_][A-Za-z_0-9]*\(.*\) =>\s*$', line):
-            in_func = True
-            continue
-        if in_func and not line.startswith(' '):
-            in_func = False
-        if re.search(r'\bta\.', line) and not in_func:
-            assert not line.startswith(' '), line
-
-
 def test_route_serves_the_indicator(monkeypatch):
     monkeypatch.setattr('ui.stats_api.load_journal', lambda: [])
     r = TestClient(main.app).get('/companion/indicator.pine')
@@ -84,27 +62,65 @@ def test_htf_bias_and_against_bias_warning():
     assert 'your rule: no trade against the 4H' in src and 'alertcondition(biasFlipped' in src
 
 
-def test_one_card_and_a_position_tool_setup():
-    src = companion_pine({'as_of': '2026-12-10', 'book': 'LIVE'})
-    # one dark card, top right by default; no other tables
-    assert src.count('table.new(') == 1 and 'input.string("Top right", "Card position"' in src
-    assert 'size.normal' not in src and 'input.string("Key levels", "Mark sweeps"' in src
-    assert 'input.string("All (like Nephew Sam)", "Draw FVG / iFVG boxes"' in src
-    assert 'kName + " sweep"' in src and 'if not kPDH and f_swH(pdh)' in src
-    # setups only in the 08:00-11:30 window; live until the stop or T1 is hit, then shown as the result
-    assert 'ifvgLong = ifvgBull and inWindow' in src and 'evState := 1' in src and 'evState := 2' in src
-    assert '"stopped"' in src and '"hit T1"' in src and 'today = evDir != 0 and evDay == etDay' in src
-    # entry, stop and T1 are fixed at the setup candle
-    assert 'evEntry := close' in src and 'evT1 := f_t1(evDir, close)' in src
-    assert 'riskBox := box.new(' in src and 'rewBox := na(evT1) ? na : box.new(' in src
+def test_indicator_is_display_only_and_has_every_part():
+    src = companion_pine({'as_of': '2026-12-10', 'book': 'LIVE', 'setups': []})
+    assert src.startswith('//@version=6') and 'indicator("NOVA Companion"' in src
+    for banned in ('strategy(', 'strategy.entry', 'strategy.order', 'strategy.exit'):
+        assert banned not in src
+    # two security calls, both non-repainting: the 4H structure and the setup engine
+    assert src.count('request.security(') == 2
+    assert '"240", f_htf(htfLen), lookahead = barmerge.lookahead_on' in src
+    assert 'engTf, f_engine(), lookahead = barmerge.lookahead_on' in src and '[swId[1], swIdx[1]' in src
+    for part in ('o10', 'IFVG', 'swept', '4H BULLISH', 'var table card', 'alertcondition('):
+        assert part in src, part
+    # ta.* calls stay at global scope or in a function body (never inside an if), so they run on every bar
+    in_func = False
+    for line in src.splitlines():
+        if re.match(r'^[A-Za-z_][A-Za-z_0-9]*\(.*\) =>\s*$', line):
+            in_func = True
+            continue
+        if in_func and not line.startswith(' '):
+            in_func = False
+        if re.search(r'\bta\.', line):
+            assert in_func or not line.startswith(' '), line
+            if in_func:
+                assert not line.startswith('        '), line
 
 
-def test_fvg_rules_match_nephew_sam_settings():
+def test_same_answer_on_every_timeframe():
+    src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
+    # sweeps and setups come from one engine on a fixed timeframe, drawn by time, not by chart bar
+    assert 'input.timeframe("5", "Setups and sweeps are read on"' in src
+    assert 'xloc = xloc.bar_time' in src and 'setups read on' in src
+    # the chart-timeframe FVG boxes never create setups
+    chart_part = src[src.index('// ---------- FVG and inverse FVG boxes on this chart'):]
+    assert 'evCode :=' not in chart_part and 'evDir :=' not in chart_part
+
+
+def test_sweeps_cover_key_levels_and_1h_swings():
+    src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
+    assert 'input.int(3, "Sweep: candles allowed to close back"' in src
+    assert 'else if bar_index - kTaken.get(i) >= sweepBars' in src
+    for name in ('"PDH"', '"PDL"', '"Asia high"', '"Asia low"', '"London high"', '"London low"',
+                 '"NY PM high"', '"NY PM low"', '"1H high"', '"1H low"'):
+        assert name in src, name
+    assert 'swName + " swept"' in src and 'ta.pivothigh(high, 12, 12)' in src
+
+
+def test_position_tool_setup_with_tp1_to_tp3():
+    src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
+    assert '"TP" + str.tostring(i + 1)' in src and 'tps = array.from(evT1, evT2, evT3)' in src
+    assert 'evHits := 2' in src and 'evHits := 3' in src and '\u2713 ' in src
+    assert 'riskBox := box.new(' in src and 'rewBox := na(evT1) ? na : box.new(' in src and '"5m iFVG"' in src
+    assert 'evStop := ifDir == 1 ? ifBot : ifTop' in src and 'evStop := tenUp ? o10 - dnAway : o10 + upAway' in src
+    # setups only in the 08:00-11:30 window; only today's shows on the card
+    assert 'inWin = nowM >= 480 and nowM < 690' in src and 'today = evCode != 0 and evDay == etDay' in src
+    # one card, bigger text by default, adjustable
+    assert src.count('table.new(') == 1 and 'input.string("Normal", "Text size"' in src
+
+
+def test_fvg_boxes_follow_nephew_sam_settings():
     src = companion_pine({'as_of': '2026-12-10', 'book': 'LIVE'})
-    # 20-bar boxes, not extended, labelled at the right, deleted after a close through them, 300 bars back
     assert 'input.int(20, "Length of boxes (bars)"' in src and 'input.int(300, "Max bars back to keep FVGs"' in src
     assert 'extend.right' not in src and 'text_halign = text.align_right' in src
     assert '"FVG"' in src and '"iFVG"' in src and 'g.dead := true' in src and 'gaps.remove(k)' in src
-    # the stop is protected: beyond the inverted gap, or beyond the move away from the 10:00 open
-    assert 'ifvgStop := g.top' in src and 'ifvgStop := g.bot' in src and 'evStop := tenUp ? open10 - awayDn : open10 + awayUp' in src
-    assert 'kName + " sweep"' in src and 'line.style_dashed' in src
