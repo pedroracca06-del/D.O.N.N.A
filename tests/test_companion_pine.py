@@ -59,7 +59,8 @@ def test_htf_bias_and_against_bias_warning():
     src = companion_pine({'as_of': '2026-12-10', 'book': 'LIVE'})
     assert '"4H BULLISH ▲"' in src and '"4H BEARISH ▼"' in src and 'flips below ' in src and 'flips above ' in src
     assert 'evAgainst := htfB != 0 and evDir != htfB' in src and 'against 4H' in src
-    assert 'your rule: no trade against the 4H' in src and 'alertcondition(biasFlipped' in src
+    # Pedro 2026-12-11: against the 4H is a quiet note, not a ban (scalps need not follow the 4H)
+    assert 'your rule: no trade against the 4H' not in src and 'alertcondition(biasFlipped' in src
 
 
 def test_indicator_is_display_only_and_has_every_part():
@@ -160,3 +161,12 @@ def test_live_setup_waits_and_finished_setups_stay_faded():
     assert 'box.delete(riskBox)' not in src and 'label.delete(tagLbl)' not in src
     assert '"✗ stopped" : fHits > 0 ? "✓ TP" + str.tostring(fHits) : "no result"' in src
     assert 'tpLines := array.new<line>()' in src and 'max_labels_count = 500' in src
+
+
+def test_major_break_against_the_setup_is_a_warning():
+    src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
+    # his words: a major high/low taken against the trade flips the bias -> flag it, do not block it
+    assert 'if i < 2 or i >= 8' in src and 'brkDir := isHi ? 1 : -1' in src
+    assert 'evBrk := brkDir == -evDir and not na(brkT) and time - brkT <= 3600000' in src
+    assert 'just broke against this trade' in src and 'broke against' in src
+    assert 'evAgainst ? cRed' not in src

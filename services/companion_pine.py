@@ -208,6 +208,10 @@ f_engine() =>
     var int swT = na
     var int lastSwDir = 0
     var int lastSwDay = na
+    // last BREAK of a major level (PDH/PDL or 1H swing taken and NOT closed back within sweepBars)
+    var int brkDir = 0
+    var int brkT = na
+    var int brkIdx = -1
     for i = 0 to 9
         isHi = i % 2 == 0
         lvl = i == 0 ? pdH : i == 1 ? pdL : i == 2 ? aH : i == 3 ? aL : i == 4 ? lH : i == 5 ? lL : i == 6 ? pmH : i == 7 ? pmL : i == 8 ? sw1H : sw1L
@@ -236,6 +240,11 @@ f_engine() =>
                     lastSwDay := d5
                 else if bar_index - kTaken.get(i) >= sweepBars
                     kDone.set(i, true)
+                    if i < 2 or i >= 8
+                        // stayed beyond a major level: control flips that way (Pedro: "the bias flips")
+                        brkDir := isHi ? 1 : -1
+                        brkT := time
+                        brkIdx := i
     // FVG -> iFVG (a candle closes through the whole gap)
     var array<float> gTop = array.new<float>()
     var array<float> gBot = array.new<float>()
@@ -302,6 +311,8 @@ f_engine() =>
     var int evHits = 0
     var int evEndT = na
     var bool evSwept = false
+    var bool evBrk = false
+    var int evBrkIdx = -1
     bool fresh = false
     // one setup at a time: while a setup is LIVE (before its stop or TP1) new signals wait
     canNew = na(evEntry) or evState != 0
@@ -329,6 +340,9 @@ f_engine() =>
         evHits := 0
         evEndT := na
         evSwept := lastSwDir == evDir and lastSwDay == d5
+        // warning, not a ban: a major level broke AGAINST this setup within the last hour
+        evBrk := brkDir == -evDir and not na(brkT) and time - brkT <= 3600000
+        evBrkIdx := evBrk ? brkIdx : -1
         pool = array.from(pdH, pdL, aH, aL, lH, lL, pmH, pmL, sw1H, sw1L)
         for v in swHs
             pool.push(v)
@@ -376,13 +390,14 @@ f_engine() =>
         if (evDir == 1 ? close < evEntry : close > evEntry) or newDay
             evState := 3
             evEndT := time
-    [swId[1], swIdx[1], swLvl[1], swExt[1], swFromT[1], swT[1], evCode[1], evDir[1], evT[1], evEntry[1], evStop[1], evT1[1], evT2[1], evT3[1], evZTop[1], evZBot[1], evState[1], evHits[1], evEndT[1], evSwept[1]]
-[swId, swIdx, swLvl, swExt, swFromT, swT, evCode, evDir, evT, evEntry, evStop, evT1, evT2, evT3, evZTop, evZBot, evState, evHits, evEndT, evSwept] = request.security(syminfo.tickerid, engTf, f_engine(), lookahead = barmerge.lookahead_on)
+    [swId[1], swIdx[1], swLvl[1], swExt[1], swFromT[1], swT[1], evCode[1], evDir[1], evT[1], evEntry[1], evStop[1], evT1[1], evT2[1], evT3[1], evZTop[1], evZBot[1], evState[1], evHits[1], evEndT[1], evSwept[1], evBrk[1], evBrkIdx[1]]
+[swId, swIdx, swLvl, swExt, swFromT, swT, evCode, evDir, evT, evEntry, evStop, evT1, evT2, evT3, evZTop, evZBot, evState, evHits, evEndT, evSwept, evBrk, evBrkIdx] = request.security(syminfo.tickerid, engTf, f_engine(), lookahead = barmerge.lookahead_on)
 evName = evCode == 1 ? "10 AM reversal" : evCode == 2 ? "IFVG" : "none yet"
 newSetup = not na(evT) and evT != nz(evT[1])
 newSweep = swId != nz(swId[1]) and swId > 0
 evDay = na(evT) ? na : dayofmonth(evT, tz)
 var bool evAgainst = false
+brkName = evBrkIdx == 0 ? "PDH" : evBrkIdx == 1 ? "PDL" : evBrkIdx == 8 ? "1H high" : evBrkIdx == 9 ? "1H low" : "major level"
 if newSetup
     evAgainst := htfB != 0 and evDir != htfB
 riskPts = na(evEntry) ? na : math.abs(evEntry - evStop)
@@ -499,7 +514,7 @@ if newSetup and showSetup
     entLine := line.new(x1, evEntry, x2, evEntry, xloc = xloc.bar_time, color = color.new(#d1d4dc, 0), width = 2)
     entLbl := label.new(x2, evEntry, "entry  " + f_fmt(evEntry), xloc = xloc.bar_time, style = label.style_label_left, color = color.new(#1e222d, 0), textcolor = #ffffff, size = szSub)
     stopLbl := label.new(x2, evStop, "stop  " + f_fmt(evStop), xloc = xloc.bar_time, style = label.style_label_left, color = color.new(#f23645, 0), textcolor = color.white, size = szSub)
-    tagLbl := label.new(x1, evDir == 1 ? math.min(evStop, evEntry) : math.max(evStop, evEntry), evName + (evDir == 1 ? "  long" : "  short") + (evAgainst ? "  ·  against 4H" : ""), xloc = xloc.bar_time, style = evDir == 1 ? label.style_label_up : label.style_label_down, color = evAgainst ? color.new(#f23645, 0) : color.new(#1e222d, 0), textcolor = color.white, size = szSub)
+    tagLbl := label.new(x1, evDir == 1 ? math.min(evStop, evEntry) : math.max(evStop, evEntry), evName + (evDir == 1 ? "  long" : "  short") + (evAgainst ? "  ·  against 4H" : "") + (evBrk ? "  ·  ⚠ " + brkName + " broke against" : ""), xloc = xloc.bar_time, style = evDir == 1 ? label.style_label_up : label.style_label_down, color = evBrk ? color.new(#7a5a12, 0) : color.new(#1e222d, 0), textcolor = color.white, size = szSub)
     tps = array.from(evT1, evT2, evT3)
     for [i, lvl] in tps
         if not na(lvl)
@@ -530,7 +545,7 @@ if barstate.islast and showCard
     else
         stTxt = evState == 0 ? "LIVE" : evState == 1 ? "stopped" : evState == 4 ? "no result" : "hit TP" + str.tostring(math.max(evHits, 1)) + (evState == 3 ? " · done" : "")
         setTxt = evName + (evDir == 1 ? " long" : " short") + "  ·  " + str.format_time(evT, "HH:mm", tz) + "  ·  " + stTxt + (evAgainst ? "  ·  against 4H" : "")
-        setCol = evState == 1 ? cMuted : evState >= 2 ? cGreen : evAgainst ? cRed : cText
+        setCol = evState == 1 ? cMuted : evState >= 2 ? cGreen : cText
         table.cell(card, 0, 2, setTxt, text_color = setCol, text_size = szMain, text_halign = text.align_left)
         table.merge_cells(card, 0, 2, 3, 2)
         planTxt = "entry " + f_fmt(evEntry) + "   stop " + f_fmt(evStop) + "   TP1 " + (na(evT1) ? "none clean" : f_fmt(evT1)) + (na(evRR) ? "" : "   " + str.tostring(evRR, "#.#") + "R")
@@ -558,8 +573,8 @@ if barstate.islast and showCard
             edge = na(be) ? na : p - be
             noData = n == 0 or oddsAll == 0
             evTxt = na(ev) ? "" : "  ·  " + (ev >= 0 ? "+" : "") + str.tostring(ev, "#.##") + "R per trade"
-            oddsTxt = evAgainst ? "your rule: no trade against the 4H" : noData ? "your odds: no journal trades of this setup yet" : "your odds " + str.tostring(math.round(p * 100)) + "% win" + evTxt + (n < 20 ? "  (rough, " + str.tostring(n) + " trades)" : "")
-            oddsCol = evAgainst ? cRed : noData or na(edge) ? cMuted : edge >= 0.05 ? cGreen : edge <= -0.05 ? cRed : cGold
+            oddsTxt = (evBrk ? "⚠ " + brkName + " just broke against this trade  ·  " : "") + (noData ? "your odds: no journal trades of this setup yet" : "your odds " + str.tostring(math.round(p * 100)) + "% win" + evTxt + (n < 20 ? "  (rough, " + str.tostring(n) + " trades)" : ""))
+            oddsCol = evBrk ? cGold : noData or na(edge) ? cMuted : edge >= 0.05 ? cGreen : edge <= -0.05 ? cRed : cGold
             table.cell(card, 0, 4, oddsTxt, text_color = oddsCol, text_size = szSub, text_halign = text.align_left)
             table.merge_cells(card, 0, 4, 3, 4)
 __CARD_STATS__
