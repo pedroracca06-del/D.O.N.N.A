@@ -129,3 +129,39 @@ def test_no_bars_means_no_ten_am_tags(client):
     assert _post(client, {'broker': 'paper', 'fills': fills}).status_code == 200
     t = client.store['trades'][0]
     assert not t.get('setup_type') and 'ten_am' not in t and t.get('stop') is None
+
+
+def test_tradingview_commission_comes_off_the_pnl(client):
+    # 2 contracts in, 1 + 1 out; TradingView paper charges $2.50 a contract a side
+    fills = [dict(f, commission=2.5 * (2 if f['id'] == 'a' else 1)) for f in SHORT]
+    r = _post(client, {'broker': 'paper', 'fills': fills})
+    assert r.status_code == 200, r.text
+    t = client.store['trades'][0]
+    assert t['gross_pnl'] == 101.0 and t['commission'] == 10.0 and t['realized_pnl'] == 91.0
+    assert t['outcome'] == 'WIN'
+
+
+def test_commission_can_turn_a_small_win_into_a_loss_and_missing_fees_deduct_nothing(client):
+    tiny = [
+        {'id': 'p', 'symbol': 'MNQZ26', 'side': 'buy', 'qty': 4, 'price': 26000.0, 'time': '2026-12-11T09:40:00-05:00', 'commission': 10},
+        {'id': 'q', 'symbol': 'MNQZ26', 'side': 'sell', 'qty': 4, 'price': 26001.0, 'time': '2026-12-11T09:41:00-05:00', 'commission': 10},
+    ]
+    _post(client, {'broker': 'paper', 'fills': tiny})
+    t = client.store['trades'][0]
+    assert t['gross_pnl'] == 8.0 and t['realized_pnl'] == -12.0 and t['outcome'] == 'LOSS'
+    client.store['trades'] = []
+    _post(client, {'broker': 'paper', 'fills': [dict(tiny[0], commission=None), tiny[1]]})
+    t = client.store['trades'][0]
+    assert t['realized_pnl'] == 8.0 and 'gross_pnl' not in t and not t.get('commission')
+
+
+def test_a_reversal_fill_shares_its_fee_per_contract(client):
+    rev = [
+        {'id': 'r1', 'symbol': 'MNQZ26', 'side': 'buy', 'qty': 1, 'price': 26000.0, 'time': '2026-12-11T09:40:00-05:00', 'commission': 2.5},
+        {'id': 'r2', 'symbol': 'MNQZ26', 'side': 'sell', 'qty': 2, 'price': 26010.0, 'time': '2026-12-11T09:45:00-05:00', 'commission': 5.0},
+        {'id': 'r3', 'symbol': 'MNQZ26', 'side': 'buy', 'qty': 1, 'price': 26005.0, 'time': '2026-12-11T09:50:00-05:00', 'commission': 2.5},
+    ]
+    out = _post(client, {'broker': 'paper', 'fills': rev}).json()
+    assert out['added'] == 2
+    fees = sorted(t['commission'] for t in client.store['trades'])
+    assert fees == [5.0, 5.0]
