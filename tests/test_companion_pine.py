@@ -59,7 +59,8 @@ def test_htf_bias_and_against_bias_warning():
     src = companion_pine({'as_of': '2026-12-10', 'book': 'LIVE'})
     assert '"4H BULLISH ▲"' in src and '"4H BEARISH ▼"' in src and 'flips below ' in src and 'flips above ' in src
     assert 'evAgainst := htfB != 0 and evDir != htfB' in src and 'against 4H' in src
-    assert 'your rule: no trade against the 4H' in src and 'alertcondition(biasFlipped' in src
+    # Pedro 2026-12-11: against the 4H is a quiet note, not a ban (scalps need not follow the 4H)
+    assert 'your rule: no trade against the 4H' not in src and 'alertcondition(biasFlipped' in src
 
 
 def test_indicator_is_display_only_and_has_every_part():
@@ -68,7 +69,7 @@ def test_indicator_is_display_only_and_has_every_part():
     for banned in ('strategy(', 'strategy.entry', 'strategy.order', 'strategy.exit'):
         assert banned not in src
     # two security calls, both non-repainting: the 4H structure and the setup engine
-    assert src.count('request.security(') == 2
+    assert src.count('request.security(') == 3   # 4H bias, the engine, and the SMT pair inside the engine
     assert '"240", f_htf(htfLen), lookahead = barmerge.lookahead_on' in src
     assert 'engTf, f_engine(), lookahead = barmerge.lookahead_on' in src and '[swId[1], swIdx[1]' in src
     for part in ('o10', 'IFVG', 'swept', '4H BULLISH', 'var table card', 'alertcondition('):
@@ -114,7 +115,7 @@ def test_position_tool_setup_with_tp1_to_tp3():
     assert 'riskBox := box.new(' in src and 'rewBox := na(evT1) ? na : box.new(' in src and '"5m iFVG"' in src
     assert 'evStop := ifDir == 1 ? math.min(low, ifBot) - syminfo.mintick : math.max(high, ifTop) + syminfo.mintick' in src and 'evStop := tenUp ? o10 - dnAway : o10 + upAway' in src
     # setups only in the 08:00-11:30 window; only today's shows on the card
-    assert 'inWin = nowM >= 480 and nowM < 690' in src and 'today = evCode != 0 and evDay == etDay' in src
+    assert 'inWin = (nowM >= 480 and nowM < 690)' in src and 'today = evCode != 0 and (evDay == etDay or time - evT < 43200000)' in src
     # one card, bigger text by default, adjustable
     assert src.count('table.new(') == 1 and 'input.string("Normal", "Text size"' in src
 
@@ -160,3 +161,45 @@ def test_live_setup_waits_and_finished_setups_stay_faded():
     assert 'box.delete(riskBox)' not in src and 'label.delete(tagLbl)' not in src
     assert '"✗ stopped" : fHits > 0 ? "✓ TP" + str.tostring(fHits) : "no result"' in src
     assert 'tpLines := array.new<line>()' in src and 'max_labels_count = 500' in src
+
+
+def test_major_break_against_the_setup_is_a_warning():
+    src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
+    # his words: a major high/low taken against the trade flips the bias -> flag it, do not block it
+    assert 'if i < 2 or i >= 8' in src and 'brkDir := isHi ? 1 : -1' in src
+    assert 'evBrk := brkDir == -evDir and not na(brkT) and time - brkT <= 3600000' in src
+    assert 'just broke against this trade' in src and 'broke against' in src
+    assert 'evAgainst ? cRed' not in src
+
+
+def test_smt_filter_and_lean_finished_setups():
+    src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
+    # Pedro 2026-12-11: "run the bot with a smt filter on" -> setups need SMT against the pair (default MES1!)
+    # Pedro 2026-12-11: the filter hid nearly every setup; it is OFF by default, SMT stays a note on the tag
+    assert 'smtOn     = input.bool(false' in src and 'input.symbol("CME_MINI:MES1!"' in src
+    assert 'smtBull = not na(bL1) and bar_index - bL1 <= 12 and nqL1 < nqL2 and esL1 > esL2' in src
+    assert 'smtBear = not na(bH1) and bar_index - bH1 <= 12 and nqH1 > nqH2 and esH1 < esH2' in src
+    assert '(not smtOn or (tenUp ? smtBull : smtBear))' in src and '(not smtOn or (ifDir == 1 ? smtBull : smtBear))' in src
+    # finished setups keep only the faded boxes and the result tag
+    assert 'label.delete(entLbl)' in src and 'line.delete(entLine)' in src
+
+
+def test_asia_session_setups():
+    src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
+    # Pedro 2026-12-11: he trades Asia too -> setups also 20:00-02:00 New York (input, on by default)
+    assert 'asiaOn    = input.bool(true' in src
+    assert 'inWin = (nowM >= 480 and nowM < 690) or (asiaOn and (nowM >= 1200 or nowM < 120))' in src
+    # a setup that crosses midnight is not cut off at midnight: 6 hours or the 18:00 session change
+    assert 'else if newSess or time - evT >= 21600000' in src
+
+
+def test_under_one_r_setups_hidden_and_stopped_setups_leave():
+    src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
+    # Pedro 2026-12-11: "dont show trade that produce less than a 1/1"
+    assert 'rrMin     = input.float(1.0' in src
+    assert 'if tg.size() == 0 or math.abs(tg.get(0) - close) < rrMin * math.abs(close - evStop)' in src
+    # "remove the trades after a while like if they get sl": stopped setups go 30 minutes after the stop
+    assert 'gone.push(Gone.new(riskBox, rewBox, zoneBox, tagLbl, time + 1800000))' in src
+    assert 'if time >= g.at' in src
+    # the SMT filter is for the shadow bot, off on the chart
+    assert 'smtOn     = input.bool(false, "SMT filter (for the shadow bot' in src
