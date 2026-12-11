@@ -199,8 +199,15 @@ class CompanionAgent:
             self.tv.run("health")
             state = self.tv.run("chart_state")
             quote = self.tv.run("quote")
-            drawings = _items(self.tv.run("draw_list"), "shapes", "drawings")[:100]
-            levels = _pine_levels(self.tv.run("data_pine_lines", "--filter", "NOVA"))
+            # optional extras: one failing read must not mark TradingView as offline
+            try:
+                drawings = _items(self.tv.run("draw_list"), "shapes", "drawings")[:100]
+            except Exception as exc:
+                self.logger.info("Drawings unavailable: %s", self.handlers._safe(exc))
+            try:
+                levels = _pine_levels(self.tv.run("data_pine_lines", "--filter", "NOVA"))
+            except Exception as exc:
+                self.logger.info("NOVA levels unavailable: %s", self.handlers._safe(exc))
             if str(state.get("resolution") or state.get("timeframe") or "") == "1":
                 bars = _items(self.tv.run("data_ohlcv", "--count", "120"), "bars", "data", "ohlcv")
                 events = self.watch.detect(bars)
