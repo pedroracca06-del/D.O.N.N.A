@@ -133,6 +133,9 @@ def test_targets_are_unswept_internal_levels_at_least_half_r_away():
     assert 'minGap = math.abs(close - evStop) * 0.5' in src
 
 
-def test_tp1_falls_back_to_2r_when_liquidity_is_far():
+def test_targets_are_structure_not_a_fixed_r():
     src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
-    assert 'math.abs(tg.get(0) - close) > 3 * riskE' in src and 'tg.unshift(close + evDir * 2 * riskE)' in src
+    # Pedro: "my trading is not a mandatory 2/1 RR, it's based off structure"
+    assert 'tg.unshift(close + evDir * 2 * riskE)' not in src and '2 * riskE' not in src
+    assert 'if evDir == 1 and not gBull.get(j)' in src and 'pool.push(gBot.get(j))' in src
+    assert 'gone = age > 1000' in src and 'if flipped and age <= 300 and ifDir == 0' in src

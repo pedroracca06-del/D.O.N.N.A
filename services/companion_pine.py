@@ -99,7 +99,7 @@ biasFlipped = htfB != nz(htfB[1]) and nz(htfB[1]) != 0
 // A sweep = price trades through the level and CLOSES back within sweepBars candles; staying beyond = a break.
 // Setups (08:00-11:30 New York): IFVG = a candle closes through a whole FVG; 10 AM = back across the 10:00 open
 // after a first move away. Entry = that candle's close; stop = beyond the gap / the move away;
-// TP1-TP3 = the nearest resting liquidity past the entry (unswept internal swing highs/lows first). LIVE until the stop or TP1, then TP2 / TP3 are ticked.
+// TP1-TP3 = the nearest structure past the entry: unswept swing highs/lows, unfilled FVGs, session levels (no fixed R). LIVE until the stop or TP1, then TP2 / TP3 are ticked.
 f_engine() =>
     hh5 = hour(time, tz)
     mm5 = minute(time, tz)
@@ -255,9 +255,11 @@ f_engine() =>
     float ifBot = na
     if gTop.size() > 0
         for j = gTop.size() - 1 to 0
-            gone = bar_index - gBorn.get(j) > 300
+            // gaps are remembered ~3.5 days as targets; only gaps under 300 bars old can become a setup
+            age = bar_index - gBorn.get(j)
+            gone = age > 1000
             flipped = gBull.get(j) ? close < gBot.get(j) : close > gTop.get(j)
-            if flipped and not gone and ifDir == 0
+            if flipped and age <= 300 and ifDir == 0
                 ifDir := gBull.get(j) ? -1 : 1
                 ifTop := gTop.get(j)
                 ifBot := gBot.get(j)
@@ -327,6 +329,14 @@ f_engine() =>
             pool.push(v)
         for v in swLs
             pool.push(v)
+        // structure, not a fixed R: unfilled fair value gaps are draws too (their near edge),
+        // so a straight-line leg with no swing highs still has internal targets
+        if gTop.size() > 0
+            for j = 0 to gTop.size() - 1
+                if evDir == 1 and not gBull.get(j)
+                    pool.push(gBot.get(j))
+                if evDir == -1 and gBull.get(j)
+                    pool.push(gTop.get(j))
         tg = array.new<float>()
         minGap = math.abs(close - evStop) * 0.5
         for v in pool
@@ -339,12 +349,6 @@ f_engine() =>
                 if not dup
                     tg.push(v)
         tg.sort(evDir == 1 ? order.ascending : order.descending)
-        // Pedro's rule of thumb is a clean target at about 2:1. When the nearest resting liquidity is
-        // missing or further than 3R (a straight-line leg leaves no internal highs), TP1 becomes 2R
-        // and the liquidity levels move to TP2 / TP3.
-        riskE = math.abs(close - evStop)
-        if riskE > 0 and (tg.size() == 0 or math.abs(tg.get(0) - close) > 3 * riskE)
-            tg.unshift(close + evDir * 2 * riskE)
         evT1 := tg.size() > 0 ? tg.get(0) : na
         evT2 := tg.size() > 1 ? tg.get(1) : na
         evT3 := tg.size() > 2 ? tg.get(2) : na
