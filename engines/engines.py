@@ -367,8 +367,16 @@ def get_live_calendar():
     if c:
         return c
     data   = load_macro_events()
-    events = data.get('events', [])
+    events = list(data.get('events', []))
     now    = now_ny()
+    # the official-calendar crawler (Fed, BLS, Treasury, NQ heavyweight earnings) joins Macro week
+    crawled = []
+    try:
+        from market_calendar.service import macro_week_events
+        crawled = macro_week_events(events, now=now)
+    except Exception:
+        crawled = []
+    events = events + crawled
 
     def mins_until(t, date_str=None):
         try:
@@ -392,7 +400,7 @@ def get_live_calendar():
             next_minutes, next_event = mins, ev.get('title', 'Macro Event')
 
     result = {
-        'source': data.get('source', 'ForexFactory/manual'),
+        'source': data.get('source', 'ForexFactory/manual') + (' + official calendar' if crawled else ''),
         'events': rows,
         'next_event': next_event or 'No scheduled event',
         'minutes_to_event': next_minutes,

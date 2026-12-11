@@ -124,3 +124,9 @@ def test_fvg_boxes_follow_nephew_sam_settings():
     assert 'input.int(20, "Length of boxes (bars)"' in src and 'input.int(300, "Max bars back to keep FVGs"' in src
     assert 'extend.right' not in src and 'text_halign = text.align_right' in src
     assert '"FVG"' in src and '"iFVG"' in src and 'g.dead := true' in src and 'gaps.remove(k)' in src
+
+
+def test_targets_are_unswept_internal_levels_at_least_half_r_away():
+    src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
+    assert 'if high > swHs.get(j)' in src and 'if low < swLs.get(j)' in src and 'swHs.size() > 60' in src
+    assert 'minGap = math.abs(close - evStop) * 0.5' in src

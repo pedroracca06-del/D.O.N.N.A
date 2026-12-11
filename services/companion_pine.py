@@ -99,7 +99,7 @@ biasFlipped = htfB != nz(htfB[1]) and nz(htfB[1]) != 0
 // A sweep = price trades through the level and CLOSES back within sweepBars candles; staying beyond = a break.
 // Setups (08:00-11:30 New York): IFVG = a candle closes through a whole FVG; 10 AM = back across the 10:00 open
 // after a first move away. Entry = that candle's close; stop = beyond the gap / the move away;
-// TP1-TP3 = the nearest liquidity past the entry. LIVE until the stop or TP1, then TP2 / TP3 are ticked.
+// TP1-TP3 = the nearest resting liquidity past the entry (unswept internal swing highs/lows first). LIVE until the stop or TP1, then TP2 / TP3 are ticked.
 f_engine() =>
     hh5 = hour(time, tz)
     mm5 = minute(time, tz)
@@ -159,16 +159,26 @@ f_engine() =>
     tsL = ta.pivotlow(low, swingLen, swingLen)
     var float sw1H = na
     var float sw1L = na
+    // resting liquidity for targets: swing highs / lows that price has NOT traded through yet
+    // (internal highs and lows, kept for days, dropped the moment they are taken)
     var array<float> swHs = array.new<float>()
     var array<float> swLs = array.new<float>()
     if not na(tsH)
         swHs.push(tsH)
-        if swHs.size() > 12
+        if swHs.size() > 60
             swHs.shift()
     if not na(tsL)
         swLs.push(tsL)
-        if swLs.size() > 12
+        if swLs.size() > 60
             swLs.shift()
+    if swHs.size() > 0
+        for j = swHs.size() - 1 to 0
+            if high > swHs.get(j)
+                swHs.remove(j)
+    if swLs.size() > 0
+        for j = swLs.size() - 1 to 0
+            if low < swLs.get(j)
+                swLs.remove(j)
     // sweep state per level
     var array<float> kPx = array.new<float>(10, na)
     var array<int> kTaken = array.new<int>(10, -1)
@@ -316,8 +326,10 @@ f_engine() =>
         for v in swLs
             pool.push(v)
         tg = array.new<float>()
+        minGap = math.abs(close - evStop) * 0.5
         for v in pool
-            if not na(v) and (evDir == 1 ? v > close : v < close)
+            // targets must be past the entry, and at least half the risk away (a TP inside 0.5R is noise)
+            if not na(v) and (evDir == 1 ? v > close : v < close) and math.abs(v - close) >= minGap
                 dup = false
                 for w in tg
                     if math.abs(w - v) < 1
