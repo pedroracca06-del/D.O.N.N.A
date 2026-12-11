@@ -115,7 +115,7 @@ def test_position_tool_setup_with_tp1_to_tp3():
     assert 'riskBox := box.new(' in src and 'rewBox := na(evT1) ? na : box.new(' in src and '"5m iFVG"' in src
     assert 'evStop := ifDir == 1 ? math.min(low, ifBot) - syminfo.mintick : math.max(high, ifTop) + syminfo.mintick' in src and 'evStop := tenUp ? o10 - dnAway : o10 + upAway' in src
     # setups only in the 08:00-11:30 window; only today's shows on the card
-    assert 'inWin = nowM >= 480 and nowM < 690' in src and 'today = evCode != 0 and evDay == etDay' in src
+    assert 'inWin = (nowM >= 480 and nowM < 690)' in src and 'today = evCode != 0 and (evDay == etDay or time - evT < 43200000)' in src
     # one card, bigger text by default, adjustable
     assert src.count('table.new(') == 1 and 'input.string("Normal", "Text size"' in src
 
@@ -175,9 +175,19 @@ def test_major_break_against_the_setup_is_a_warning():
 def test_smt_filter_and_lean_finished_setups():
     src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
     # Pedro 2026-12-11: "run the bot with a smt filter on" -> setups need SMT against the pair (default MES1!)
-    assert 'smtOn     = input.bool(true' in src and 'input.symbol("CME_MINI:MES1!"' in src
+    # Pedro 2026-12-11: the filter hid nearly every setup; it is OFF by default, SMT stays a note on the tag
+    assert 'smtOn     = input.bool(false' in src and 'input.symbol("CME_MINI:MES1!"' in src
     assert 'smtBull = not na(bL1) and bar_index - bL1 <= 12 and nqL1 < nqL2 and esL1 > esL2' in src
     assert 'smtBear = not na(bH1) and bar_index - bH1 <= 12 and nqH1 > nqH2 and esH1 < esH2' in src
     assert '(not smtOn or (tenUp ? smtBull : smtBear))' in src and '(not smtOn or (ifDir == 1 ? smtBull : smtBear))' in src
     # finished setups keep only the faded boxes and the result tag
     assert 'label.delete(entLbl)' in src and 'line.delete(entLine)' in src
+
+
+def test_asia_session_setups():
+    src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
+    # Pedro 2026-12-11: he trades Asia too -> setups also 20:00-02:00 New York (input, on by default)
+    assert 'asiaOn    = input.bool(true' in src
+    assert 'inWin = (nowM >= 480 and nowM < 690) or (asiaOn and (nowM >= 1200 or nowM < 120))' in src
+    # a setup that crosses midnight is not cut off at midnight: 6 hours or the 18:00 session change
+    assert 'else if newSess or time - evT >= 21600000' in src

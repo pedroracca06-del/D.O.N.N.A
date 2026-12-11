@@ -31,8 +31,9 @@ fvgMin    = input.float(2.0, "Min FVG size (points)", minval = 0, group = grpE)
 sweepBars = input.int(3, "Sweep: candles allowed to close back", minval = 1, maxval = 10, group = grpE)
 swingLen  = input.int(5, "Swing strength for targets (bars each side)", minval = 2, maxval = 20, group = grpE)
 show10    = input.bool(true, "10 AM reversal heads-up", group = grpE)
-smtOn     = input.bool(true, "SMT filter: only setups with SMT against the pair", group = grpE)
+smtOn     = input.bool(false, "SMT filter: only setups with SMT against the pair (off = SMT shown as a note)", group = grpE)
 smtSym    = input.symbol("CME_MINI:MES1!", "SMT pair", group = grpE)
+asiaOn    = input.bool(true, "Setups in the Asia session too (20:00-02:00 New York)", group = grpE)
 smtLen    = input.int(1, "SMT swing strength (candles each side, as your SMT indicator)", minval = 1, maxval = 5, group = grpE)
 tenMin    = input.float(10.0, "10 AM: first move away from the open (points)", minval = 0, group = grpE)
 grpD = "Drawing"
@@ -143,7 +144,8 @@ f_engine() =>
     d5 = dayofmonth(time, tz)
     newDay = d5 != nz(d5[1])
     newSess = ta.change(time("D")) != 0
-    inWin = nowM >= 480 and nowM < 690
+    // setup windows: NY morning 08:00-11:30, and Asia 20:00-02:00 (Pedro trades Asia too, 2026-12-11)
+    inWin = (nowM >= 480 and nowM < 690) or (asiaOn and (nowM >= 1200 or nowM < 120))
     // previous trading day (futures day starts at 18:00)
     var float dH = na
     var float dL = na
@@ -415,8 +417,8 @@ f_engine() =>
         else if not na(evT1) and (evDir == 1 ? high >= evT1 : low <= evT1)
             evState := 2
             evHits := 1
-        else if newDay
-            // never reached the stop or TP1 by the end of the day: no result
+        else if newSess or time - evT >= 21600000
+            // never reached the stop or TP1 within 6 hours (or the 18:00 session change): no result
             evState := 4
             evEndT := time
     if not fresh and evState == 2
@@ -424,7 +426,7 @@ f_engine() =>
             evHits := 2
         if evHits == 2 and not na(evT3) and (evDir == 1 ? high >= evT3 : low <= evT3)
             evHits := 3
-        if (evDir == 1 ? close < evEntry : close > evEntry) or newDay
+        if (evDir == 1 ? close < evEntry : close > evEntry) or newSess or time - evT >= 21600000
             evState := 3
             evEndT := time
     [swId[1], swIdx[1], swLvl[1], swExt[1], swFromT[1], swT[1], evCode[1], evDir[1], evT[1], evEntry[1], evStop[1], evT1[1], evT2[1], evT3[1], evZTop[1], evZBot[1], evState[1], evHits[1], evEndT[1], evSwept[1], evBrk[1], evBrkIdx[1], evSmt[1]]
@@ -581,7 +583,7 @@ if barstate.islast and showCard
     table.merge_cells(card, 1, 0, 3, 0)
     table.cell(card, 0, 1, flipTxt + "   ·   setups read on " + engTf + "m", text_color = cMuted, text_size = szSub, text_halign = text.align_right)
     table.merge_cells(card, 0, 1, 3, 1)
-    today = evCode != 0 and evDay == etDay
+    today = evCode != 0 and (evDay == etDay or time - evT < 43200000)
     if not today
         table.cell(card, 0, 2, "no setup yet today", text_color = cMuted, text_size = szMain, text_halign = text.align_left)
         table.merge_cells(card, 0, 2, 3, 2)
