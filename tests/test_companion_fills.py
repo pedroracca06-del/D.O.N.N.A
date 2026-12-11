@@ -1,0 +1,72 @@
+"""Auto-log of trades taken in TradingView: POST /companion/fills (Pedro, 2026-12-11)."""
+import pytest
+from fastapi.testclient import TestClient
+
+import main
+from ui.companion_fills import contract_of
+
+TOKEN = 'test-token-123'
+
+
+@pytest.fixture
+def client(monkeypatch):
+    store = {'trades': []}
+    monkeypatch.setenv('NOVA_COMPANION_TOKEN', TOKEN)
+    monkeypatch.setattr(main, 'load_journal', lambda: list(store['trades']))
+    monkeypatch.setattr(main, 'save_journal', lambda trades: store.__setitem__('trades', list(trades)))
+    c = TestClient(main.app)
+    c.store = store
+    return c
+
+
+def _post(client, body, token=TOKEN):
+    return client.post('/companion/fills', json=body, headers={'X-Nova-Companion-Token': token} if token else {})
+
+
+SHORT = [
+    {'id': 'a', 'symbol': 'CME_MINI:MNQZ2026', 'side': 'sell', 'qty': 2, 'price': 26046.0, 'time': '2026-12-11T08:40:00-05:00'},
+    {'id': 'b', 'symbol': 'CME_MINI:MNQZ2026', 'side': 'buy', 'qty': 1, 'price': 26029.0, 'time': '2026-12-11T08:52:00-05:00'},
+    {'id': 'c', 'symbol': 'CME_MINI:MNQZ2026', 'side': 'buy', 'qty': 1, 'price': 26012.5, 'time': '2026-12-11T09:05:00-05:00'},
+]
+
+
+def test_symbols_normalise():
+    assert contract_of('CME_MINI:MNQZ2026') == 'MNQZ26'
+    assert contract_of('MNQ1!') == 'MNQ'
+    assert contract_of('MNQZ26') == 'MNQZ26'
+
+
+def test_token_is_required(client):
+    assert _post(client, {'broker': 'paper', 'fills': SHORT}, token=None).status_code == 401
+    assert _post(client, {'broker': 'paper', 'fills': SHORT}, token='wrong').status_code == 401
+
+
+def test_paper_round_trip_is_logged_once(client):
+    r = _post(client, {'broker': 'paper', 'fills': SHORT})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out['added'] == 1 and out['book'] == 'PAPER' and out['open_positions'] == []
+    t = client.store['trades'][0]
+    assert t['trade_mode'] == 'PAPER' and t['direction'] == 'SHORT' and t['ticker'] == 'MNQ'
+    assert t['size'] == 2 and t['entry_time'] == '08:40' and t['exit_time'] == '09:05'
+    # MNQ is $2 a point: (26046-26029) + (26046-26012.5) = 50.5 points -> $101
+    assert t['realized_pnl'] == 101.0 and t['source'] == 'auto:tradingview-paper'
+    assert not t.get('setup_type')
+    # sending the same history again adds nothing
+    again = _post(client, {'broker': 'paper', 'fills': SHORT}).json()
+    assert again['added'] == 0 and again['skipped_duplicates'] == 1 and len(client.store['trades']) == 1
+
+
+def test_open_position_waits_and_tradovate_goes_to_live(client):
+    out = _post(client, {'broker': 'tradovate', 'fills': SHORT[:2]}).json()
+    assert out['added'] == 0 and out['open_positions'] == [{'contract': 'MNQZ26', 'qty': 1.0}]
+    out = _post(client, {'broker': 'tradovate', 'fills': SHORT}).json()
+    assert out['added'] == 1 and client.store['trades'][0]['trade_mode'] == 'LIVE'
+
+
+def test_bad_fills_are_refused_not_guessed(client):
+    bad = [dict(SHORT[0], time='2026-12-11T08:40:00'), dict(SHORT[1], side='hold'), dict(SHORT[2], symbol='XYZ')]
+    out = _post(client, {'broker': 'paper', 'fills': bad}).json()
+    reasons = ' '.join(r['reason'] for r in out['rejected'])
+    assert out['added'] == 0 and 'no timezone' in reasons and 'buy or sell' in reasons and 'unknown contract' in reasons
+    assert _post(client, {'broker': 'robinhood', 'fills': SHORT}).status_code == 400

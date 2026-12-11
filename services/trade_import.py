@@ -374,42 +374,15 @@ def _parse_performance(records: list[tuple[int, dict]], cols: _Cols) -> dict[str
 
 # ── Tradovate Orders ──────────────────────────────────────────────────────
 
-def _parse_orders(records: list[tuple[int, dict]], cols: _Cols) -> dict[str, Any]:
-    fills: list[dict[str, Any]] = []
-    rejected: list[dict[str, Any]] = []
-    ignored = 0
-    naive = False
-    for line, raw in records:
-        qty = _num(cols.get(raw, "filledQty", "Filled Qty"))
-        if not qty or qty <= 0 or cols.get(raw, "Status").upper() == "REJECTED":
-            ignored += 1  # cancelled / working / rejected order with nothing filled
-            continue
-        side = _direction(cols.get(raw, "B/S"))
-        contract = cols.get(raw, "Contract")
-        root = _root_symbol(cols.get(raw, "Product") or contract)
-        price = _num(cols.get(raw, "avgPrice", "Avg Fill Price"))
-        moment, explicit = parse_time(cols.get(raw, "Fill Time", "Timestamp"))
-        if side is None:
-            rejected.append(_reject(line, "B/S is not Buy or Sell"))
-        elif not contract:
-            rejected.append(_reject(line, "no contract"))
-        elif price is None:
-            rejected.append(_reject(line, "fill price is not a number"))
-        elif moment is None:
-            rejected.append(_reject(line, "fill time is missing or unreadable"))
-        elif root not in POINT_VALUES:
-            rejected.append(_reject(line, f"unknown contract {root} (no point value), so its P&L can't be computed"))
-        else:
-            naive = naive or not explicit
-            fills.append({
-                "line": line, "sign": 1 if side == "LONG" else -1, "qty": qty, "price": price,
-                "at": moment, "root": root, "contract": contract.upper(),
-                "account": cols.get(raw, "Account"),
-            })
+def match_fills(fills: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Pair fills into round-trip trades (FIFO, scale-ins and scale-outs, reversals).
 
+    Each fill: {line, sign (+1 buy / -1 sell), qty, price, at (aware datetime), root, contract, account}.
+    Returns (trade rows, still-open positions as {contract, account, qty, lines}).
+    """
+    rows: list[dict[str, Any]] = []
     fills.sort(key=lambda f: (f["at"], f["line"]))
     books: dict[tuple[str, str], dict[str, Any]] = {}
-    rows: list[dict[str, Any]] = []
     for fill in fills:
         book = books.setdefault((fill["account"], fill["contract"]), {"pos": 0.0, "lots": deque(), "trade": None})
         remaining = fill["qty"]
@@ -444,12 +417,53 @@ def _parse_orders(records: list[tuple[int, dict]], cols: _Cols) -> dict[str, Any
                 rows.append(_orders_trade(trade))
                 book["trade"] = None  # any remainder reverses into a new trade
 
-    for (_, contract), book in books.items():
+    still_open = []
+    for (account, contract), book in books.items():
         if book["trade"] is not None:
-            for line in sorted(book["trade"]["lines"]):
-                rejected.append(_reject(line, f"{contract} position still open at the end of the file "
-                                              f"({abs(book['pos']):g} contract(s)); export a range that includes the exit"))
+            still_open.append({"contract": contract, "account": account, "qty": abs(book["pos"]),
+                               "lines": sorted(book["trade"]["lines"])})
     rows.sort(key=lambda r: r.pop("_sort"))
+    return rows, still_open
+
+
+def _parse_orders(records: list[tuple[int, dict]], cols: _Cols) -> dict[str, Any]:
+    fills: list[dict[str, Any]] = []
+    rejected: list[dict[str, Any]] = []
+    ignored = 0
+    naive = False
+    for line, raw in records:
+        qty = _num(cols.get(raw, "filledQty", "Filled Qty"))
+        if not qty or qty <= 0 or cols.get(raw, "Status").upper() == "REJECTED":
+            ignored += 1  # cancelled / working / rejected order with nothing filled
+            continue
+        side = _direction(cols.get(raw, "B/S"))
+        contract = cols.get(raw, "Contract")
+        root = _root_symbol(cols.get(raw, "Product") or contract)
+        price = _num(cols.get(raw, "avgPrice", "Avg Fill Price"))
+        moment, explicit = parse_time(cols.get(raw, "Fill Time", "Timestamp"))
+        if side is None:
+            rejected.append(_reject(line, "B/S is not Buy or Sell"))
+        elif not contract:
+            rejected.append(_reject(line, "no contract"))
+        elif price is None:
+            rejected.append(_reject(line, "fill price is not a number"))
+        elif moment is None:
+            rejected.append(_reject(line, "fill time is missing or unreadable"))
+        elif root not in POINT_VALUES:
+            rejected.append(_reject(line, f"unknown contract {root} (no point value), so its P&L can't be computed"))
+        else:
+            naive = naive or not explicit
+            fills.append({
+                "line": line, "sign": 1 if side == "LONG" else -1, "qty": qty, "price": price,
+                "at": moment, "root": root, "contract": contract.upper(),
+                "account": cols.get(raw, "Account"),
+            })
+
+    rows, still_open = match_fills(fills)
+    for pos in still_open:
+        for line in pos["lines"]:
+            rejected.append(_reject(line, f"{pos['contract']} position still open at the end of the file "
+                                          f"({pos['qty']:g} contract(s)); export a range that includes the exit"))
     rejected.sort(key=lambda r: r["row"])
     notes = [NO_COMMISSION_NOTE]
     if ignored:

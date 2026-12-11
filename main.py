@@ -218,6 +218,8 @@ app.include_router(pocket_router)
 app.include_router(stats_router)
 app.include_router(companion_router)
 app.include_router(import_router)
+from ui.companion_fills import router as companion_fills_router  # noqa: E402
+app.include_router(companion_fills_router)
 _sse_clients: list[asyncio.Queue] = []
 
 # ── Background loops ───────────────────────────────────────────
