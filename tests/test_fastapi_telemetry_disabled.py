@@ -26,6 +26,11 @@ def test_requests_survive_a_broken_opentelemetry_logs_api(monkeypatch):
         from fastapi.telemetry import _asgi
     except ImportError:
         return
+    if not hasattr(_asgi, '_logs'):
+        # FastAPI 0.166+ reorganised its telemetry internals (no _asgi._logs), so the old failure
+        # cannot be re-created here; test_native_telemetry_is_off... still guards the real fix.
+        import pytest
+        pytest.skip('this FastAPI has no fastapi.telemetry._asgi._logs to break')
     def broken(*a, **k):
         raise TypeError('get_logger() takes 1 positional argument but 3 were given')
     monkeypatch.setattr(_asgi._logs, 'get_logger', broken)

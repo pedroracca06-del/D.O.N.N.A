@@ -147,3 +147,16 @@ def test_setup_box_width_follows_the_chart_timeframe():
     assert 'posLen    = input.int(30, "Length of the setup box (chart bars)"' in src
     assert 'x2 = evT + posLen * tfMs' in src
     assert 'x2Now' not in src and 'box.set_right(riskBox' not in src
+
+
+def test_live_setup_waits_and_finished_setups_stay_faded():
+    src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
+    # Pedro (2026-12-11): a live setup stays until its stop or TP1; new signals wait
+    assert 'canNew = na(evEntry) or evState != 0' in src
+    assert 'if (tenUp or tenDn) and canNew' in src and 'else if inWin and ifDir != 0 and canNew' in src
+    # a setup that never reached its stop or TP1 ends the day with no result
+    assert 'evState := 4' in src and 'evState == 4 ? "no result"' in src
+    # finished setups are not deleted: they fade and carry their result, so past days can be judged
+    assert 'box.delete(riskBox)' not in src and 'label.delete(tagLbl)' not in src
+    assert '"✗ stopped" : fHits > 0 ? "✓ TP" + str.tostring(fHits) : "no result"' in src
+    assert 'tpLines := array.new<line>()' in src and 'max_labels_count = 500' in src

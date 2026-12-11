@@ -33,6 +33,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+from core import config as _cfg
 from core.config import TRACE_FILE, DATA_DIR
 from core.state import load_journal, save_journal
 from services.execution import AUTONOMOUS_JOURNAL_SOURCES
@@ -110,6 +111,7 @@ def reconcile_execution_audit() -> dict:
     clean         = 0
     unresolved    = []
     reconstructed_order_ids = []
+    not_rebuilt   = []   # executed orders with no journal entry, left alone while trading is off
 
     for intent_id, intent in intents.items():
         # Find the matching EXECUTED record by checking if any submitted entry
@@ -144,7 +146,11 @@ def reconcile_execution_audit() -> dict:
             continue
 
         # EXECUTED exists — check journal
-        if order_id not in journal_order_ids:
+        if order_id not in journal_order_ids and not _cfg.NOVA_TRADING_SUBSYSTEM_ENABLED:
+            # The old auto-trading system is switched off (Pedro, 2026-12-11): its June paper orders
+            # must not be written back into the journal after every restart or reset. Report only.
+            not_rebuilt.append(order_id)
+        elif order_id not in journal_order_ids:
             # Reconstruct journal entry from trace data
             ex = executed[order_id]
             _reconstruct_journal_entry(ex, intent, journal_trades)
@@ -199,6 +205,7 @@ def reconcile_execution_audit() -> dict:
         'audit_failures':          len(crit_fails),
         'unresolved_records':      unresolved,
         'reconstructed_order_ids': reconstructed_order_ids,
+        'not_rebuilt_trading_off': not_rebuilt,
         'fixed_exit_price_signs':  fixed_exit_price_signs,
         'merged_eod_closes':       merged_eod_closes,
         'unlinked_eod_closes':     unlinked_eod_closes,
