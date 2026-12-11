@@ -14,6 +14,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
+from companion.fills import FillSync
 from companion.jobs import JobHandlers, _bar_datetime, _items, _number
 from companion.tv import CompanionError, TvRunner
 
@@ -37,7 +38,7 @@ class NovaClient:
         headers = {"Accept": "text/plain" if text else "application/json"}
         if data is not None:
             headers["Content-Type"] = "application/json"
-        if path.startswith("/companion/heartbeat") or "/companion/jobs/" in path:
+        if path.startswith(("/companion/heartbeat", "/companion/fills")) or "/companion/jobs/" in path:
             headers["X-Nova-Companion-Token"] = self.token
         request = Request(self.base_url + path, data=data, headers=headers, method=method)
         try:
@@ -183,9 +184,10 @@ def _pine_levels(result: dict) -> list[dict]:
 
 class CompanionAgent:
     def __init__(self, tv: TvRunner, nova: NovaClient, handlers: JobHandlers,
-                 logger: logging.Logger, watch: SetupWatch | None = None):
+                 logger: logging.Logger, watch: SetupWatch | None = None, fills: FillSync | None = None):
         self.tv, self.nova, self.handlers, self.logger = tv, nova, handlers, logger
         self.watch = watch or SetupWatch()
+        self.fills = fills
         self.stopping = False
 
     def run_once(self) -> int:
@@ -230,6 +232,12 @@ class CompanionAgent:
                 continue
             result = self.handlers.handle(str(job.get("kind") or ""), job.get("args") or {})
             self.nova.post_json(f"/companion/jobs/{job['id']}/result", result)
+        # auto-log: trades taken in TradingView (Paper Trading or Tradovate) land in the journal
+        if tv_ok and self.fills is not None:
+            try:
+                self.fills.maybe_sync()
+            except Exception as exc:
+                self.logger.info("Trade auto-log skipped: %s", self.handlers._safe(exc))
         return 10 if tv_ok else 60
 
     def run_forever(self) -> None:
@@ -254,7 +262,7 @@ def main() -> int:
     tv = TvRunner(redactions=(token,))
     nova = NovaClient(url, token)
     handlers = JobHandlers(tv, nova, state_dir=STATE_DIR, secrets=(token,))
-    agent = CompanionAgent(tv, nova, handlers, logger)
+    agent = CompanionAgent(tv, nova, handlers, logger, fills=FillSync(nova, logger, STATE_DIR))
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     PID_FILE.write_text(str(os.getpid()) + "\n", encoding="ascii")
 

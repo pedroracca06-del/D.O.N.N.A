@@ -128,5 +128,11 @@ def test_fvg_boxes_follow_nephew_sam_settings():
 
 def test_targets_are_unswept_internal_levels_at_least_half_r_away():
     src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
-    assert 'if high > swHs.get(j)' in src and 'if low < swLs.get(j)' in src and 'swHs.size() > 60' in src
+    assert 'if high > swHs.get(j)' in src and 'if low < swLs.get(j)' in src and 'while swHs.size() > 150' in src
+    assert src.index('if high > swHs.get(j)') < src.index('while swHs.size() > 150')
     assert 'minGap = math.abs(close - evStop) * 0.5' in src
+
+
+def test_tp1_falls_back_to_2r_when_liquidity_is_far():
+    src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
+    assert 'math.abs(tg.get(0) - close) > 3 * riskE' in src and 'tg.unshift(close + evDir * 2 * riskE)' in src

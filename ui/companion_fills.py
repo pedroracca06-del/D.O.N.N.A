@@ -25,7 +25,7 @@ from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException, Request
 
-from services.trade_import import POINT_VALUES, _root_symbol, mark_duplicates, match_fills
+from services.trade_import import NY, POINT_VALUES, _root_symbol, mark_duplicates, match_fills
 from ui.companion_api import _check_token, _json_body
 from ui.import_api import _ADD_FIELDS, _session_for
 
@@ -83,7 +83,7 @@ def to_fills(raw: list, account: str) -> tuple[list[dict], list[dict]]:
             rejected.append({'fill': n, 'reason': f'unknown contract {root}'})
         else:
             fills.append({'line': n, 'sign': 1 if side == 'buy' else -1, 'qty': qty, 'price': price,
-                          'at': moment, 'root': root, 'contract': contract, 'account': account})
+                          'at': moment.astimezone(NY), 'root': root, 'contract': contract, 'account': account})  # NY clock times
     return fills, rejected
 
 
