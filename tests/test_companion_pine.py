@@ -211,3 +211,10 @@ def test_nova_keeps_its_own_record_of_every_setup():
     assert 'var int recL = 0' in src and 'recR -= 1.0' in src and 'recR += rRR' in src
     assert '"NOVA record on this chart: "' in src
     assert ' + 1, bgcolor' in src   # one extra card row for the record
+
+
+def test_setup_drawing_starts_at_the_real_entry():
+    src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
+    # Pedro 2026-12-11: the box starts when the setup could really be taken (bar after the setup candle)
+    assert 'x1 = evT + engMs' in src and 'str.format_time(evT + engMs, "HH:mm", tz)' in src
+

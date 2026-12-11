@@ -606,11 +606,12 @@ if newSetup and showSetup
     // new arrays: the finished setup's lines and labels stay on the chart
     tpLines := array.new<line>()
     tpLbls := array.new<label>()
-    x1 = evT
+    // starts at the real entry: the open of the bar after the setup candle closed (Pedro 2026-12-11)
+    x1 = evT + engMs
     // fixed width in chart bars, like a position tool: 30 bars is 30 min on 1m, 2.5 h on 5m
     x2 = evT + posLen * tfMs
     if not na(evZTop)
-        zoneBox := box.new(x1 - 2 * engMs, evZTop, x2, evZBot, xloc = xloc.bar_time, border_color = color.new(#000000, 100), bgcolor = evDir == 1 ? cIfvgBull : cIfvgBear, text = "5m iFVG", text_color = evDir == 1 ? color.new(#089981, 0) : color.new(#f23645, 0), text_size = size.small, text_halign = text.align_left, text_valign = text.align_top)
+        zoneBox := box.new(evT - 2 * engMs, evZTop, x2, evZBot, xloc = xloc.bar_time, border_color = color.new(#000000, 100), bgcolor = evDir == 1 ? cIfvgBull : cIfvgBear, text = "5m iFVG", text_color = evDir == 1 ? color.new(#089981, 0) : color.new(#f23645, 0), text_size = size.small, text_halign = text.align_left, text_valign = text.align_top)
     riskBox := box.new(x1, evEntry, x2, evStop, xloc = xloc.bar_time, border_color = color.new(#f23645, 40), bgcolor = color.new(#f23645, 78))
     rewBox := na(evT1) ? na : box.new(x1, evEntry, x2, evT1, xloc = xloc.bar_time, border_color = color.new(#089981, 40), bgcolor = color.new(#089981, 78))
     entLine := line.new(x1, evEntry, x2, evEntry, xloc = xloc.bar_time, color = color.new(#d1d4dc, 0), width = 2)
@@ -646,7 +647,7 @@ if barstate.islast and showCard
         table.merge_cells(card, 0, 2, 3, 2)
     else
         stTxt = evState == 0 ? "LIVE" : evState == 1 ? "stopped" : evState == 4 ? "no result" : "hit TP" + str.tostring(math.max(evHits, 1)) + (evState == 3 ? " · done" : "")
-        setTxt = evName + (evDir == 1 ? " long" : " short") + (evSmt ? " SMT" : "") + "  ·  " + str.format_time(evT, "HH:mm", tz) + "  ·  " + stTxt + (evAgainst ? "  ·  against 4H" : "")
+        setTxt = evName + (evDir == 1 ? " long" : " short") + (evSmt ? " SMT" : "") + "  ·  " + str.format_time(evT + engMs, "HH:mm", tz) + "  ·  " + stTxt + (evAgainst ? "  ·  against 4H" : "")
         setCol = evState == 1 ? cMuted : evState >= 2 ? cGreen : cText
         table.cell(card, 0, 2, setTxt, text_color = setCol, text_size = szMain, text_halign = text.align_left)
         table.merge_cells(card, 0, 2, 3, 2)
