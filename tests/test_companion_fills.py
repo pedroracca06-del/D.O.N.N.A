@@ -14,6 +14,8 @@ def client(monkeypatch):
     monkeypatch.setenv('NOVA_COMPANION_TOKEN', TOKEN)
     monkeypatch.setattr(main, 'load_journal', lambda: list(store['trades']))
     monkeypatch.setattr(main, 'save_journal', lambda trades: store.__setitem__('trades', list(trades)))
+    import ui.companion_fills as cf
+    monkeypatch.setattr(cf, 'fetch_bars', lambda: store.get('bars'))   # never the network in tests
     c = TestClient(main.app)
     c.store = store
     return c
@@ -82,3 +84,48 @@ def test_epoch_milliseconds_become_new_york_clock_times(client):
     t = client.store['trades'][0]
     assert out['added'] == 1 and t['entry_time'] == '09:38' and t['exit_time'] == '09:43' and t['trade_date'] == '2026-12-11'
     assert t['realized_pnl'] == -212.0
+
+
+def test_stop_target_and_ten_am_tags_are_added(client):
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+    ny = ZoneInfo('America/New_York')
+    bars = []
+    for k in range(390):
+        t = datetime(2026, 12, 10, 9, 30, tzinfo=ny) + timedelta(minutes=k)
+        bars.append((t, 26050.0, 26100.0, 26000.0, 26050.0))
+    path = [(570, 26050), (585, 26060), (599, 26040), (600, 26050), (615, 26020), (630, 26070), (645, 26090)]
+    for (a, p1), (b, p2) in zip(path, path[1:]):
+        for k in range(a, b):
+            x, y = p1 + (p2 - p1) * (k - a) / (b - a), p1 + (p2 - p1) * (k + 1 - a) / (b - a)
+            bars.append((datetime(2026, 12, 11, k // 60, k % 60, tzinfo=ny), x, max(x, y) + .5, min(x, y) - .5, y))
+    client.store['bars'] = bars
+    t0 = int(datetime(2026, 12, 11, 10, 40, tzinfo=ny).timestamp() * 1000)
+    fills = [
+        {'id': 'e', 'symbol': 'CME_MINI:MNQZ2026', 'side': 'buy', 'qty': 1, 'price': 26080.0, 'time': t0},
+        {'id': 'x', 'symbol': 'CME_MINI:MNQZ2026', 'side': 'sell', 'qty': 1, 'price': 26140.0, 'time': t0 + 600_000},
+    ]
+    orders = [
+        {'id': 's', 'symbol': 'CME_MINI:MNQZ2026', 'side': -1, 'type': 3, 'status': 1, 'stop_price': 26018.0, 'placed': t0 + 2000},
+        {'id': 't', 'symbol': 'CME_MINI:MNQZ2026', 'side': -1, 'type': 1, 'status': 2, 'limit_price': 26140.0, 'placed': t0 + 2000},
+    ]
+    r = _post(client, {'broker': 'paper', 'fills': fills, 'orders': orders})
+    assert r.status_code == 200, r.text
+    t = client.store['trades'][0]
+    assert t['stop'] == 26018.0 and t['tp1'] == 26140.0 and t['planned_rr'] == 0.97 and t['result_r'] == 0.97
+    assert t['setup_type'] == 'POWELL_10AM' and t['setup_source'] == 'auto'
+    assert set(t['confluence_tags']) == {'KEY_OPEN', 'LIQUIDITY_SWEEP'} and t['stop_protection'] == 'SWEEP_POINT'
+    assert t['ten_am']['sweep'] == '9:30 range low' and t['ten_am']['retest'] is False
+
+
+def test_no_bars_means_no_ten_am_tags(client):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    t0 = int(datetime(2026, 12, 11, 10, 40, tzinfo=ZoneInfo('America/New_York')).timestamp() * 1000)
+    fills = [
+        {'id': 'e', 'symbol': 'MNQZ26', 'side': 'sell', 'qty': 1, 'price': 26080.0, 'time': t0},
+        {'id': 'x', 'symbol': 'MNQZ26', 'side': 'buy', 'qty': 1, 'price': 26070.0, 'time': t0 + 60_000},
+    ]
+    assert _post(client, {'broker': 'paper', 'fills': fills}).status_code == 200
+    t = client.store['trades'][0]
+    assert not t.get('setup_type') and 'ten_am' not in t and t.get('stop') is None

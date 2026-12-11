@@ -131,7 +131,7 @@ def test_confluences_compare_with_vs_without_among_tagged_trades_only():
     fvg = conf['FVG']
     assert fvg['with']['n'] == 10 and fvg['without']['n'] == 0 and fvg['delta_avg'] is None
     assert fvg['without']['avg'] is None
-    assert len(conf) == 11 and conf['IFVG']['label'] == 'Inverse FVG'
+    assert len(conf) == 12 and conf['IFVG']['label'] == 'Inverse FVG'
 
 
 def test_confluence_delta_needs_five_each_side():

@@ -112,7 +112,7 @@ def test_position_tool_setup_with_tp1_to_tp3():
     assert '"TP" + str.tostring(i + 1)' in src and 'tps = array.from(evT1, evT2, evT3)' in src
     assert 'evHits := 2' in src and 'evHits := 3' in src and '\u2713 ' in src
     assert 'riskBox := box.new(' in src and 'rewBox := na(evT1) ? na : box.new(' in src and '"5m iFVG"' in src
-    assert 'evStop := ifDir == 1 ? ifBot : ifTop' in src and 'evStop := tenUp ? o10 - dnAway : o10 + upAway' in src
+    assert 'evStop := ifDir == 1 ? math.min(low, ifBot) - syminfo.mintick : math.max(high, ifTop) + syminfo.mintick' in src and 'evStop := tenUp ? o10 - dnAway : o10 + upAway' in src
     # setups only in the 08:00-11:30 window; only today's shows on the card
     assert 'inWin = nowM >= 480 and nowM < 690' in src and 'today = evCode != 0 and evDay == etDay' in src
     # one card, bigger text by default, adjustable
@@ -133,6 +133,17 @@ def test_targets_are_unswept_internal_levels_at_least_half_r_away():
     assert 'minGap = math.abs(close - evStop) * 0.5' in src
 
 
-def test_tp1_falls_back_to_2r_when_liquidity_is_far():
+def test_targets_are_structure_not_a_fixed_r():
     src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
-    assert 'math.abs(tg.get(0) - close) > 3 * riskE' in src and 'tg.unshift(close + evDir * 2 * riskE)' in src
+    # Pedro: "my trading is not a mandatory 2/1 RR, it's based off structure"
+    assert 'tg.unshift(close + evDir * 2 * riskE)' not in src and '2 * riskE' not in src
+    assert 'if evDir == 1 and not gBull.get(j)' in src and 'pool.push(gBot.get(j))' in src
+    assert 'gone = age > 1000' in src and 'if flipped and age <= 300 and ifDir == 0' in src
+
+
+def test_setup_box_width_follows_the_chart_timeframe():
+    src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
+    # Pedro: "make the tp box tf appropriate" -- fixed width in chart bars, not stretched to the trade's end
+    assert 'posLen    = input.int(30, "Length of the setup box (chart bars)"' in src
+    assert 'x2 = evT + posLen * tfMs' in src
+    assert 'x2Now' not in src and 'box.set_right(riskBox' not in src

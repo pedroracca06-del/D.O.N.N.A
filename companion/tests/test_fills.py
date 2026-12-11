@@ -62,3 +62,14 @@ def test_fills_before_the_start_day_are_left_alone(tmp_path):
     FillSync(nova, _Log(), tmp_path, reader=lambda: RAW).sync()
     sent = nova.calls[0][1]["fills"]
     assert [f["id"] for f in sent] == ["2"]
+
+
+def test_orders_ride_along_for_stop_and_target():
+    raw = dict(RAW, orders=[
+        {"id": "9", "symbol": "CME_MINI:MNQZ2026", "side": 1, "type": 3, "status": 2, "stop_price": 26070.0,
+         "limit_price": None, "placed": 1796999000500, "extra": "ignored"},
+    ])
+    p = to_payload(raw)
+    assert p["orders"] == [{"id": "9", "symbol": "CME_MINI:MNQZ2026", "side": 1, "type": 3, "status": 2,
+                            "stop_price": 26070.0, "limit_price": None, "placed": 1796999000500}]
+    assert to_payload(RAW)["orders"] == []

@@ -4319,6 +4319,20 @@ function _jnRenderReview(row) {
   fact('Session', t.session); fact('Regime at entry', t.active_regime);
   if (t.commission != null && Number(t.commission) !== 0) facts.push(kv('Commission', _jnMoney(-Math.abs(Number(t.commission) || 0))));
   if (t.performance_rating != null) facts.push(kv('Grade', _jnEsc(t.performance_rating) + ' / 10'));
+  // Auto-logged facts (TradingView stop/limit orders; 10 AM read from NQ 1-minute bars).
+  if (t.stop != null && t.stop !== '') facts.push(kv('Stop', _jnEsc(t.stop)));
+  if (t.tp1 != null && t.tp1 !== '') facts.push(kv('TP1', _jnEsc(t.tp1)));
+  if (t.planned_rr != null) facts.push(kv('Planned R:R', _jnEsc(t.planned_rr) + 'R'));
+  if (t.result_r != null) facts.push(kv('Result', (Number(t.result_r) > 0 ? '+' : '') + _jnEsc(t.result_r) + 'R'));
+  if (t.setup_source === 'auto' && st2) facts.push(kv('Setup tag', 'auto, from the chart: change it if wrong', true));
+  const ta = (t.ten_am && typeof t.ten_am === 'object') ? t.ten_am : null;
+  const tenTxt = !ta ? '' : [
+    ta.open_10 != null ? '10:00 open ' + _jnEsc(ta.open_10) : '',
+    ta.run ? 'ran ' + _jnEsc(ta.run) + ' first, trade ' + _jnEsc(ta.trade_vs_run) : 'no 5-pt run before the entry',
+    ta.sweep ? 'swept the ' + _jnEsc(ta.sweep) : (ta.trade_vs_run === 'reversal' ? 'no sweep' : ''),
+    ta.reclaim_at ? '5m reclaim at ' + _jnEsc(ta.reclaim_at) + (ta.retest ? ', retested the open' : ', no retest') : '',
+    ta.stop_at ? 'stop ' + _jnEsc(ta.stop_at) : '',
+  ].filter(Boolean).join(' · ');
 
   host.innerHTML = `
     <div class="jn-rv-head">
@@ -4329,6 +4343,7 @@ function _jnRenderReview(row) {
     <div class="jn-kv-grid">${facts.join('')}</div>
     ${missing.length ? `<div class="jn-missing">Not recorded: ${missing.join(', ')}</div>` : ''}
     ${linkedPlan ? `<div class="jn-rv-block"><h3>Linked Pre-Market Plan</h3><p>${_jnEsc(linkedPlan.date || '')} · ${_jnEsc(linkedPlan.bias || '')}<br>${_jnEsc(linkedPlan.game_plan || 'No game plan recorded.')}</p></div>` : ''}
+    ${tenTxt ? `<div class="jn-rv-block"><h3>10 AM read</h3><p>${tenTxt}</p></div>` : ''}
     ${t.protocol ? `<div class="jn-rv-block"><h3>Daily Protocol</h3><p>${_jnEsc(t.protocol)}</p></div>` : ''}
     ${(riskChecks.length || tradeChecks.length) ? `<div class="jn-rv-block"><h3>Checklist Evidence</h3><p>${riskChecks.map(x=>'✓ '+_jnEsc(x.replace(/_/g,' '))).join('<br>')}${riskChecks.length&&tradeChecks.length?'<br>':''}${tradeChecks.map(x=>'✓ '+_jnEsc(x.replace(/_/g,' '))).join('<br>')}</p></div>` : ''}
     ${confluences.length ? `<div class="jn-rv-block"><h3>Confluences</h3><p>${confluences.map(x=>'• '+_jnEsc(x)).join('<br>')}</p></div>` : ''}

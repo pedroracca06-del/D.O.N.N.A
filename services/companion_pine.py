@@ -35,6 +35,7 @@ tenMin    = input.float(10.0, "10 AM: first move away from the open (points)", m
 grpD = "Drawing"
 fvgDraw   = input.string("All (like Nephew Sam)", "FVG / iFVG boxes on this chart", options = ["All (like Nephew Sam)", "Off"], group = grpD)
 boxLen    = input.int(20, "Length of boxes (bars)", minval = 3, maxval = 200, group = grpD)
+posLen    = input.int(30, "Length of the setup box (chart bars)", minval = 5, maxval = 300, group = grpD)
 maxBack   = input.int(300, "Max bars back to keep FVGs", minval = 20, maxval = 2000, group = grpD)
 cFvgBull  = input.color(color.new(#089981, 78), "FVG colors (bull / bear)", inline = "fvg", group = grpD)
 cFvgBear  = input.color(color.new(#f23645, 78), "", inline = "fvg", group = grpD)
@@ -98,8 +99,8 @@ biasFlipped = htfB != nz(htfB[1]) and nz(htfB[1]) != 0
 // Liquidity levels, in this order: PDH, PDL, Asia H/L, London H/L, yesterday's NY PM H/L, last 1H swing H/L.
 // A sweep = price trades through the level and CLOSES back within sweepBars candles; staying beyond = a break.
 // Setups (08:00-11:30 New York): IFVG = a candle closes through a whole FVG; 10 AM = back across the 10:00 open
-// after a first move away. Entry = that candle's close; stop = beyond the gap / the move away;
-// TP1-TP3 = the nearest resting liquidity past the entry (unswept internal swing highs/lows first). LIVE until the stop or TP1, then TP2 / TP3 are ticked.
+// after a first move away. Entry = that candle's close; stop = under the expansion candle (beyond the gap if lower) / beyond the move away;
+// TP1-TP3 = the nearest structure past the entry: unswept swing highs/lows, unfilled FVGs, session levels (no fixed R). LIVE until the stop or TP1, then TP2 / TP3 are ticked.
 f_engine() =>
     hh5 = hour(time, tz)
     mm5 = minute(time, tz)
@@ -255,9 +256,11 @@ f_engine() =>
     float ifBot = na
     if gTop.size() > 0
         for j = gTop.size() - 1 to 0
-            gone = bar_index - gBorn.get(j) > 300
+            // gaps are remembered ~3.5 days as targets; only gaps under 300 bars old can become a setup
+            age = bar_index - gBorn.get(j)
+            gone = age > 1000
             flipped = gBull.get(j) ? close < gBot.get(j) : close > gTop.get(j)
-            if flipped and not gone and ifDir == 0
+            if flipped and age <= 300 and ifDir == 0
                 ifDir := gBull.get(j) ? -1 : 1
                 ifTop := gTop.get(j)
                 ifBot := gBot.get(j)
@@ -311,7 +314,9 @@ f_engine() =>
     else if inWin and ifDir != 0
         evCode := 2
         evDir := ifDir
-        evStop := ifDir == 1 ? ifBot : ifTop
+        // protected stop: under the expansion candle that closed through the gap (or under the gap if
+        // that candle opened inside it), one tick beyond -- never placed to make the R:R look better
+        evStop := ifDir == 1 ? math.min(low, ifBot) - syminfo.mintick : math.max(high, ifTop) + syminfo.mintick
         evZTop := ifTop
         evZBot := ifBot
         fresh := true
@@ -327,6 +332,14 @@ f_engine() =>
             pool.push(v)
         for v in swLs
             pool.push(v)
+        // structure, not a fixed R: unfilled fair value gaps are draws too (their near edge),
+        // so a straight-line leg with no swing highs still has internal targets
+        if gTop.size() > 0
+            for j = 0 to gTop.size() - 1
+                if evDir == 1 and not gBull.get(j)
+                    pool.push(gBot.get(j))
+                if evDir == -1 and gBull.get(j)
+                    pool.push(gTop.get(j))
         tg = array.new<float>()
         minGap = math.abs(close - evStop) * 0.5
         for v in pool
@@ -339,12 +352,6 @@ f_engine() =>
                 if not dup
                     tg.push(v)
         tg.sort(evDir == 1 ? order.ascending : order.descending)
-        // Pedro's rule of thumb is a clean target at about 2:1. When the nearest resting liquidity is
-        // missing or further than 3R (a straight-line leg leaves no internal highs), TP1 becomes 2R
-        // and the liquidity levels move to TP2 / TP3.
-        riskE = math.abs(close - evStop)
-        if riskE > 0 and (tg.size() == 0 or math.abs(tg.get(0) - close) > 3 * riskE)
-            tg.unshift(close + evDir * 2 * riskE)
         evT1 := tg.size() > 0 ? tg.get(0) : na
         evT2 := tg.size() > 1 ? tg.get(1) : na
         evT3 := tg.size() > 2 ? tg.get(2) : na
@@ -441,8 +448,6 @@ var label entLbl = na
 var label tagLbl = na
 f_tpTxt(int i, float lvl) =>
     "TP" + str.tostring(i + 1) + "  " + f_fmt(lvl) + (riskPts > 0 ? "  ·  " + str.tostring(math.abs(lvl - evEntry) / riskPts, "#.#") + "R" : "")
-isLive = evState == 0 or evState == 2
-x2Now = time + 10 * tfMs
 if newSetup and showSetup
     box.delete(riskBox)
     box.delete(rewBox)
@@ -458,7 +463,8 @@ if newSetup and showSetup
     tpLines.clear()
     tpLbls.clear()
     x1 = evT
-    x2 = math.max(x2Now, evT + 10 * engMs)
+    // fixed width in chart bars, like a position tool: 30 bars is 30 min on 1m, 2.5 h on 5m
+    x2 = evT + posLen * tfMs
     if not na(evZTop)
         zoneBox := box.new(x1 - 2 * engMs, evZTop, x2, evZBot, xloc = xloc.bar_time, border_color = color.new(#000000, 100), bgcolor = evDir == 1 ? cIfvgBull : cIfvgBear, text = "5m iFVG", text_color = evDir == 1 ? color.new(#089981, 0) : color.new(#f23645, 0), text_size = size.small, text_halign = text.align_left, text_valign = text.align_top)
     riskBox := box.new(x1, evEntry, x2, evStop, xloc = xloc.bar_time, border_color = color.new(#f23645, 40), bgcolor = color.new(#f23645, 78))
@@ -472,37 +478,14 @@ if newSetup and showSetup
         if not na(lvl)
             tpLines.push(line.new(x1, lvl, x2, lvl, xloc = xloc.bar_time, color = color.new(#089981, i == 0 ? 0 : 30), width = i == 0 ? 2 : 1, style = i == 0 ? line.style_solid : line.style_dashed))
             tpLbls.push(label.new(x2, lvl, f_tpTxt(i, lvl), xloc = xloc.bar_time, style = label.style_label_left, color = color.new(#089981, i == 0 ? 0 : 45), textcolor = color.white, size = szSub))
-else if showSetup and isLive and not na(riskBox) and evDay == etDay
-    // a live setup's drawing runs with price
-    box.set_right(riskBox, x2Now)
-    box.set_right(rewBox, x2Now)
-    box.set_right(zoneBox, x2Now)
-    line.set_x2(entLine, x2Now)
-    label.set_x(entLbl, x2Now)
-    label.set_x(stopLbl, x2Now)
-    for l in tpLines
-        line.set_x2(l, x2Now)
-    for lb in tpLbls
-        label.set_x(lb, x2Now)
 if showSetup and not newSetup and evHits != nz(evHits[1])
     for [i, lb] in tpLbls
         if i < evHits
             label.set_text(lb, "✓ " + f_tpTxt(i, i == 0 ? evT1 : i == 1 ? evT2 : evT3))
 if showSetup and not newSetup and (evState == 1 or evState == 3) and nz(evState[1]) != evState
-    // finished: the drawing stops at the end and fades
-    xe = nz(evEndT, time)
-    box.set_right(riskBox, xe)
-    box.set_right(rewBox, xe)
-    box.set_right(zoneBox, xe)
+    // finished: the drawing keeps its width and fades
     box.set_bgcolor(riskBox, color.new(#f23645, evState == 1 ? 72 : 90))
     box.set_bgcolor(rewBox, color.new(#089981, 90))
-    line.set_x2(entLine, xe)
-    label.set_x(entLbl, xe)
-    label.set_x(stopLbl, xe)
-    for l in tpLines
-        line.set_x2(l, xe)
-    for lb in tpLbls
-        label.set_x(lb, xe)
     if evState == 1
         label.set_text(stopLbl, "✗ stopped  " + f_fmt(evStop))
 
