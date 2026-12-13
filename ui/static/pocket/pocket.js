@@ -119,6 +119,29 @@ async function loadSetup() {
   try { S.setup = await api('/pocket/setup'); } catch (e) { S.setup = S.setup || null; }
   renderSetup();
 }
+function setupHtml(s, warnings, odds, tpNote) {
+  const live = s.state === 'live';
+  const stTag = live ? '<span class="tag live">LIVE</span>' : s.state === 'stopped' ? '<span class="tag bad">STOPPED</span>' : (s.state === 'tp' || s.state === 'done') ? `<span class="tag on">${esc(s.status.replace('hit ', '').toUpperCase())}</span>` : `<span class="tag">${esc(s.status.toUpperCase())}</span>`;
+  const cell = (k, v, c) => `<div class="${v == null ? 'na' : c || ''}"><b>${k}</b><span>${fmtP(v)}</span></div>`;
+  const tags = [s.with_4h ? 'with 4H' : '', s.ifvg_be ? 'IFVG BE in zone' : ''].filter(Boolean).join(' · ');
+  return `<div class="sname">${esc(s.name)} <span class="dir ${s.direction}">${esc(s.direction.toUpperCase())}</span>${s.smt ? '<span class="tag">SMT</span>' : ''} ${stTag}</div>
+     <div class="ssub">called at ${esc(s.time)} ET${s.rr ? ` · TP1 is ${s.rr}R` : ''}${tags ? ' · ' + esc(tags) : ''}</div>
+     <div class="plan">${cell('ENTRY', s.entry)}${cell('STOP', s.stop, 'st')}${cell('TP1', s.tp1, 'tp')}${cell('TP2', s.tp2, 'tp')}${cell('TP3', s.tp3, 'tp')}<div><b>RISK</b><span>${s.entry != null && s.stop != null ? Math.abs(s.entry - s.stop).toFixed(2) + ' pt' : '—'}</span></div></div>
+     ${warnings.length ? `<div class="warns">${warnings.map(w => `<div class="warn">⚠ ${esc(w)}</div>`).join('')}</div>` : ''}
+     ${odds ? `<div class="sodds">${esc(odds)}</div>` : ''}${tpNote && !live && s.tp2 == null ? '<div class="sodds">TP2 and TP3 show while a setup is live.</div>' : ''}`;
+}
+// a new live setup while the app is open: flash, buzz, and ping if alerts are not doing it already
+function pingIfNew(s, key, store) {
+  if (s.state !== 'live' || !key || key === memo(store)) return;
+  memo(store, key);
+  if (lastKey === null) return;
+  const card = store === 'nova_ote_key' ? $('tOte') : $('tSetup');
+  card.classList.remove('fresh'); void card.offsetWidth; card.classList.add('fresh');
+  toast(`New setup: ${s.name} ${s.direction} at ${s.time}`, 5000);
+  if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+  if (S.alerts !== 'on' && window.Notification && Notification.permission === 'granted' && navigator.serviceWorker)
+    navigator.serviceWorker.ready.then(r => r.showNotification(`NOVA · ${s.name} ${s.direction} at ${s.time}`, { body: `entry ${fmtP(s.entry)} · stop ${fmtP(s.stop)} · TP1 ${fmtP(s.tp1)}`, tag: store === 'nova_ote_key' ? 'nova-ote' : 'nova-setup', icon: '/static/pocket/icon-192.png' })).catch(() => {});
+}
 function renderSetup() {
   const d = S.setup, body = $('suBody'), bias = $('suBias');
   if (!d) { body.innerHTML = '<div class="empty">Can\'t reach NOVA right now.</div>'; return; }
@@ -129,27 +152,18 @@ function renderSetup() {
   if (!d.found) {
     body.innerHTML = `<div class="empty">${d.online ? 'Put NOVA Companion on your TradingView chart and its setups show up here.' : 'Open TradingView on your PC — the companion reads NOVA Companion off your chart.'}</div>`;
   } else if (!s) {
-    body.innerHTML = `<div class="sname">No setup yet today</div><div class="ssub">${esc(d.flip ? '4H ' + (d.bias || '').toLowerCase() + ' · ' + d.flip : 'NOVA is watching the 5m for IFVG, OTE and the 10 AM reversal.')}</div>`;
+    body.innerHTML = `<div class="sname">No setup yet today</div><div class="ssub">${esc(d.flip ? '4H ' + (d.bias || '').toLowerCase() + ' · ' + d.flip : 'NOVA is watching the 5m for IFVG and the 10 AM reversal.')}</div>`;
   } else {
-    const live = s.state === 'live';
-    const stTag = live ? '<span class="tag live">LIVE</span>' : s.state === 'stopped' ? '<span class="tag bad">STOPPED</span>' : (s.state === 'tp' || s.state === 'done') ? `<span class="tag on">${esc(s.status.replace('hit ', '').toUpperCase())}</span>` : `<span class="tag">${esc(s.status.toUpperCase())}</span>`;
-    const cell = (k, v, c) => `<div class="${v == null ? 'na' : c || ''}"><b>${k}</b><span>${fmtP(v)}</span></div>`;
-    body.innerHTML = `<div class="sname">${esc(s.name)} <span class="dir ${s.direction}">${esc(s.direction.toUpperCase())}</span>${s.smt ? '<span class="tag">SMT</span>' : ''} ${stTag}</div>
-     <div class="ssub">called at ${esc(s.time)} ET${s.rr ? ` · TP1 is ${s.rr}R` : ''}${!live && s.state !== 'stopped' && s.state !== 'tp' ? ' · finished' : ''}</div>
-     <div class="plan">${cell('ENTRY', s.entry)}${cell('STOP', s.stop, 'st')}${cell('TP1', s.tp1, 'tp')}${cell('TP2', s.tp2, 'tp')}${cell('TP3', s.tp3, 'tp')}<div><b>RISK</b><span>${s.entry != null && s.stop != null ? Math.abs(s.entry - s.stop).toFixed(2) + ' pt' : '—'}</span></div></div>
-     ${d.warnings && d.warnings.length ? `<div class="warns">${d.warnings.map(w => `<div class="warn">⚠ ${esc(w)}</div>`).join('')}</div>` : ''}
-     ${d.odds ? `<div class="sodds">${esc(d.odds)}</div>` : ''}${!live && s.tp2 == null ? '<div class="sodds">TP2 and TP3 show while a setup is live.</div>' : ''}`;
-    // a new live setup while the app is open: flash the card, buzz, and ping if alerts are not doing it already
-    if (live && d.key && d.key !== memo('nova_setup_key')) {
-      memo('nova_setup_key', d.key);
-      if (lastKey !== null) {
-        $('tSetup').classList.remove('fresh'); void $('tSetup').offsetWidth; $('tSetup').classList.add('fresh');
-        toast(`New setup: ${s.name} ${s.direction} at ${s.time}`, 5000);
-        if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
-        if (S.alerts !== 'on' && window.Notification && Notification.permission === 'granted' && navigator.serviceWorker)
-          navigator.serviceWorker.ready.then(r => r.showNotification(`NOVA · ${s.name} ${s.direction} at ${s.time}`, { body: `entry ${fmtP(s.entry)} · stop ${fmtP(s.stop)} · TP1 ${fmtP(s.tp1)}`, tag: 'nova-setup', icon: '/static/pocket/icon-192.png' })).catch(() => {});
-      }
-    }
+    body.innerHTML = setupHtml(s, d.warnings || [], d.odds, true);
+    pingIfNew(s, d.key, 'nova_setup_key');
+  }
+  // OTE runs on the chart's own timeframe, next to NOVA's setup
+  const o = d.ote;
+  $('tOte').hidden = !o;
+  if (o) {
+    $('oteBody').innerHTML = setupHtml(o, o.against_4h ? ['Against the 4H bias'] : [], '', false);
+    $('oteRec').textContent = d.ote_record ? d.ote_record.split('·').slice(0, 2).join('·') : '';
+    pingIfNew(o, d.ote_key, 'nova_ote_key');
   }
   lastKey = d.key || '';
   $('suAlert').hidden = !(d.alerts_available && S.alerts === 'off');

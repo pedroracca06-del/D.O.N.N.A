@@ -220,25 +220,30 @@ def test_setup_drawing_starts_at_the_real_entry():
     assert 'entT = na(evT) ? na : evT + engMs' in src
 
 
-def test_ote_setups_are_called_like_ifvg():
-    # Pedro 2026-12-12: "when the ote set up forms warn as well just so we can keep for data", then how he trades it
+def test_ote_runs_on_the_chart_timeframe_on_its_own_track():
+    # Pedro 2026-12-12: "ote works on all time frames ... 1 m - 15min" and IFVGs vanished behind OTEs
     src = companion_pine({'as_of': '2026-12-12', 'book': 'PAPER'})
-    assert 'oteOn     = input.bool(true' in src and 'evCode := 3' in src
-    assert 'evCode == 3 ? "OTE"' in src and '"OTE 0.62-0.79"' in src
+    assert 'oteOn     = input.bool(true' in src and 'oteMin    = input.int(60' in src
+    # chart timeframe (not the 5m engine): the "last hour" is 60 minutes on any timeframe
+    assert 'oteBars = math.max(2, math.round(oteMin * 60 / timeframe.in_seconds()))' in src
+    assert 'f_oteLeg(1)' in src and 'f_oteLeg(-1)' in src and 'f_ote(' not in src
+    # OTE no longer takes NOVA's setup slot: the engine only calls IFVG and 10 AM
+    assert 'evCode := 3' not in src and 'evName = evCode == 1 ? "10 AM reversal" : evCode == 2 ? "IFVG" : "none yet"' in src
     # "its the sweep": the 1 takes the low/high of the last hour; no minimum size, no break of structure
-    assert 'oteLook   = input.int(12' in src and 'priorLo = ta.lowest(low, oteLook)[1]' in src
-    assert 'dir == 1 ? low < priorLo : high > priorHi' in src and 'f_zones' not in src and 'oRef' not in src
-    # one leg per direction, reset at the session change; beyond 1 kills it
-    assert 'f_ote(1, newSess' in src and 'f_ote(-1, newSess' in src and 'if not na(A) and (dir == 1 ? low < A : high > A)' in src
-    # entry: into 0.62 and closed back between 0.79 and 0.5, in Asia, London or New York
+    assert 'priorLo = ta.lowest(low, oteBars)[1]' in src and 'dir == 1 ? low < priorLo : high > priorHi' in src
+    assert 'if not na(A) and (dir == 1 ? low < A : high > A)' in src
+    # entry: into 0.62, closed back between 0.79 and 0.5, in Asia, London or New York
     assert 'held = dir == 1 ? close > l79 and close <= l5 : close < l79 and close >= l5' in src
-    assert 'win = (asiaOn and nowM >= 1200) or nowM < 300 or (nowM >= 480 and nowM < 960)' in src
-    # stop: beyond 1 if price went past 0.79, else the protected spot (never inside the zone)
-    assert 'prot = dir == 1 ? math.min(low, l79) : math.max(high, l79)' in src
-    # TP1 = the first swing back toward the 0, TP2 = the 0
-    assert 'og = array.from(otT1)' in src and 'float t2 = B' in src
-    assert 'alertcondition(newSetup and evCode == 3, "NOVA: new OTE setup"' in src
-    assert 'oOT_n = ' in src   # odds from the journal's OTE trades
+    assert 'oteWin = (asiaOn and oteNowM >= 1200) or oteNowM < 300 or (oteNowM >= 480 and oteNowM < 960)' in src
+    # stop never inside the zone; TP1 = the first swing back toward the 0, TP2 = the 0, TP3 = next unswept swing
+    assert 'prot = dir == 1 ? math.min(low, l79) : math.max(high, l79)' in src and 'float t2 = B' in src
+    # longs and shorts each get their own trade, drawing and record; the card shows the latest
+    assert 'f_oteTrade(1, olSig' in src and 'f_oteTrade(-1, osSig' in src and '"OTE 0.62-0.79"' in src
+    assert 'table.cell(card, 0, 5, oTxt' in src and 'CARD_TOP_ROWS' not in src
+    assert 'alertcondition(oteNew, "NOVA: new OTE setup"' in src
+    # colours: IFVG / 10 AM black and green like Pedro's position tool; OTE light green and red
+    assert 'bgcolor = color.new(#000000, 55))' in src and 'bgcolor = color.new(#0e6b4f, 45))' in src
+    assert 'rb := box.new(x1, E, x2, S, xloc = xloc.bar_time, border_color = color.new(#f23645, 40), bgcolor = color.new(#f23645, 78))' in src
 
 
 def test_ote_stop_choice_and_aval_filters():
@@ -247,7 +252,7 @@ def test_ote_stop_choice_and_aval_filters():
     assert 'oteStop   = input.string("Protected spot", "OTE stop", options = ["Protected spot", "Beyond 1 (Aval)"]' in src
     assert 'stp := deep or oteStop == "Beyond 1 (Aval)" ? A - dir * syminfo.mintick' in src
     # IFVG entries inside the leg that sit in the OTE zone (their break-even gets run), and with the 4H
-    assert 'ifv.push(close)' in src and 'ifz := true' in src and 'evIfz := evCode == 3 and otIfz' in src
-    assert 'evWith := htfB != 0 and evDir == htfB' in src and '"  ·  IFVG BE in zone"' in src
+    assert 'ifv.push(close)' in src and 'ifz := true' in src and '"  ·  IFVG BE in zone"' in src
+    assert 'w4 := htfB != 0 and htfB == dir' in src
     # its own record row, with the A+ ones (with the 4H + IFVG break-even in the zone) split out
-    assert '"OTE record: "' in src and 'recAp := evCode == 3 and evWith and evIfz' in src
+    assert '"OTE record: "' in src and 'aW += w4 and fz ? 1 : 0' in src

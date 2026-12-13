@@ -63,17 +63,46 @@ def _parts(text: str) -> list[str]:
     return [p.strip() for p in re.split(r'\s{2,}·\s{2,}', text) if p.strip()]
 
 
-def parse_card(rows: list[str] | None, labels: list[dict] | None = None) -> dict[str, Any]:
-    """Structured setup from the NOVA Companion card rows (and its chart labels).
+def _parse_setup(line: str, plan: str) -> dict[str, Any] | None:
+    """One setup from its card line ("IFVG long  ·  10:25  ·  LIVE  ·  against 4H") and plan line."""
+    parts = _parts(line)
+    if len(parts) < 3:
+        return None
+    name_dir = parts[0].split()
+    direction = 'long' if 'long' in name_dir else 'short' if 'short' in name_dir else ''
+    name = ' '.join(w for w in name_dir if w not in ('long', 'short', 'SMT'))
+    status = parts[2]
+    low = status.lower()
+    state = ('live' if low == 'live' else 'stopped' if low.startswith('stopped')
+             else 'no_result' if low.startswith('no result') else 'done' if 'done' in low
+             else 'tp' if low.startswith('hit tp') else 'other')
+    extras = [p.lower() for p in parts[3:]]
+    setup: dict[str, Any] = {
+        'name': name, 'direction': direction, 'smt': 'SMT' in name_dir, 'time': parts[1],
+        'status': status, 'state': state, 'against_4h': 'against 4h' in extras,
+        'with_4h': 'with 4h' in extras, 'ifvg_be': 'ifvg be' in extras,
+        'entry': None, 'stop': None, 'tp1': None, 'tp2': None, 'tp3': None, 'rr': None,
+    }
+    if plan.startswith('entry'):
+        setup['entry'] = _after('entry', plan)
+        setup['stop'] = _after('stop', plan)
+        setup['tp1'] = _after('TP1', plan)
+        m = re.search(_NUM + r'R\s*$', plan.strip())
+        setup['rr'] = _num(m.group(1)) if m else None
+    return setup
 
-    Row layout (services/companion_pine.py): 0 "NOVA | 4H BEARISH ▼", 1 "flips above … · setups
-    read on 5m", 2 the setup line or "no setup yet today", 3 the plan line, 4 the odds line
-    (may start with a "⚠ … just broke against this trade" warning), then the stats table and
-    the NOVA record row. TP2/TP3 only exist as chart labels while a setup is live.
+
+def parse_card(rows: list[str] | None, labels: list[dict] | None = None) -> dict[str, Any]:
+    """Structured setups from the NOVA Companion card rows (and its chart labels).
+
+    Row layout (services/companion_pine.py): 0 "NOVA | 4H BEARISH ▼", 1 "flips above … · setups read on 5m",
+    2 NOVA's setup line (IFVG / 10 AM) or "no setup yet today", 3 its plan line, 4 the odds line (may start with a
+    "⚠ … just broke against this trade" warning), 5 the OTE line (this chart's timeframe), 6 the OTE plan line,
+    then the stats table and the record rows. TP2/TP3 of the NOVA setup only exist as chart labels while it is live.
     """
     rows = [str(r) for r in (rows or []) if isinstance(r, str)]
     out: dict[str, Any] = {'found': bool(rows), 'bias': None, 'bias_text': '', 'flip': '',
-                           'setup': None, 'warnings': [], 'odds': '', 'record': ''}
+                           'setup': None, 'ote': None, 'warnings': [], 'odds': '', 'record': '', 'ote_record': ''}
     if not rows:
         return out
     head = rows[0]
@@ -86,33 +115,15 @@ def parse_card(rows: list[str] | None, labels: list[dict] | None = None) -> dict
     for r in rows:
         if r.startswith('NOVA record'):
             out['record'] = r.split(':', 1)[1].strip() if ':' in r else r
+        if r.startswith('OTE record'):
+            out['ote_record'] = r.split(':', 1)[1].strip() if ':' in r else r
+    if len(rows) > 6 and rows[5].startswith('OTE') and 'none on this' not in rows[5]:
+        out['ote'] = _parse_setup(rows[5], rows[6])
     if len(rows) < 3 or 'no setup yet' in rows[2].lower():
         return out
-
-    parts = _parts(rows[2])
-    if len(parts) < 3:
+    setup = _parse_setup(rows[2], rows[3] if len(rows) > 3 else '')
+    if setup is None:
         return out
-    name_dir = parts[0].split()
-    direction = 'long' if 'long' in name_dir else 'short' if 'short' in name_dir else ''
-    name = ' '.join(w for w in name_dir if w not in ('long', 'short', 'SMT'))
-    status = parts[2]
-    low = status.lower()
-    state = ('live' if low == 'live' else 'stopped' if low.startswith('stopped')
-             else 'no_result' if low.startswith('no result') else 'done' if 'done' in low
-             else 'tp' if low.startswith('hit tp') else 'other')
-    against = any(p.lower() == 'against 4h' for p in parts[3:])
-    setup: dict[str, Any] = {
-        'name': name, 'direction': direction, 'smt': 'SMT' in name_dir, 'time': parts[1],
-        'status': status, 'state': state, 'against_4h': against,
-        'entry': None, 'stop': None, 'tp1': None, 'tp2': None, 'tp3': None, 'rr': None,
-    }
-    if len(rows) > 3 and rows[3].startswith('entry'):
-        plan = rows[3]
-        setup['entry'] = _after('entry', plan)
-        setup['stop'] = _after('stop', plan)
-        setup['tp1'] = _after('TP1', plan)
-        m = re.search(_NUM + r'R\s*$', plan.strip())
-        setup['rr'] = _num(m.group(1)) if m else None
     for lab in labels or []:
         text = str(lab.get('text') or '') if isinstance(lab, dict) else ''
         m = re.match(r'^(?:✓\s*)?TP([123])\b', text.strip())
@@ -120,7 +131,7 @@ def parse_card(rows: list[str] | None, labels: list[dict] | None = None) -> dict
             price = lab.get('price')
             if isinstance(price, (int, float)):
                 setup['tp' + m.group(1)] = float(price)
-    if against:
+    if setup['against_4h']:
         out['warnings'].append('Against the 4H bias')
     if len(rows) > 4 and ('odds' in rows[4] or 'broke' in rows[4]):
         odds = rows[4]
@@ -135,15 +146,16 @@ def parse_card(rows: list[str] | None, labels: list[dict] | None = None) -> dict
     return out
 
 
-def setup_key(parsed: dict) -> str | None:
-    s = parsed.get('setup') if isinstance(parsed, dict) else None
-    if not s:
-        return None
-    return f"{s.get('name')}|{s.get('direction')}|{s.get('time')}"
+def _key(s: dict | None) -> str | None:
+    return f"{s.get('name')}|{s.get('direction')}|{s.get('time')}" if s else None
 
 
-def notification_for(parsed: dict) -> dict[str, str]:
-    s = parsed['setup']
+def setup_key(parsed: dict, kind: str = 'setup') -> str | None:
+    return _key(parsed.get(kind) if isinstance(parsed, dict) else None)
+
+
+def notification_for(parsed: dict, kind: str = 'setup') -> dict[str, str]:
+    s = parsed[kind]
     title = f"NOVA · {s['name']} {s['direction']} at {s['time']}".strip()
     bits = []
     if s.get('entry') is not None:
@@ -153,9 +165,11 @@ def notification_for(parsed: dict) -> dict[str, str]:
     if s.get('tp1') is not None:
         bits.append(f"TP1 {s['tp1']:,.2f}" + (f" ({s['rr']:g}R)" if s.get('rr') else ''))
     body = '  ·  '.join(bits)
-    if parsed.get('warnings'):
+    if kind == 'setup' and parsed.get('warnings'):
         body += '\n⚠ ' + '; '.join(parsed['warnings'])
-    return {'title': title, 'body': body or 'New setup on your chart', 'tag': 'nova-setup', 'url': '/pocket'}
+    if kind == 'ote' and s.get('against_4h'):
+        body += '\n⚠ Against the 4H bias'
+    return {'title': title, 'body': body or 'New setup on your chart', 'tag': 'nova-' + kind, 'url': '/pocket'}
 
 
 # ── storage helpers ───────────────────────────────────────────────────────
@@ -312,22 +326,28 @@ def send_to_all(message: dict) -> dict:
     return {'sent': sent, 'removed': len(gone)}
 
 
-def should_notify(parsed: dict, now: datetime | None = None) -> bool:
-    """True once per new LIVE setup; records it so restarts and repeats do not re-send."""
-    key = setup_key(parsed)
-    if not key or parsed['setup'].get('state') != 'live':
+def should_notify(parsed: dict, now: datetime | None = None, kind: str = 'setup') -> bool:
+    """True once per new LIVE setup of this kind ('setup' = IFVG / 10 AM, 'ote'); recorded so repeats do not re-send."""
+    s = parsed.get(kind) if isinstance(parsed, dict) else None
+    key = _key(s)
+    if not key or s.get('state') != 'live':
         return False
     now = now or datetime.now(timezone.utc)
     with _lock:
         last = _read(NOTIFIED_FILE, {})
-        if isinstance(last, dict) and last.get('key') == key:
+        if not isinstance(last, dict):
+            last = {}
+        mine = last.get(kind) if isinstance(last.get(kind), dict) else (last if kind == 'setup' and 'key' in last else {})
+        if mine.get('key') == key:
             try:
-                then = datetime.fromisoformat(str(last.get('at')))
+                then = datetime.fromisoformat(str(mine.get('at')))
                 if (now - then).total_seconds() < SAME_SETUP_HOURS * 3600:
                     return False
             except ValueError:
                 pass
-        _write(NOTIFIED_FILE, {'key': key, 'at': now.isoformat()})
+        last = {k: v for k, v in last.items() if k in ('setup', 'ote')}
+        last[kind] = {'key': key, 'at': now.isoformat()}
+        _write(NOTIFIED_FILE, last)
     return True
 
 
@@ -336,11 +356,14 @@ def on_heartbeat(card: dict | None, *, background: bool | None = None) -> bool:
     if not card:
         return False
     parsed = parse_card(card.get('rows'), card.get('labels'))
-    if not should_notify(parsed) or not subscriptions():
-        return False
-    message = notification_for(parsed)
-    if BACKGROUND if background is None else background:
-        threading.Thread(target=send_to_all, args=(message,), daemon=True).start()
-    else:
-        send_to_all(message)
-    return True
+    sent = False
+    for kind in ('setup', 'ote'):
+        if not should_notify(parsed, kind=kind) or not subscriptions():
+            continue
+        message = notification_for(parsed, kind)
+        if BACKGROUND if background is None else background:
+            threading.Thread(target=send_to_all, args=(message,), daemon=True).start()
+        else:
+            send_to_all(message)
+        sent = True
+    return sent
