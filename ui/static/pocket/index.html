@@ -12,7 +12,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/pocket/icon-192.png">
 <link rel="icon" href="/static/pocket/icon-192.png">
-<link rel="stylesheet" href="/static/pocket/pocket.css?v=8">
+<link rel="stylesheet" href="/static/pocket/pocket.css?v=9">
 </head>
 <body class="boot">
 
@@ -30,6 +30,7 @@
   <div class="row"><span class="lbl">OTE · your chart's timeframe</span><span class="mut" style="font-size:11px" id="oteRec"></span></div>
   <div id="oteBody"></div>
  </div>
+ <div class="card ipad fill wkcard"><div class="row"><span class="lbl">This week</span><span class="mut" style="font-size:12px" id="wkTot">—</span></div><div class="wk" id="wkBars"></div></div>
  </div>
  <div class="hero a-hero"><canvas id="cvCore" class="cv"></canvas>
   <div class="ov"><div class="t" id="tThesis">—</div><div class="c" id="tCondition">Loading NOVA's read…</div></div></div>
@@ -44,16 +45,11 @@
   <div class="line"><span class="mut">This week</span><span id="tWeek">—</span></div>
   <div class="line"><span class="mut">Macro risk</span><span id="tMacro">—</span></div>
  </div>
+ <div class="card list ipad fill fit" id="tRecent"></div>
  </div>
  </div>
- <!-- iPad: the rest of the screen -- your week, your numbers, your last trades -->
+ <!-- iPad: your numbers across the bottom -->
  <div class="tmore" id="tMore">
-  <div class="tcol">
-   <div class="card"><div class="row"><span class="lbl">This week</span><span class="mut" style="font-size:12px" id="wkTot">—</span></div><div class="wk" id="wkBars"></div></div>
-  </div>
-  <div class="tcol">
-   <div class="card list" id="tRecent"></div>
-  </div>
   <div class="tstats">
    <div class="row" style="margin:4px 2px 8px"><span class="lbl" id="tStatsLbl">Your stats</span><span class="mut" style="font-size:11px">closed trades</span></div>
    <div class="grid4" id="tStats"></div>
@@ -68,7 +64,7 @@
  <div class="jgrid">
  <div class="j-left">
   <div class="sky"><canvas id="cvSky" class="cv"></canvas><div class="lg" id="jSkyLbl">P&amp;L SKYLINE</div></div>
-  <div class="card" style="padding:9px"><div class="cal" id="jCal"></div>
+  <div class="card calcard fill" style="padding:9px"><div class="cal" id="jCal"></div>
    <div class="ends" style="margin-top:9px;font-size:12px"><span id="jMonthName">—</span><span id="jMonthSum">—</span></div></div>
   <button class="btn" id="jLog">＋ &nbsp;Log a trade</button>
  </div>
@@ -77,7 +73,7 @@
   <div class="grid4" id="jStats"></div>
   <div class="card list" id="jSetups"></div>
   <div class="row" style="margin:14px 2px 6px"><span class="lbl">Recent trades</span><span class="mut" style="font-size:11px">tap a trade to tag it</span></div>
-  <div class="card list" id="jRecent"></div>
+  <div class="card list fill fit" id="jRecent"></div>
  </div>
  </div>
  <div class="note">Trades you take in TradingView land here on their own. Editing, deleting and resetting stay on the full NOVA site.</div>
@@ -100,15 +96,22 @@
 <!-- BOT -->
 <section class="screen" id="s-bot">
  <div class="hd"><div><div class="h1">Trading <span class="accent">bot</span></div><div class="date">Watch-only · no orders</div></div><span class="pill"><span class="dot" id="bDot"></span><span id="bState">—</span></span></div>
+ <div class="bgrid">
+ <div class="b-left">
  <div class="ring"><canvas id="cvRing" class="cv"></canvas>
   <div class="mid"><div class="lbl" style="letter-spacing:.18em" id="bTitle">TOPSTEP 50K · COMBINE</div><div class="v" id="bBal">—</div><div class="s" id="bSub">—</div><div class="s" style="color:var(--muted2)" id="bAsOf">—</div></div>
   <div class="ends2"><span><b class="red" id="bFloor">—</b> floor</span><span><b class="mint" id="bTarget">—</b> target</span></div></div>
+ <div class="card list" id="bChecks"></div>
+ </div>
+ <div class="b-right">
  <div class="grid2">
   <div class="mini"><div class="lbl">Days traded</div><div class="v" id="bDays">—</div><div class="s">passes need 2+</div></div>
   <div class="mini"><div class="lbl">Best day</div><div class="v" id="bBest">—</div><div class="s" id="bBestSub">must stay under —</div></div>
  </div>
- <div class="card list" id="bChecks"></div>
  <div class="card list" id="bResults" style="display:none"></div>
+ <div class="card list ipad" id="bRules"></div>
+ </div>
+ </div>
 </section>
 
 <!-- MORE -->
@@ -192,6 +195,6 @@
 </div></div>
 
 <div class="toast" id="toast"></div>
-<script src="/static/pocket/pocket.js?v=8"></script>
+<script src="/static/pocket/pocket.js?v=9"></script>
 </body>
 </html>

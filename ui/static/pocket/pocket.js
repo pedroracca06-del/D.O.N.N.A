@@ -4,6 +4,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const NY = 'America/New_York';
+const WIDE = matchMedia('(min-width:760px)');
 const S = { evals: [], trades: [], stats: {}, brief: null, cal: null, bot: null, env: {}, jAcct: '', month: null, screen: 'today', setup: null, book: '', bookStats: {}, alerts: 'unknown' };
 
 // ---------- helpers ----------
@@ -87,7 +88,7 @@ async function go(name) {
   if (prev) { prev.classList.remove('on'); prev.getAnimations().forEach(a => a.cancel()); }
   S.screen = name; next.classList.add('on'); window.scrollTo(0, 0);
   if (name === 'journal') renderJournal();
-  resizeCanvases(); reveal(next);
+  resizeCanvases(); reveal(next); fitSoon();
   navBusy = false;
 }
 document.querySelectorAll('.nv[data-go]').forEach(b => b.addEventListener('click', () => go(b.dataset.go)));
@@ -276,7 +277,7 @@ function journalAccounts() {
 function renderJournal() {
   const sel = $('jAccount');
   const accts = journalAccounts();
-  if (!S.jAcct) { const ev = S.evals.find(a => a.active !== false); S.jAcct = ev ? ev.journal_account : 'ALL'; }
+  if (!S.jAcct) S.jAcct = 'ALL';
   sel.innerHTML = `<option value="ALL">All accounts</option>` + accts.map(a => `<option ${a === S.jAcct ? 'selected' : ''}>${esc(a)}</option>`).join('');
   if (S.jAcct === 'ALL') sel.value = 'ALL';
   $('lAccounts').innerHTML = accts.map(a => `<option value="${esc(a)}">`).join('');
@@ -338,7 +339,7 @@ function renderTodayMore() {
   const counts = days.map(dd => S.trades.filter(t => t.trade_date === dd).length);
   const mx = Math.max(1, ...sums.map(Math.abs)), tot = sums.reduce((a, b) => a + b, 0);
   $('wkTot').innerHTML = `<b class="${cls(tot)}">${signed(tot)}</b> · ${counts.reduce((a, b) => a + b, 0)} trade${counts.reduce((a, b) => a + b, 0) === 1 ? '' : 's'}`;
-  $('wkBars').innerHTML = days.map((dd, k) => `<div class="col"><div class="amt ${cls(sums[k])}">${counts[k] ? compact(sums[k]) : '—'}</div><div class="b ${sums[k] > 0 ? 'g' : sums[k] < 0 ? 'r' : ''}" style="height:${counts[k] ? Math.max(6, Math.abs(sums[k]) / mx * 82) : 4}px"></div><div class="d ${dd === today ? 'on' : ''}">${['MON', 'TUE', 'WED', 'THU', 'FRI'][k]}</div></div>`).join('');
+  $('wkBars').innerHTML = days.map((dd, k) => `<div class="col"><div class="amt ${cls(sums[k])}">${counts[k] ? compact(sums[k]) : '—'}</div><div class="b ${sums[k] > 0 ? 'g' : sums[k] < 0 ? 'r' : ''}" data-f="${counts[k] ? Math.abs(sums[k]) / mx : 0}" style="height:${counts[k] ? Math.max(6, Math.abs(sums[k]) / mx * 82) : 4}px"></div><div class="d ${dd === today ? 'on' : ''}">${['MON', 'TUE', 'WED', 'THU', 'FRI'][k]}</div></div>`).join('');
   ensureBook();
   const o = (S.bookStats[S.book] || {}).overall;
   $('tStatsLbl').textContent = 'Your stats · ' + (S.book === 'PAPER' ? 'paper' : 'live');
@@ -346,11 +347,28 @@ function renderTodayMore() {
    <div class="mini"><div class="lbl">Net</div><div class="v ${cls(o.net)}">${Math.abs(o.net) >= 1000 ? (o.net < 0 ? '−' : '+') + '$' + (Math.abs(o.net) / 1000).toFixed(1) + 'k' : signed(o.net, 0)}</div><div class="s">after commission</div></div>
    <div class="mini"><div class="lbl">Avg</div><div class="v ${cls(o.avg)}">${o.avg == null ? '—' : signed(o.avg, 0)}</div><div class="s">per trade</div></div>
    <div class="mini"><div class="lbl">Trades</div><div class="v">${o.n}</div><div class="s">closed</div></div>` : '<div class="mini"><div class="lbl">Stats</div><div class="v mut">…</div></div>';
-  const recent = [...S.trades].sort((a, b) => String(b.trade_date).localeCompare(String(a.trade_date)) || String(b.exit_time || b.timestamp || '').localeCompare(String(a.exit_time || a.timestamp || ''))).slice(0, 7);
+  const recent = [...S.trades].sort((a, b) => String(b.trade_date).localeCompare(String(a.trade_date)) || String(b.exit_time || b.timestamp || '').localeCompare(String(a.exit_time || a.timestamp || ''))).slice(0, 30);
   $('tRecent').innerHTML = `<div class="line"><span class="lbl">Recent trades</span><span class="mut" style="font-size:11px">tap to tag</span></div>` + (recent.length ? recent.map(tradeRow).join('') : '<div class="empty">No trades yet.</div>');
   $('tRecent').querySelectorAll('[data-ix]').forEach(b => b.addEventListener('click', () => openTags(+b.dataset.ix)));
+  fitSoon();
 }
-window.addEventListener('resize', () => renderTodayMore());
+// iPad: lists fill the space they are given -- show as many trades as fit, never a half-cut row
+function fitList(el) {
+  const rows = [...el.querySelectorAll(':scope > .tline')];
+  rows.forEach(r => { r.hidden = false; });
+  if (!WIDE.matches || !el.offsetParent) return;
+  for (let i = rows.length - 1; i >= 0 && el.scrollHeight > el.clientHeight + 1; i--) rows[i].hidden = true;
+}
+function fitWeek() {
+  const box = $('wkBars'); if (!box || !box.offsetParent) return;
+  const bars = [...box.querySelectorAll('.b')];
+  bars.forEach(b => { b.style.height = '4px'; });  // measure the card's room without the bars pushing it
+  const room = Math.max(60, box.clientHeight - 46);
+  bars.forEach(b => { const f = +b.dataset.f; b.style.height = f ? Math.max(6, f * room) + 'px' : '4px'; });
+}
+let fitT = 0;
+function fitSoon() { cancelAnimationFrame(fitT); fitT = requestAnimationFrame(() => { fitWeek(); document.querySelectorAll('.fit').forEach(fitList); }); }
+window.addEventListener('resize', () => { renderTodayMore(); fitSoon(); });
 
 function ensureBook() { if (!S.book && S.trades.length) { const last = [...S.trades].sort((a, b) => String(b.trade_date).localeCompare(String(a.trade_date)))[0]; S.book = bookOf(last); } if (!S.book) S.book = 'PAPER'; }
 function renderBook(mine) {
@@ -367,13 +385,14 @@ function renderBook(mine) {
     $('jSetups').innerHTML = `<div class="line"><span class="lbl">Setup</span><span class="lbl">n · win · avg</span></div>` + (rows.length ? rows.map(x => `<div class="line"><span>${esc(x.label)}</span><span><span class="mut">${x.n} · </span>${pct(x.win_rate)} · <b class="${cls(x.avg)}">${x.avg == null ? '—' : signed(x.avg, 0)}</b></span></div>`).join('') : '<div class="empty">No closed trades in this book yet.</div>');
   } else { $('jStats').innerHTML = '<div class="mini"><div class="lbl">Stats</div><div class="v mut">…</div></div>'; $('jSetups').innerHTML = ''; }
   const list = mine.filter(t => bookOf(t) === S.book);
-  const recent = [...list].sort((a, b) => String(b.trade_date).localeCompare(String(a.trade_date)) || String(b.exit_time || b.timestamp || '').localeCompare(String(a.exit_time || a.timestamp || ''))).slice(0, 10);
+  const recent = [...list].sort((a, b) => String(b.trade_date).localeCompare(String(a.trade_date)) || String(b.exit_time || b.timestamp || '').localeCompare(String(a.exit_time || a.timestamp || ''))).slice(0, WIDE.matches ? 30 : 10);
   $('jRecent').innerHTML = recent.length ? recent.map(t => {
     const d = new Date(t.trade_date + 'T12:00:00Z').toLocaleString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
     const tags = [setupName(t.setup_type), ...(t.confluence_tags || []).map(confName), t.target_reached ? (TARGETS.find(x => x[0] === t.target_reached) || [, ''])[1] : ''].filter(Boolean);
     return `<button class="line tline" data-ix="${t._journal_index}"><span>${d} · ${esc(t.ticker || '')} ${esc(String(t.direction || '').toLowerCase())}${S.jAcct === 'ALL' && t.account ? ` <span class="mut">· ${esc(t.account)}</span>` : ''}<span class="tags">${tags.length ? esc(tags.join(' · ')) : 'not tagged yet — tap to tag'}</span></span><b class="${cls(t.realized_pnl)}">${signed(t.realized_pnl)}</b></button>`;
   }).join('') : `<div class="empty">No ${S.book === 'PAPER' ? 'paper' : 'live'} trades for this account yet.</div>`;
   $('jRecent').querySelectorAll('[data-ix]').forEach(b => b.addEventListener('click', () => openTags(+b.dataset.ix)));
+  fitSoon();
 }
 $('jBook').addEventListener('click', e => { const v = e.target.dataset && e.target.dataset.v; if (!v || v === S.book) return; S.book = v; renderBook(S.jMine || []); loadBook(); });
 let tagIx = -1;
@@ -453,8 +472,8 @@ function renderBot() {
   if (!b) {
     $('bTitle').textContent = 'TOPSTEP 50K · COMBINE'; $('bBal').textContent = '—'; $('bSub').textContent = 'The bot on your PC hasn’t reported yet';
     $('bAsOf').textContent = ''; $('bFloor').textContent = '—'; $('bTarget').textContent = '—'; $('bDays').textContent = '—'; $('bBest').textContent = '—';
-    $('bChecks').innerHTML = '<div class="empty">Once the status link is switched on, the bot’s scoreboard shows here every couple of minutes.</div>';
-    ring.data = null; return;
+    $('bChecks').innerHTML = [['Status link', '<b class="gold">off</b>'], ['Bot on your PC', 'hasn’t reported yet'], ['Scoreboard', 'every couple of minutes once linked']].map(([k, v]) => `<div class="line"><span class="mut">${k}</span><span>${v}</span></div>`).join('');
+    ring.data = null; renderRules(null); return;
   }
   $('bTitle').textContent = 'TOPSTEP 50K · COMBINE #' + b.combine_number;
   setNum($('bBal'), b.balance, 'money0');
@@ -476,6 +495,20 @@ function renderBot() {
   $('bResults').style.display = res.length ? '' : 'none';
   $('bResults').innerHTML = res.map(r => `<div class="line"><span>Combine #${r.combine_number} · ${esc(r.completed_date || '')}</span><b class="${r.status === 'PASS' ? 'mint' : 'red'}">${r.status === 'PASS' ? 'PASSED' : 'FAILED'}</b></div>`).join('');
   ring.data = { floor: b.floor, target: b.target, balance: b.balance };
+  renderRules(b);
+}
+// iPad: the Combine rules the bot is held to, with where it stands on each
+function renderRules(b) {
+  const start = 50000, made = b ? b.balance - start : null;
+  const rows = [
+    ['Profit target', `<b class="mint">+${money(b ? b.target - start : 3000)}</b>`, b ? `${money(Math.max(0, b.target - b.balance))} to go` : 'reach ' + money(53000)],
+    ['Max loss', `<b class="red">${money(2000)}</b>`, b ? `floor ${money(b.floor)} · trails your high` : 'trails your high balance'],
+    ['Consistency', 'best day under 50%', b ? `best ${money(b.best_day)} · cap ${money(b.consistency_cap)}` : 'of the total profit'],
+    ['Trading days', '2 or more', b ? `${b.trading_days} so far` : 'before a pass counts'],
+    ['Orders', '<b>none</b>', 'watch-only · it never trades'],
+  ];
+  $('bRules').innerHTML = `<div class="line"><span class="lbl">Combine rules</span><span class="mut" style="font-size:11px">TopStep 50K${made != null ? ' · ' + signed(made, 0) + ' so far' : ''}</span></div>` +
+    rows.map(([k, v, sub]) => `<div class="line"><span>${k}<span class="tags">${sub}</span></span><span>${v}</span></div>`).join('');
 }
 
 // ---------- MORE: eval accounts ----------
@@ -679,7 +712,7 @@ function drawVoice(t) {
 const ring = { data: null };
 function drawRing(t) {
   const C = canv.cvRing; if (!C) return; const { x, w, h } = C; x.clearRect(0, 0, w, h);
-  const cx = w / 2, cy = h / 2 - 4, R = Math.min(118, w * .32), k = .78 + .03 * Math.sin(t * .5);
+  const cx = w / 2, cy = h / 2 - 4, R = w > 600 || h > 300 ? Math.min(w * .36, h * .42) : Math.min(118, w * .32), k = .78 + .03 * Math.sin(t * .5);
   const A0 = Math.PI * .78, span = Math.PI * 1.44;
   const P = (a, r = R) => { const yy = Math.sin(a); return [cx + Math.cos(a) * r, cy + yy * r * k, (yy + 1) / 2]; };
   const halo = x.createRadialGradient(cx, cy, 10, cx, cy, R * 1.2); halo.addColorStop(0, rgba(GOLD, .07)); halo.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = halo; x.fillRect(0, 0, w, h);
