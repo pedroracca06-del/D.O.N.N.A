@@ -69,7 +69,8 @@ def test_indicator_is_display_only_and_has_every_part():
     for banned in ('strategy(', 'strategy.entry', 'strategy.order', 'strategy.exit'):
         assert banned not in src
     # two security calls, both non-repainting: the 4H structure and the setup engine
-    assert src.count('request.security(') == 3   # 4H bias, the engine, and the SMT pair inside the engine
+    # 4H bias, the engine, and inside the engine the SMT pair and the 15m / 30m / 1H arrays for OTE
+    assert src.count('request.security(') == 6
     assert '"240", f_htf(htfLen), lookahead = barmerge.lookahead_on' in src
     assert 'engTf, f_engine(), lookahead = barmerge.lookahead_on' in src and '[swId[1], swIdx[1]' in src
     for part in ('o10', 'IFVG', 'swept', '4H BULLISH', 'var table card', 'alertcondition('):
@@ -131,7 +132,7 @@ def test_targets_are_unswept_internal_levels_at_least_half_r_away():
     src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
     assert 'if high > swHs.get(j)' in src and 'if low < swLs.get(j)' in src and 'while swHs.size() > 150' in src
     assert src.index('if high > swHs.get(j)') < src.index('while swHs.size() > 150')
-    assert 'minGap = math.abs(close - evStop) * 0.5' in src
+    assert 'minGap = math.abs(ePx - evStop) * 0.5' in src
 
 
 def test_targets_are_structure_not_a_fixed_r():
@@ -197,7 +198,7 @@ def test_under_one_r_setups_hidden_and_stopped_setups_leave():
     src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
     # Pedro 2026-12-11: "dont show trade that produce less than a 1/1"
     assert 'rrMin     = input.float(1.0' in src
-    assert 'if tg.size() == 0 or math.abs(tg.get(0) - close) < rrMin * math.abs(close - evStop)' in src
+    assert 'if tg.size() == 0 or math.abs(tg.get(0) - ePx) < rrMin * math.abs(ePx - evStop)' in src
     # "remove the trades after a while like if they get sl": stopped setups go 30 minutes after the stop
     assert 'gone.push(Gone.new(riskBox, rewBox, zoneBox, tagLbl, time + 1800000))' in src
     assert 'if time >= g.at' in src
@@ -216,5 +217,24 @@ def test_nova_keeps_its_own_record_of_every_setup():
 def test_setup_drawing_starts_at_the_real_entry():
     src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
     # Pedro 2026-12-11: the box starts when the setup could really be taken (bar after the setup candle)
-    assert 'x1 = evT + engMs' in src and 'str.format_time(evT + engMs, "HH:mm", tz)' in src
+    assert 'x1 = entT' in src and 'str.format_time(entT, "HH:mm", tz)' in src
+    # the bar after the setup candle; an OTE fills at its limit inside its own candle
+    assert 'entT = na(evT) ? na : evCode == 3 ? evT : evT + engMs' in src
+
+
+def test_ote_setups_are_called_like_ifvg():
+    # Pedro 2026-12-12: "when the ote set up forms warn as well just so we can keep for data"
+    src = companion_pine({'as_of': '2026-12-12', 'book': 'PAPER'})
+    assert 'oteOn     = input.bool(true' in src and 'evCode := 3' in src
+    assert 'evCode == 3 ? "OTE"' in src and '"OTE 0.62-0.79"' in src
+    # H-020 rules: 0.62-0.79 zone, limit at 0.705, a 15m/30m/1H FVG or order block, stop 5-60 pts beyond it
+    for part in ('0.705 * rng', '0.62 * rng', '0.79 * rng', '"15", f_zones()', '"30", f_zones()', '"60", f_zones()',
+                 'dist >= 5 and dist <= 60', 'math.min(zB, l79) - syminfo.mintick', 'time - oBT <= 7200000',
+                 'rng >= oteLeg'):
+        assert part in src, part
+    # filled at the limit, not the candle close; the same candle reaching the stop counts as stopped
+    assert 'ePx := otFill' in src and 'evEntry := ePx' in src
+    assert 'if evCode == 3 and (evDir == 1 ? low <= evStop : high >= evStop)' in src
+    assert 'alertcondition(newSetup and evCode == 3, "NOVA: new OTE setup"' in src
+    assert 'oOT_n = ' in src   # odds from the journal's OTE trades
 

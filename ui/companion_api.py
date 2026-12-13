@@ -68,7 +68,13 @@ async def companion_heartbeat(request: Request, x_nova_companion_token: str | No
         clean = companion.validate_heartbeat(body)
     except companion.CompanionError as exc:
         raise _fail(exc)
-    return {'status': 'ok', 'jobs': companion.STORE.heartbeat(clean)}
+    jobs = companion.STORE.heartbeat(clean)
+    try:  # setup alerts for NOVA Pocket; never allowed to break the heartbeat
+        from services import pocket_setup
+        pocket_setup.on_heartbeat(clean.get('card'))
+    except Exception:
+        pass
+    return {'status': 'ok', 'jobs': jobs}
 
 
 @router.post('/companion/jobs/{job_id}/result')

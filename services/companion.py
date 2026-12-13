@@ -140,6 +140,36 @@ def _clean_levels(value: Any, label: str = 'levels', *, maximum: int = 60) -> li
 
 # ── heartbeat ─────────────────────────────────────────────────────────────
 
+def _safe_card(value: Any) -> dict | None:
+    # a bad card must never cost the heartbeat (and with it the online status)
+    try:
+        return _clean_card(value)
+    except CompanionError:
+        return None
+
+
+def _clean_card(value: Any) -> dict | None:
+    """Raw text of the NOVA Companion card (rows) and its entry/stop/TP labels, or None."""
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise CompanionError('card must be an object')
+    rows_in = value.get('rows') or []
+    labels_in = value.get('labels') or []
+    if not isinstance(rows_in, list) or len(rows_in) > 30:
+        raise CompanionError('card.rows must be a list of at most 30 items')
+    if not isinstance(labels_in, list) or len(labels_in) > 40:
+        raise CompanionError('card.labels must be a list of at most 40 items')
+    rows = [_clean_text(r, f'card.rows[{i}]', maximum=240) for i, r in enumerate(rows_in)]
+    labels = []
+    for i, lab in enumerate(labels_in):
+        if not isinstance(lab, dict):
+            raise CompanionError(f'card.labels[{i}] must be an object')
+        labels.append({'text': _clean_text(lab.get('text'), f'card.labels[{i}].text', maximum=120),
+                       'price': _clean_number(lab.get('price'), f'card.labels[{i}].price')})
+    return {'rows': rows, 'labels': labels}
+
+
 def validate_heartbeat(payload: Any) -> dict[str, Any]:
     """Validate the heartbeat body from the PC agent; unknown keys are dropped."""
     if not isinstance(payload, dict):
@@ -191,6 +221,7 @@ def validate_heartbeat(payload: Any) -> dict[str, Any]:
     return {
         'as_of': as_of,
         'tv_ok': tv_ok,
+        'card': _safe_card(payload.get('card')),
         'symbol': _clean_text(payload.get('symbol'), 'symbol', maximum=40),
         'timeframe': _clean_text(payload.get('timeframe'), 'timeframe', maximum=16),
         'last_price': _clean_number(payload.get('last_price'), 'last_price'),
@@ -402,6 +433,20 @@ class CompanionStore:
                 'timeframe': hb.get('timeframe') or None,
                 'last_price': hb.get('last_price'),
                 'events': [dict(e) for e in self._events],
+            }
+
+    def card(self, now: datetime | None = None) -> dict:
+        """Latest NOVA Companion card text, with whether the companion is online."""
+        now = now or _now()
+        with self._lock:
+            hb = self._heartbeat or {}
+            return {
+                'online': self.is_online(now),
+                'tv_ok': bool(hb.get('tv_ok')) and self.is_online(now),
+                'last_seen': _iso(self._received_at) if self._received_at else None,
+                'symbol': hb.get('symbol') or None,
+                'last_price': hb.get('last_price'),
+                'card': hb.get('card'),
             }
 
     # jobs

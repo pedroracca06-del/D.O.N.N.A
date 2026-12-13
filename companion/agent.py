@@ -5,6 +5,7 @@ import json
 import logging
 from logging.handlers import RotatingFileHandler
 import os
+import re
 from pathlib import Path
 import signal
 import time as time_module
@@ -182,6 +183,32 @@ def _pine_levels(result: dict) -> list[dict]:
     return levels[:60]
 
 
+def _nova_card(tables: dict) -> dict | None:
+    """Rows of the NOVA Companion card from `tv data tables` (read-only), or None."""
+    for study in _items(tables, "studies"):
+        if "NOVA Companion" not in str(study.get("name") or ""):
+            continue
+        for table in study.get("tables") or []:
+            rows = [str(r)[:240] for r in (table.get("rows") or []) if isinstance(r, str)][:30] if isinstance(table, dict) else []
+            if rows and rows[0].startswith("NOVA"):
+                return {"rows": rows, "labels": []}
+    return None
+
+
+def _card_labels(result: dict) -> list[dict]:
+    """Entry / stop / TP labels of the live setup from `tv data labels` (read-only)."""
+    out = []
+    for study in _items(result, "studies"):
+        if "NOVA Companion" not in str(study.get("name") or ""):
+            continue
+        for item in study.get("labels") or []:
+            text = str(item.get("text") or "").strip() if isinstance(item, dict) else ""
+            price = _number(item.get("price")) if isinstance(item, dict) else None
+            if price is not None and re.match(r"^(?:✓\s*)?(?:TP[123]|entry|stop)\b", text):
+                out.append({"text": text[:120], "price": price})
+    return out[:40]
+
+
 class CompanionAgent:
     def __init__(self, tv: TvRunner, nova: NovaClient, handlers: JobHandlers,
                  logger: logging.Logger, watch: SetupWatch | None = None, fills: FillSync | None = None):
@@ -197,6 +224,7 @@ class CompanionAgent:
         quote: dict[str, Any] = {}
         drawings: list[dict] = []
         levels: list[dict] = []
+        card: dict | None = None
         try:
             self.tv.run("health")
             state = self.tv.run("chart_state")
@@ -210,6 +238,12 @@ class CompanionAgent:
                 levels = _pine_levels(self.tv.run("data_pine_lines", "--filter", "NOVA"))
             except Exception as exc:
                 self.logger.info("NOVA levels unavailable: %s", self.handlers._safe(exc))
+            try:  # NOVA Companion card for "Today's setup" in NOVA Pocket
+                card = _nova_card(self.tv.run("data_pine_tables", "--filter", "NOVA Companion"))
+                if card and len(card["rows"]) > 2 and "LIVE" in card["rows"][2]:
+                    card["labels"] = _card_labels(self.tv.run("data_pine_labels", "--filter", "NOVA Companion", "--max", "80"))
+            except Exception as exc:
+                self.logger.info("NOVA card unavailable: %s", self.handlers._safe(exc))
             if str(state.get("resolution") or state.get("timeframe") or "") == "1":
                 bars = _items(self.tv.run("data_ohlcv", "--count", "120"), "bars", "data", "ohlcv")
                 events = self.watch.detect(bars)
@@ -226,6 +260,8 @@ class CompanionAgent:
                       "drawings": drawings, "levels": levels},
             "events": events,
         }
+        if card:
+            heartbeat["card"] = card
         response = self.nova.post_json("/companion/heartbeat", heartbeat)
         for job in response.get("jobs") or []:
             if not isinstance(job, dict) or not isinstance(job.get("id"), str):

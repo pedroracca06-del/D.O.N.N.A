@@ -4,7 +4,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const NY = 'America/New_York';
-const S = { evals: [], trades: [], stats: {}, brief: null, cal: null, bot: null, env: {}, jAcct: '', month: null, screen: 'today' };
+const S = { evals: [], trades: [], stats: {}, brief: null, cal: null, bot: null, env: {}, jAcct: '', month: null, screen: 'today', setup: null, book: '', bookStats: {}, alerts: 'unknown' };
 
 // ---------- helpers ----------
 const money = (v, d = 0) => (v < 0 ? '−' : '') + '$' + Math.abs(+v || 0).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -108,7 +108,92 @@ async function loadAll() {
   $('tLiveDot').className = 'dot' + (ok ? '' : ' warn'); $('tLive').textContent = ok ? 'Live' : 'Partial';
   renderToday(); renderBot(); renderMore();
   if (S.screen === 'journal') renderJournal();
+  loadBook(); loadSetup();
 }
+
+// ---------- TODAY'S SETUP (NOVA Companion on your TradingView chart) ----------
+const fmtP = v => v == null ? '—' : (+v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+let lastKey = null;
+function memo(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
+async function loadSetup() {
+  try { S.setup = await api('/pocket/setup'); } catch (e) { S.setup = S.setup || null; }
+  renderSetup();
+}
+function renderSetup() {
+  const d = S.setup, body = $('suBody'), bias = $('suBias');
+  if (!d) { body.innerHTML = '<div class="empty">Can\'t reach NOVA right now.</div>'; return; }
+  bias.textContent = d.bias ? '4H ' + d.bias + (d.bias === 'BULLISH' ? ' ▲' : ' ▼') : '4H —';
+  bias.className = 'tag' + (d.bias === 'BULLISH' ? ' on' : d.bias === 'BEARISH' ? ' bad' : '');
+  $('suSeen').textContent = !d.online ? (d.last_seen ? 'companion offline · last seen ' + ago(d.last_seen) : 'companion offline') : !d.tv_ok ? 'companion on · TradingView not open' : 'live from your chart · ' + ago(d.last_seen);
+  const s = d.setup;
+  if (!d.found) {
+    body.innerHTML = `<div class="empty">${d.online ? 'Put NOVA Companion on your TradingView chart and its setups show up here.' : 'Open TradingView on your PC — the companion reads NOVA Companion off your chart.'}</div>`;
+  } else if (!s) {
+    body.innerHTML = `<div class="sname">No setup yet today</div><div class="ssub">${esc(d.flip ? '4H ' + (d.bias || '').toLowerCase() + ' · ' + d.flip : 'NOVA is watching the 5m for IFVG, OTE and the 10 AM reversal.')}</div>`;
+  } else {
+    const live = s.state === 'live';
+    const stTag = live ? '<span class="tag live">LIVE</span>' : s.state === 'stopped' ? '<span class="tag bad">STOPPED</span>' : (s.state === 'tp' || s.state === 'done') ? `<span class="tag on">${esc(s.status.replace('hit ', '').toUpperCase())}</span>` : `<span class="tag">${esc(s.status.toUpperCase())}</span>`;
+    const cell = (k, v, c) => `<div class="${v == null ? 'na' : c || ''}"><b>${k}</b><span>${fmtP(v)}</span></div>`;
+    body.innerHTML = `<div class="sname">${esc(s.name)} <span class="dir ${s.direction}">${esc(s.direction.toUpperCase())}</span>${s.smt ? '<span class="tag">SMT</span>' : ''} ${stTag}</div>
+     <div class="ssub">called at ${esc(s.time)} ET${s.rr ? ` · TP1 is ${s.rr}R` : ''}${!live && s.state !== 'stopped' && s.state !== 'tp' ? ' · finished' : ''}</div>
+     <div class="plan">${cell('ENTRY', s.entry)}${cell('STOP', s.stop, 'st')}${cell('TP1', s.tp1, 'tp')}${cell('TP2', s.tp2, 'tp')}${cell('TP3', s.tp3, 'tp')}<div><b>RISK</b><span>${s.entry != null && s.stop != null ? Math.abs(s.entry - s.stop).toFixed(2) + ' pt' : '—'}</span></div></div>
+     ${d.warnings && d.warnings.length ? `<div class="warns">${d.warnings.map(w => `<div class="warn">⚠ ${esc(w)}</div>`).join('')}</div>` : ''}
+     ${d.odds ? `<div class="sodds">${esc(d.odds)}</div>` : ''}${!live && s.tp2 == null ? '<div class="sodds">TP2 and TP3 show while a setup is live.</div>' : ''}`;
+    // a new live setup while the app is open: flash the card, buzz, and ping if alerts are not doing it already
+    if (live && d.key && d.key !== memo('nova_setup_key')) {
+      memo('nova_setup_key', d.key);
+      if (lastKey !== null) {
+        $('tSetup').classList.remove('fresh'); void $('tSetup').offsetWidth; $('tSetup').classList.add('fresh');
+        toast(`New setup: ${s.name} ${s.direction} at ${s.time}`, 5000);
+        if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+        if (S.alerts !== 'on' && window.Notification && Notification.permission === 'granted' && navigator.serviceWorker)
+          navigator.serviceWorker.ready.then(r => r.showNotification(`NOVA · ${s.name} ${s.direction} at ${s.time}`, { body: `entry ${fmtP(s.entry)} · stop ${fmtP(s.stop)} · TP1 ${fmtP(s.tp1)}`, tag: 'nova-setup', icon: '/static/pocket/icon-192.png' })).catch(() => {});
+      }
+    }
+  }
+  lastKey = d.key || '';
+  $('suAlert').hidden = !(d.alerts_available && S.alerts === 'off');
+}
+
+// ---------- SETUP ALERTS (Web Push) ----------
+const b64u = s => { const p = '='.repeat((4 - s.length % 4) % 4), b = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+async function alertState() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !window.Notification) return 'unsupported';
+  try { const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription(); return sub ? 'on' : Notification.permission === 'denied' ? 'denied' : 'off'; }
+  catch (e) { return 'unsupported'; }
+}
+async function refreshAlerts() {
+  S.alerts = await alertState();
+  const txt = $('mAlertTxt'), btn = $('mAlertBtn');
+  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const standalone = navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+  btn.hidden = false; $('mAlertTest').hidden = S.alerts !== 'on';
+  if (S.alerts === 'on') { txt.textContent = 'On for this device. You get a ping when NOVA Companion calls a new setup (the companion on your PC has to be running).'; btn.textContent = 'Turn off setup alerts'; btn.className = 'btn ghost'; }
+  else if (S.alerts === 'denied') { txt.textContent = 'Notifications are blocked for NOVA. Turn them on in Settings → Notifications → NOVA, then come back.'; btn.hidden = true; }
+  else if (S.alerts === 'unsupported') { txt.textContent = ios && !standalone ? 'On iPhone and iPad, add NOVA to your Home Screen first (Share → Add to Home Screen), open it from there, then turn alerts on here.' : 'This browser can\'t do notifications.'; btn.hidden = true; }
+  else { txt.textContent = 'A ping on this device when NOVA Companion calls a new setup.'; btn.textContent = 'Turn on setup alerts'; btn.className = 'btn'; }
+  if (S.setup) $('suAlert').hidden = !(S.setup.alerts_available && S.alerts === 'off');
+}
+async function enableAlerts() {
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { toast('Notifications were not allowed.'); return refreshAlerts(); }
+    const { public_key } = await api('/pocket/push/key');
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(public_key) });
+    await api('/pocket/push/subscribe', sub.toJSON());
+    toast('Setup alerts are on.');
+  } catch (e) { toast(e.message || 'Could not turn alerts on.'); }
+  refreshAlerts();
+}
+async function disableAlerts() {
+  try { const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription(); if (sub) { await api('/pocket/push/unsubscribe', { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); } toast('Setup alerts are off.'); }
+  catch (e) { toast('Could not turn alerts off.'); }
+  refreshAlerts();
+}
+$('mAlertBtn').addEventListener('click', () => S.alerts === 'on' ? disableAlerts() : enableAlerts());
+$('suAlert').addEventListener('click', enableAlerts);
+$('mAlertTest').addEventListener('click', async () => { try { const r = await api('/pocket/push/test', {}); toast(r.sent ? 'Test alert sent.' : 'No device took the alert — try turning alerts off and on.'); } catch (e) { toast(e.message || 'Test failed.'); } });
 
 // ---------- TODAY ----------
 let thesisMood = 'neutral';
@@ -204,15 +289,78 @@ function renderJournal() {
   skyDays = Object.keys(days).sort().map(k => [String(+k.slice(8)), days[k]]);
   $('jSkyLbl').textContent = 'P&L SKYLINE · ' + label.slice(0, 3).toUpperCase();
   skyT0 = performance.now();
-  const recent = [...mine].sort((a, b) => String(b.trade_date).localeCompare(String(a.trade_date)) || String(b.timestamp).localeCompare(String(a.timestamp))).slice(0, 5);
-  $('jRecent').innerHTML = recent.length ? recent.map(t => {
-    const d = new Date(t.trade_date + 'T12:00:00Z').toLocaleString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-    return `<div class="line"><span>${d} · ${esc(t.ticker || '')}${S.jAcct === 'ALL' && t.account ? ` <span class="mut">· ${esc(t.account)}</span>` : ''}</span><b class="${cls(t.realized_pnl)}">${signed(t.realized_pnl)}</b></div>`;
-  }).join('') : '<div class="empty">No trades for this account yet.</div>';
+  renderBook(mine);
 }
 $('jAccount').addEventListener('change', e => { S.jAcct = e.target.value; renderJournal(); });
 $('jPrev').addEventListener('click', () => { const s = S.month; S.month = s.m === 1 ? { y: s.y - 1, m: 12 } : { y: s.y, m: s.m - 1 }; renderJournal(); });
 $('jNext').addEventListener('click', () => { const s = S.month; S.month = s.m === 12 ? { y: s.y + 1, m: 1 } : { y: s.y, m: s.m + 1 }; renderJournal(); });
+
+// ---------- JOURNAL: book, stats and tagging ----------
+const SETUPS = [['IFVG', 'IFVG'], ['OTE', 'OTE'], ['POWELL_10AM', '10 AM'], ['KLR', 'KLR'], ['ORB', 'ORB'], ['', 'None']];
+const CONF = [['LIQUIDITY_SWEEP', 'Liquidity sweep'], ['FVG', 'FVG'], ['IFVG', 'Inverse FVG'], ['PD_ARRAY', 'Premium/discount'], ['OTE_ZONE', 'OTE zone'], ['HTF_FVG', 'HTF FVG'], ['SESSION_LEVEL', 'Session high/low'], ['PDH_PDL', 'PDH/PDL'], ['KEY_OPEN', 'Key open'], ['SMT', 'SMT'], ['DISPLACEMENT', 'Displacement'], ['HTF_BIAS', 'With HTF bias']];
+const TARGETS = [['STOP', 'Stopped'], ['T1', 'T1'], ['T2', 'T2'], ['T3', 'T3'], ['MANUAL', 'Manual exit']];
+const confName = c => (CONF.find(x => x[0] === c) || [c, c])[1];
+const setupName = c => c === 'POWELL_10AM' ? '10 AM' : (c || '');
+const pct = v => v == null ? '—' : Math.round(v * 100) + '%';
+const bookOf = t => String(t.trade_mode || 'LIVE').toUpperCase();
+async function loadBook() {
+  ensureBook();
+  try { S.bookStats[S.book] = await api('/journal/stats?book=' + S.book); } catch (e) { /* keep the last numbers */ }
+  if (S.screen === 'journal') renderBook(S.jMine || []);
+}
+function ensureBook() { if (!S.book && S.trades.length) { const last = [...S.trades].sort((a, b) => String(b.trade_date).localeCompare(String(a.trade_date)))[0]; S.book = bookOf(last); } if (!S.book) S.book = 'PAPER'; }
+function renderBook(mine) {
+  ensureBook(); S.jMine = mine;
+  $('jBook').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === S.book));
+  const st = S.bookStats[S.book];
+  const o = st && st.overall;
+  if (o) {
+    $('jStats').innerHTML = `<div class="mini"><div class="lbl">Win rate</div><div class="v">${pct(o.win_rate)}</div><div class="s">${o.wins}W · ${o.losses}L${o.be ? ' · ' + o.be + ' BE' : ''}</div></div>
+     <div class="mini"><div class="lbl">Net P&amp;L</div><div class="v ${cls(o.net)}">${Math.abs(o.net) >= 1000 ? (o.net < 0 ? '−' : '+') + '$' + (Math.abs(o.net) / 1000).toFixed(1) + 'k' : signed(o.net, 0)}</div><div class="s">after commission</div></div>
+     <div class="mini"><div class="lbl">Avg / trade</div><div class="v ${cls(o.avg)}">${o.avg == null ? '—' : signed(o.avg, 0)}</div><div class="s">${S.book === 'PAPER' ? 'paper book' : 'live book'}</div></div>
+     <div class="mini"><div class="lbl">Trades</div><div class="v">${o.n}</div><div class="s">closed</div></div>`;
+    const rows = [...(st.setups || []), st.untagged].filter(x => x && x.n);
+    $('jSetups').innerHTML = `<div class="line"><span class="lbl">Setup</span><span class="lbl">n · win · avg</span></div>` + (rows.length ? rows.map(x => `<div class="line"><span>${esc(x.label)}</span><span><span class="mut">${x.n} · </span>${pct(x.win_rate)} · <b class="${cls(x.avg)}">${x.avg == null ? '—' : signed(x.avg, 0)}</b></span></div>`).join('') : '<div class="empty">No closed trades in this book yet.</div>');
+  } else { $('jStats').innerHTML = '<div class="mini"><div class="lbl">Stats</div><div class="v mut">…</div></div>'; $('jSetups').innerHTML = ''; }
+  const list = mine.filter(t => bookOf(t) === S.book);
+  const recent = [...list].sort((a, b) => String(b.trade_date).localeCompare(String(a.trade_date)) || String(b.exit_time || b.timestamp || '').localeCompare(String(a.exit_time || a.timestamp || ''))).slice(0, 10);
+  $('jRecent').innerHTML = recent.length ? recent.map(t => {
+    const d = new Date(t.trade_date + 'T12:00:00Z').toLocaleString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+    const tags = [setupName(t.setup_type), ...(t.confluence_tags || []).map(confName), t.target_reached ? (TARGETS.find(x => x[0] === t.target_reached) || [, ''])[1] : ''].filter(Boolean);
+    return `<button class="line tline" data-ix="${t._journal_index}"><span>${d} · ${esc(t.ticker || '')} ${esc(String(t.direction || '').toLowerCase())}${S.jAcct === 'ALL' && t.account ? ` <span class="mut">· ${esc(t.account)}</span>` : ''}<span class="tags">${tags.length ? esc(tags.join(' · ')) : 'not tagged yet — tap to tag'}</span></span><b class="${cls(t.realized_pnl)}">${signed(t.realized_pnl)}</b></button>`;
+  }).join('') : `<div class="empty">No ${S.book === 'PAPER' ? 'paper' : 'live'} trades for this account yet.</div>`;
+  $('jRecent').querySelectorAll('[data-ix]').forEach(b => b.addEventListener('click', () => openTags(+b.dataset.ix)));
+}
+$('jBook').addEventListener('click', e => { const v = e.target.dataset && e.target.dataset.v; if (!v || v === S.book) return; S.book = v; renderBook(S.jMine || []); loadBook(); });
+let tagIx = -1;
+function chipRow(el, items, picked, multi) {
+  el.innerHTML = items.map(([v, l]) => `<button type="button" class="chip ${picked.includes(v) ? 'on' : ''}" data-v="${esc(v)}">${esc(l)}</button>`).join('');
+  el.onclick = e => {
+    const b = e.target.closest('.chip'); if (!b) return;
+    if (multi) b.classList.toggle('on');
+    else { const was = b.classList.contains('on'); el.querySelectorAll('.chip').forEach(c => c.classList.remove('on')); if (!was || el.id === 'tgSetup') b.classList.add('on'); }
+  };
+}
+function openTags(ix) {
+  const t = S.trades.find(x => x._journal_index === ix); if (!t) return;
+  tagIx = ix;
+  const d = new Date(t.trade_date + 'T12:00:00Z').toLocaleString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  $('tgSum').innerHTML = `${d} · ${esc(t.ticker || '')} ${esc(String(t.direction || '').toLowerCase())}${t.entry_time ? ' · ' + esc(String(t.entry_time).slice(0, 5)) : ''} · <b class="${cls(t.realized_pnl)}">${signed(t.realized_pnl)}</b>`;
+  chipRow($('tgSetup'), SETUPS, [String(t.setup_type || '').toUpperCase()], false);
+  chipRow($('tgConf'), CONF, t.confluence_tags || [], true);
+  chipRow($('tgTarget'), TARGETS, t.target_reached ? [t.target_reached] : [], false);
+  sheet('tagSheet', true);
+}
+$('tagClose').addEventListener('click', () => sheet('tagSheet', false));
+$('tagSheet').addEventListener('click', e => { if (e.target.id === 'tagSheet') sheet('tagSheet', false); });
+$('tgSave').addEventListener('click', async () => {
+  const on = id => [...$(id).querySelectorAll('.chip.on')].map(c => c.dataset.v);
+  const body = { index: tagIx, setup_type: on('tgSetup')[0] || '', confluence_tags: on('tgConf'), target_reached: on('tgTarget')[0] || '' };
+  $('tgSave').disabled = true;
+  try { await api('/journal/trade/update', body); sheet('tagSheet', false); toast('Tags saved.'); await loadAll(); await loadBook(); }
+  catch (err) { toast(err.message || 'Save failed.'); }
+  finally { $('tgSave').disabled = false; }
+});
 
 // log trade sheet
 const sheet = (id, on) => $(id).classList.toggle('on', on);
@@ -428,7 +576,8 @@ try { const v = localStorage.getItem('pocket.aloud'); if (v !== null) $('vAloud'
 $('vAloud').addEventListener('change', () => { try { localStorage.setItem('pocket.aloud', $('vAloud').checked ? '1' : '0'); } catch (e) { /* ignore */ } if (!$('vAloud').checked) stopSpeech(); });
 
 // ---------- 3D ----------
-const GOLD = [213, 161, 80], MINT = [111, 227, 166], RED = [224, 101, 95], CREAM = [241, 236, 226];
+// Ultra Black: the accent is silver/white; green and red stay for P&L and bias.
+const GOLD = [215, 215, 215], MINT = [111, 227, 166], RED = [224, 101, 95], CREAM = [242, 242, 242];
 const rgba = (c, a) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
 const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -457,7 +606,7 @@ function drawSky(t) {
   const C = canv.cvSky; if (!C) return; const { x, w, h } = C; x.clearRect(0, 0, w, h);
   const ay = -.38 + Math.sin(t * .35) * .16, ax = .38, f = 460, cx = w / 2, cy = h * .60;
   const P = (X, Y, Z) => { const p = rot([X, Y, Z], ay, ax); const s = f / (f + p[2]); return [cx + p[0] * s, cy + p[1] * s, p[2]]; };
-  x.strokeStyle = 'rgba(36,49,64,.55)'; x.lineWidth = 1;
+  x.strokeStyle = 'rgba(48,48,48,.55)'; x.lineWidth = 1;
   for (let i = -6; i <= 6; i++) { const a = P(i * 24, 0, -60), b = P(i * 24, 0, 60); x.beginPath(); x.moveTo(a[0], a[1]); x.lineTo(b[0], b[1]); x.stroke(); }
   for (let j = -2; j <= 2; j++) { const a = P(-150, 0, j * 30), b = P(150, 0, j * 30); x.beginPath(); x.moveTo(a[0], a[1]); x.lineTo(b[0], b[1]); x.stroke(); }
   if (!skyDays.length) { x.fillStyle = rgba(CREAM, .35); x.font = '12px Inter,system-ui'; x.textAlign = 'center'; x.fillText('No trades this month', cx, cy - 20); return; }
@@ -514,8 +663,10 @@ resizeCanvases();
 requestAnimationFrame(() => moveInd(true));
 loadAll().catch(() => {}).finally(() => { reveal($('s-today')); moveInd(true); });
 setInterval(() => { if (!document.hidden) loadAll(); }, 60000);
+setInterval(() => { if (!document.hidden) loadSetup(); }, 15000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) loadAll(); });
-if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {}));
+if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {})); refreshAlerts(); }
+else refreshAlerts();
 })();
 
 // Home-screen iPhone apps can end the page above the home indicator while still
