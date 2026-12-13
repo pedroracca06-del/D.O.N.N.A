@@ -41,6 +41,12 @@ smtLen    = input.int(1, "SMT swing strength (candles each side, as your SMT ind
 tenMin    = input.float(10.0, "10 AM: first move away from the open (points)", minval = 0, group = grpE)
 oteOn     = input.bool(true, "OTE setups (a liquidity grab, then a pullback into 0.62-0.79)", group = grpE)
 oteStop   = input.string("Protected spot", "OTE stop", options = ["Protected spot", "Beyond 1 (Aval)"], group = grpE)
+oteDisp   = input.float(2.0, "OTE: the leg must be at least this many 15m ATRs (a clear move, not chop)", minval = 0, step = 0.25, group = grpE)
+grpK = "Kill zones (Pedro 2026-12-12: no setups outside them)"
+kzAsia    = input.session("2000-0000", "Asia", group = grpK)
+kzLon     = input.session("0200-0500", "London", group = grpK)
+kzNyAm    = input.session("0930-1100", "New York AM", group = grpK)
+kzNyPm    = input.session("1330-1600", "New York PM", group = grpK)
 oteMin    = input.int(60, "OTE: the 1 takes the low/high of the last N minutes (any chart timeframe)", minval = 5, maxval = 480, group = grpE)
 grpD = "Drawing"
 fvgDraw   = input.string("All (like Nephew Sam)", "FVG / iFVG boxes on this chart", options = ["All (like Nephew Sam)", "Off"], group = grpD)
@@ -105,6 +111,10 @@ if not na(htfSL)
     lastSL4 := htfSL
 biasFlipped = htfB != nz(htfB[1]) and nz(htfB[1]) != 0
 
+// ---------- kill zones: every setup (IFVG, 10 AM, OTE) is only called inside one ----------
+f_inKz() =>
+    (asiaOn and not na(time(timeframe.period, kzAsia, tz))) or not na(time(timeframe.period, kzLon, tz)) or not na(time(timeframe.period, kzNyAm, tz)) or not na(time(timeframe.period, kzNyPm, tz))
+
 // ---------- the engine (runs on engTf; returns only finished candles, so it never repaints) ----------
 // Liquidity levels, in this order: PDH, PDL, Asia H/L, London H/L, yesterday's NY PM H/L, last 1H swing H/L.
 // A sweep = price trades through the level and CLOSES back within sweepBars candles; staying beyond = a break.
@@ -151,7 +161,8 @@ f_engine() =>
     newDay = d5 != nz(d5[1])
     newSess = ta.change(time("D")) != 0
     // setup windows: NY morning 08:00-11:30, and Asia 20:00-02:00 (Pedro trades Asia too, 2026-12-11)
-    inWin = (nowM >= 480 and nowM < 690) or (asiaOn and (nowM >= 1200 or nowM < 120))
+    // setup windows = the kill zones (Pedro 2026-12-12: "not trading outside the kill zones")
+    inWin = f_inKz()
     // previous trading day (futures day starts at 18:00)
     var float dH = na
     var float dL = na
@@ -648,10 +659,12 @@ if showSetup and not newSetup and evHits != nz(evHits[1])
 // protected spot -- the entry candle or 0.79, or the leg's own FVG under it, whichever is further. TP1 = the first swing
 // back toward the 0 (break-even there), TP2 = the 0, TP3 = the next unswept swing past it. Longs and shorts are tracked
 // separately: they never block each other or NOVA's IFVG / 10 AM setups (Pedro picks the direction).
-// Windows: Asia, London and New York (08:00-16:00).
+// Only inside the kill zones, and only off a clear move (the leg >= oteDisp x the 15m ATR), not chop.
 oteBars = math.max(2, math.round(oteMin * 60 / timeframe.in_seconds()))
 oteNowM = hour(time, tz) * 60 + minute(time, tz)
-oteWin = (asiaOn and oteNowM >= 1200) or oteNowM < 300 or (oteNowM >= 480 and oteNowM < 960)
+oteWin = f_inKz()
+// a clear move, not chop: the leg must be at least oteDisp x the 15-minute ATR (finished 15m candles only)
+atr15 = request.security(syminfo.tickerid, "15", ta.atr(14)[1], lookahead = barmerge.lookahead_on)
 oteNewSess = ta.change(time("D")) != 0
 oPh5 = ta.pivothigh(high, 5, 5)
 oPl5 = ta.pivotlow(low, 5, 5)
@@ -708,7 +721,7 @@ f_oteLeg(int dir) =>
         if iz and (dir == 1 ? low < l79 : high > l79)
             deep := true
         held = dir == 1 ? close > l79 and close <= l5 : close < l79 and close >= l5
-        if oteOn and iz and held and oteWin
+        if oteOn and iz and held and oteWin and rng >= oteDisp * nz(atr15)
             prot = dir == 1 ? math.min(low, l79) : math.max(high, l79)
             for v in fv
                 if dir == 1 ? v < prot and v > A : v > prot and v < A

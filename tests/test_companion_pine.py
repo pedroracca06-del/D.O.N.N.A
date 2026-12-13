@@ -69,7 +69,8 @@ def test_indicator_is_display_only_and_has_every_part():
     for banned in ('strategy(', 'strategy.entry', 'strategy.order', 'strategy.exit'):
         assert banned not in src
     # two security calls, both non-repainting: the 4H structure and the setup engine
-    assert src.count('request.security(') == 3   # 4H bias, the engine, and the SMT pair inside the engine
+    # 4H bias, the engine, the SMT pair inside the engine, and the 15m ATR for the OTE chop filter
+    assert src.count('request.security(') == 4
     assert '"240", f_htf(htfLen), lookahead = barmerge.lookahead_on' in src
     assert 'engTf, f_engine(), lookahead = barmerge.lookahead_on' in src and '[swId[1], swIdx[1]' in src
     for part in ('o10', 'IFVG', 'swept', '4H BULLISH', 'var table card', 'alertcondition('):
@@ -115,7 +116,7 @@ def test_position_tool_setup_with_tp1_to_tp3():
     assert 'riskBox := box.new(' in src and 'rewBox := na(evT1) ? na : box.new(' in src and '"5m iFVG"' in src
     assert 'evStop := ifDir == 1 ? ifBot - syminfo.mintick : ifTop + syminfo.mintick' in src and 'evStop := tenUp ? o10 - dnAway : o10 + upAway' in src
     # setups only in the 08:00-11:30 window; only today's shows on the card
-    assert 'inWin = (nowM >= 480 and nowM < 690)' in src and 'today = evCode != 0 and (evDay == etDay or time - evT < 43200000)' in src
+    assert 'inWin = f_inKz()' in src and 'today = evCode != 0 and (evDay == etDay or time - evT < 43200000)' in src
     # one card, bigger text by default, adjustable
     assert src.count('table.new(') == 1 and 'input.string("Normal", "Text size"' in src
 
@@ -188,7 +189,7 @@ def test_asia_session_setups():
     src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
     # Pedro 2026-12-11: he trades Asia too -> setups also 20:00-02:00 New York (input, on by default)
     assert 'asiaOn    = input.bool(true' in src
-    assert 'inWin = (nowM >= 480 and nowM < 690) or (asiaOn and (nowM >= 1200 or nowM < 120))' in src
+    assert 'kzAsia    = input.session("2000-0000", "Asia"' in src and '(asiaOn and not na(time(timeframe.period, kzAsia, tz)))' in src
     # a setup that crosses midnight is not cut off at midnight: 6 hours or the 18:00 session change
     assert 'else if newSess or time - evT >= 21600000' in src
 
@@ -234,7 +235,9 @@ def test_ote_runs_on_the_chart_timeframe_on_its_own_track():
     assert 'if not na(A) and (dir == 1 ? low < A : high > A)' in src
     # entry: into 0.62, closed back between 0.79 and 0.5, in Asia, London or New York
     assert 'held = dir == 1 ? close > l79 and close <= l5 : close < l79 and close >= l5' in src
-    assert 'oteWin = (asiaOn and oteNowM >= 1200) or oteNowM < 300 or (oteNowM >= 480 and oteNowM < 960)' in src
+    # Pedro 2026-12-12: only inside the kill zones, and only off a clear move, not chop
+    assert 'oteWin = f_inKz()' in src and 'rng >= oteDisp * nz(atr15)' in src
+    assert 'kzLon     = input.session("0200-0500"' in src and 'kzNyAm    = input.session("0930-1100"' in src and 'kzNyPm    = input.session("1330-1600"' in src
     # stop never inside the zone; TP1 = the first swing back toward the 0, TP2 = the 0, TP3 = next unswept swing
     assert 'prot = dir == 1 ? math.min(low, l79) : math.max(high, l79)' in src and 'float t2 = B' in src
     # longs and shorts each get their own trade, drawing and record; the card shows the latest
