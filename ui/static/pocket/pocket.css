@@ -205,6 +205,21 @@ body.boot .screen.on > *{opacity:0}
  .sheet .panel{left:50%;right:auto;bottom:50%;width:560px;max-width:92vw;transform:translate(-50%,50%);border-radius:20px;border:1px solid var(--line2);max-height:86vh;animation:none}
  .toast{max-width:480px}
 }
+/* iPad: the lower half -- this week, your stats, recent trades */
+.tmore{display:none}
+.wk{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;height:136px;margin-top:10px}
+.wk .col{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;min-width:0}
+.wk .amt{font-size:12px;font-weight:650;font-variant-numeric:tabular-nums;margin-bottom:6px;white-space:nowrap}
+.wk .b{width:62%;border-radius:7px 7px 3px 3px;min-height:4px;background:#1c1c1c}
+.wk .b.g{background:linear-gradient(180deg,var(--mint),rgba(111,227,166,.35))}.wk .b.r{background:linear-gradient(180deg,rgba(224,101,95,.35),var(--red))}
+.wk .d{font:600 10px/1 var(--mono);letter-spacing:.1em;color:var(--muted);margin-top:8px}.wk .d.on{color:var(--accent)}
+@media (min-width:760px){
+ .tmore{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 18px;align-items:start;margin-top:6px}
+ .tmore .tcol{display:flex;flex-direction:column;min-width:0}
+ .tstats{grid-column:1/-1}
+ .tstats .grid4{grid-template-columns:repeat(4,1fr)}
+ .hero{height:250px}
+}
 /* iPad sideways: setup | NOVA's read | account and week */
 @media (min-width:1100px){
  .tgrid{grid-template-columns:minmax(0,1fr) minmax(0,.9fr) minmax(0,1fr);grid-template-areas:"a h b"}

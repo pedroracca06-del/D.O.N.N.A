@@ -106,7 +106,7 @@ async function loadAll() {
   if (env.status === 'fulfilled') S.env = env.value;
   const ok = [ev, jd, br].every(r => r.status === 'fulfilled');
   $('tLiveDot').className = 'dot' + (ok ? '' : ' warn'); $('tLive').textContent = ok ? 'Live' : 'Partial';
-  renderToday(); renderBot(); renderMore();
+  renderToday(); renderBot(); renderMore(); renderTodayMore();
   if (S.screen === 'journal') renderJournal();
   loadBook(); loadSetup();
 }
@@ -307,7 +307,37 @@ async function loadBook() {
   ensureBook();
   try { S.bookStats[S.book] = await api('/journal/stats?book=' + S.book); } catch (e) { /* keep the last numbers */ }
   if (S.screen === 'journal') renderBook(S.jMine || []);
+  renderTodayMore();
 }
+// ---------- TODAY on the iPad: this week, your stats, recent trades ----------
+function tradeRow(t) {
+  const d = new Date(t.trade_date + 'T12:00:00Z').toLocaleString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const tags = [setupName(t.setup_type), ...(t.confluence_tags || []).map(confName), t.target_reached ? (TARGETS.find(x => x[0] === t.target_reached) || [, ''])[1] : ''].filter(Boolean);
+  return `<button class="line tline" data-ix="${t._journal_index}"><span>${d} · ${esc(t.ticker || '')} ${esc(String(t.direction || '').toLowerCase())} <span class="mut">· ${bookOf(t) === 'PAPER' ? 'paper' : 'live'}</span><span class="tags">${tags.length ? esc(tags.join(' · ')) : 'not tagged yet — tap to tag'}</span></span><b class="${cls(t.realized_pnl)}">${signed(t.realized_pnl)}</b></button>`;
+}
+function renderTodayMore() {
+  if (!$('tMore') || getComputedStyle($('tMore')).display === 'none') return;
+  const today = nyDate(), dow = new Date(today + 'T12:00:00Z').getUTCDay();
+  const mon = Date.parse(today + 'T12:00:00Z') - ((dow + 6) % 7) * 864e5;
+  const days = [0, 1, 2, 3, 4].map(k => new Date(mon + k * 864e5).toISOString().slice(0, 10));
+  const sums = days.map(dd => S.trades.filter(t => t.trade_date === dd).reduce((a, t) => a + (+t.realized_pnl || 0), 0));
+  const counts = days.map(dd => S.trades.filter(t => t.trade_date === dd).length);
+  const mx = Math.max(1, ...sums.map(Math.abs)), tot = sums.reduce((a, b) => a + b, 0);
+  $('wkTot').innerHTML = `<b class="${cls(tot)}">${signed(tot)}</b> · ${counts.reduce((a, b) => a + b, 0)} trade${counts.reduce((a, b) => a + b, 0) === 1 ? '' : 's'}`;
+  $('wkBars').innerHTML = days.map((dd, k) => `<div class="col"><div class="amt ${cls(sums[k])}">${counts[k] ? compact(sums[k]) : '—'}</div><div class="b ${sums[k] > 0 ? 'g' : sums[k] < 0 ? 'r' : ''}" style="height:${counts[k] ? Math.max(6, Math.abs(sums[k]) / mx * 82) : 4}px"></div><div class="d ${dd === today ? 'on' : ''}">${['MON', 'TUE', 'WED', 'THU', 'FRI'][k]}</div></div>`).join('');
+  ensureBook();
+  const o = (S.bookStats[S.book] || {}).overall;
+  $('tStatsLbl').textContent = 'Your stats · ' + (S.book === 'PAPER' ? 'paper' : 'live');
+  $('tStats').innerHTML = o ? `<div class="mini"><div class="lbl">Win rate</div><div class="v">${pct(o.win_rate)}</div><div class="s">${o.wins}W · ${o.losses}L</div></div>
+   <div class="mini"><div class="lbl">Net</div><div class="v ${cls(o.net)}">${Math.abs(o.net) >= 1000 ? (o.net < 0 ? '−' : '+') + '$' + (Math.abs(o.net) / 1000).toFixed(1) + 'k' : signed(o.net, 0)}</div><div class="s">after commission</div></div>
+   <div class="mini"><div class="lbl">Avg</div><div class="v ${cls(o.avg)}">${o.avg == null ? '—' : signed(o.avg, 0)}</div><div class="s">per trade</div></div>
+   <div class="mini"><div class="lbl">Trades</div><div class="v">${o.n}</div><div class="s">closed</div></div>` : '<div class="mini"><div class="lbl">Stats</div><div class="v mut">…</div></div>';
+  const recent = [...S.trades].sort((a, b) => String(b.trade_date).localeCompare(String(a.trade_date)) || String(b.exit_time || b.timestamp || '').localeCompare(String(a.exit_time || a.timestamp || ''))).slice(0, 7);
+  $('tRecent').innerHTML = `<div class="line"><span class="lbl">Recent trades</span><span class="mut" style="font-size:11px">tap to tag</span></div>` + (recent.length ? recent.map(tradeRow).join('') : '<div class="empty">No trades yet.</div>');
+  $('tRecent').querySelectorAll('[data-ix]').forEach(b => b.addEventListener('click', () => openTags(+b.dataset.ix)));
+}
+window.addEventListener('resize', () => renderTodayMore());
+
 function ensureBook() { if (!S.book && S.trades.length) { const last = [...S.trades].sort((a, b) => String(b.trade_date).localeCompare(String(a.trade_date)))[0]; S.book = bookOf(last); } if (!S.book) S.book = 'PAPER'; }
 function renderBook(mine) {
   ensureBook(); S.jMine = mine;

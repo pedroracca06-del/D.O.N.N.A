@@ -12,7 +12,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/pocket/icon-192.png">
 <link rel="icon" href="/static/pocket/icon-192.png">
-<link rel="stylesheet" href="/static/pocket/pocket.css?v=6">
+<link rel="stylesheet" href="/static/pocket/pocket.css?v=7">
 </head>
 <body class="boot">
 
@@ -41,6 +41,19 @@
   <div class="line"><span class="mut">Macro risk</span><span id="tMacro">—</span></div>
  </div>
  </div>
+ </div>
+ <!-- iPad: the rest of the screen -- your week, your numbers, your last trades -->
+ <div class="tmore" id="tMore">
+  <div class="tcol">
+   <div class="card"><div class="row"><span class="lbl">This week</span><span class="mut" style="font-size:12px" id="wkTot">—</span></div><div class="wk" id="wkBars"></div></div>
+  </div>
+  <div class="tcol">
+   <div class="card list" id="tRecent"></div>
+  </div>
+  <div class="tstats">
+   <div class="row" style="margin:4px 2px 8px"><span class="lbl" id="tStatsLbl">Your stats</span><span class="mut" style="font-size:11px">closed trades</span></div>
+   <div class="grid4" id="tStats"></div>
+  </div>
  </div>
 </section>
 
@@ -175,6 +188,6 @@
 </div></div>
 
 <div class="toast" id="toast"></div>
-<script src="/static/pocket/pocket.js?v=6"></script>
+<script src="/static/pocket/pocket.js?v=7"></script>
 </body>
 </html>
