@@ -70,7 +70,7 @@ def test_indicator_is_display_only_and_has_every_part():
         assert banned not in src
     # two security calls, both non-repainting: the 4H structure and the setup engine
     # 4H bias, the engine, the SMT pair inside the engine, and the 15m ATR for the OTE chop filter
-    assert src.count('request.security(') == 5
+    assert src.count('request.security(') == 4
     assert '"240", f_htf(htfLen), lookahead = barmerge.lookahead_on' in src
     assert 'engTf, f_engine(), lookahead = barmerge.lookahead_on' in src and '[swId[1], swIdx[1]' in src
     for part in ('o10', 'IFVG', 'swept', '4H BULLISH', 'var table card', 'alertcondition('):
@@ -113,10 +113,10 @@ def test_position_tool_setup_with_tp1_to_tp3():
     src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
     assert '"TP" + str.tostring(i + 1)' in src and 'tps = array.from(evT1, evT2, evT3)' in src
     assert 'evHits := 2' in src and 'evHits := 3' in src and '\u2713 ' in src
-    assert 'riskBox := box.new(' in src and 'rewBox := na(evT1) ? na : box.new(' in src and '"5m iFVG"' in src
-    assert 'evStop := ifDir == 1 ? ifBot - syminfo.mintick : ifTop + syminfo.mintick' in src and 'evStop := tenUp ? o10 - dnAway : o10 + upAway' in src
+    assert 'riskBox := box.new(' in src and 'rewBox := na(evT1) ? na : box.new(' in src
+    assert 'evStop := tenUp ? o10 - dnAway : o10 + upAway' in src
     # setups only in the 08:00-11:30 window; only today's shows on the card
-    assert 'inWin = f_inKz()' in src and 'today = evCode != 0 and (evDay == etDay or time - evT < 43200000)' in src
+    assert 'inWin = f_inKz()' in src and 'engToday = evCode != 0 and (evDay == etDay or time - evT < 43200000)' in src
     # one card, bigger text by default, adjustable
     assert src.count('table.new(') == 1 and 'input.string("Normal", "Text size"' in src
 
@@ -155,9 +155,11 @@ def test_live_setup_waits_and_finished_setups_stay_faded():
     src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
     # Pedro (2026-12-11): a live setup stays until its stop or TP1; new signals wait
     assert 'canNew = na(evEntry) or evState != 0' in src
-    assert 'if (tenUp or tenDn) and canNew' in src and 'else if inWin and ifClear and canNew' in src and 'ifClear = ifDir != 0 and' in src
+    assert 'if (tenUp or tenDn) and canNew' in src
+    # 2026-12-13: IFVG left the 5m engine for the chart's own timeframe (f_ifvLeg)
+    assert 'ifClear' not in src and 'evCode := 2' not in src
     # a setup that never reached its stop or TP1 ends the day with no result
-    assert 'evState := 4' in src and 'evState == 4 ? "no result"' in src
+    assert 'evState := 4' in src and 'cSt == 4 ? "no result"' in src
     # finished setups are not deleted: they fade and carry their result, so past days can be judged
     assert 'box.delete(riskBox)' not in src and 'label.delete(tagLbl)' not in src
     assert '"✗ stopped" : fHits > 0 ? "✓ TP" + str.tostring(fHits) : "no result"' in src
@@ -180,7 +182,7 @@ def test_smt_filter_and_lean_finished_setups():
     assert 'smtOn     = input.bool(false' in src and 'input.symbol("CME_MINI:MES1!"' in src
     assert 'smtBull = not na(bL1) and bar_index - bL1 <= 12 and nqL1 < nqL2 and esL1 > esL2' in src
     assert 'smtBear = not na(bH1) and bar_index - bH1 <= 12 and nqH1 > nqH2 and esH1 < esH2' in src
-    assert '(not smtOn or (tenUp ? smtBull : smtBear))' in src and '(not smtOn or (ifDir == 1 ? smtBull : smtBear))' in src
+    assert '(not smtOn or (tenUp ? smtBull : smtBear))' in src
     # finished setups keep only the faded boxes and the result tag
     assert 'label.delete(entLbl)' in src and 'line.delete(entLine)' in src
 
@@ -217,7 +219,7 @@ def test_nova_keeps_its_own_record_of_every_setup():
 def test_setup_drawing_starts_at_the_real_entry():
     src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
     # Pedro 2026-12-11: the box starts when the setup could really be taken (bar after the setup candle)
-    assert 'x1 = entT' in src and 'str.format_time(entT, "HH:mm", tz)' in src
+    assert 'x1 = entT' in src and 'cShowT = useIf ? ifT0 + tfMs : entT' in src and 'str.format_time(cShowT, "HH:mm", tz)' in src
     assert 'entT = na(evT) ? na : evT + engMs' in src
 
 
@@ -235,21 +237,22 @@ def test_ote_runs_on_the_chart_timeframe_on_its_own_track():
     assert 'if not na(A) and (dir == 1 ? low < A : high > A)' in src
     # entry: into 0.62, closed back between 0.79 and 0.5, in Asia, London or New York
     assert 'held = dir == 1 ? close > l79 and close <= l5 : close < l79 and close >= l5' in src
-    # Pedro 2026-12-12: only inside the kill zones, and only off a clear move, not chop
-    assert 'oteWin = f_inKz()' in src and 'rng >= oteDisp * nz(atr15)' in src
-    # IFVG: clear direction, not chop
-    assert 'else if inWin and ifClear and canNew' in src
-    assert '>= ifvDisp * nz(atr15e)' in src and 'move12 * ifDir >= ifvEff * path12' in src
+    # Pedro 2026-12-12: only inside the kill zones, and only off a clear move, not chop -- 2026-12-13: a clear move
+    # breaks the last swing before the sweep ("took out swing high", CISD) and is >= 1.5 x the 15m ATR
+    assert 'oteWin = f_inKz()' in src and 'rng >= oteDisp * nz(atr15) and mss' in src
+    assert 'oteDisp   = input.float(1.5' in src and 'mss = not na(brk) and (dir == 1 ? B > brk : B < brk)' in src
+    # a fresh sweep replaces a leg whose own sweep is more than 3 x oteMin old
+    assert 'if not na(A) and not sig and newGrab and bar_index - idx > 3 * oteBars' in src
     assert 'kzLon     = input.session("0200-0500"' in src and 'kzNyAm    = input.session("0930-1100"' in src and 'kzNyPm    = input.session("1330-1600"' in src
     # stop never inside the zone; TP1 = the first swing back toward the 0, TP2 = the 0, TP3 = next unswept swing
     assert 'prot = dir == 1 ? math.min(low, l79) : math.max(high, l79)' in src and 'float t2 = B' in src
     # longs and shorts each get their own trade, drawing and record; the card shows the latest
-    assert 'f_oteTrade(1, olSig' in src and 'f_oteTrade(-1, osSig' in src and '"OTE 0.62-0.79"' in src
+    assert 'f_oteTrade(0, 1, olSig' in src and 'f_oteTrade(0, -1, osSig' in src and '"OTE 0.62-0.79"' in src
     assert 'table.cell(card, 0, 5, oTxt' in src and 'CARD_TOP_ROWS' not in src
     assert 'alertcondition(oteNew, "NOVA: new OTE setup"' in src
     # colours: IFVG / 10 AM black and green like Pedro's position tool; OTE light green and red
     assert 'bgcolor = color.new(#000000, 55))' in src and 'bgcolor = color.new(#0e6b4f, 45))' in src
-    assert 'rb := box.new(x1, E, x2, S, xloc = xloc.bar_time, border_color = color.new(#f23645, 40), bgcolor = color.new(#f23645, 78))' in src
+    assert 'kind == 1 ? color.new(#000000, 55) : color.new(#f23645, 78)' in src
 
 
 def test_ote_stop_choice_and_aval_filters():
@@ -262,3 +265,26 @@ def test_ote_stop_choice_and_aval_filters():
     assert 'w4 := htfB != 0 and htfB == dir' in src
     # its own record row, with the A+ ones (with the 4H + IFVG break-even in the zone) split out
     assert '"OTE record: "' in src and 'aW += w4 and fz ? 1 : 0' in src
+
+
+def test_ifvg_runs_on_the_chart_like_pedros_model():
+    # Pedro 2026-12-13 (screenshots + DodgysDD's inversion videos): sweep, the leg's main FVG closed through,
+    # price moves away, retraces into the gap and rejects -> entry; stop beyond the retrace low; kill zones only
+    src = companion_pine({'as_of': '2026-12-13', 'book': 'PAPER'})
+    assert 'f_ifvLeg(1)' in src and 'f_ifvLeg(-1)' in src
+    assert 'ifvOn     = input.bool(true' in src and 'ifvAway   = input.float(2.0' in src
+    # the main FVG of the leg into the sweep = the largest one still open since the last swing
+    assert 'gT.get(j) - gB.get(j) > best' in src and 'startBar = usePv ? pvBar : bar_index - oteBars' in src
+    # inversion = a body close through it; then away, touch, reject
+    assert 'if bar_index > aBar and (dir == 1 ? close > dT : close < dB)' in src
+    assert 'away = dir == 1 ? far >= dT + ifvAway * (dT - dB)' in src
+    assert 'rej = dir == 1 ? close >= dB and close > open : close <= dT and close < open' in src
+    assert 'if ifvOn and touch and rej and oteWin' in src and 'stp := ext - dir * syminfo.mintick' in src
+    # TP1 = the first swing that pays at least rrMin x the risk
+    assert 'math.abs(v - close) >= rrMin * rk' in src
+    # drawn black and green, its own trades, counted in NOVA's record, shown in the setup row
+    assert 'f_oteTrade(1, 1, ilSig' in src and 'f_oteTrade(1, -1, isSig' in src and 'kind == 1 ? "iFVG"' in src
+    assert 'nW = recW + ilRW + isRW' in src and 'useIf = ifToday and (not engToday or ifT0 >= evT)' in src
+    assert 'alertcondition(ifNew, "NOVA: new IFVG setup"' in src
+    # odds line plural fixed
+    assert '(n == 1 ? " trade)" : " trades)")' in src
