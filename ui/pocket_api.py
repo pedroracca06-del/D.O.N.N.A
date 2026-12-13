@@ -234,9 +234,9 @@ async def pocket_manifest():
             "start_url": "/pocket",
             "scope": "/",
             "display": "standalone",
-            "orientation": "portrait",
-            "background_color": "#070b11",
-            "theme_color": "#070b11",
+            "orientation": "any",
+            "background_color": "#000000",
+            "theme_color": "#000000",
             "icons": [
                 {"src": "/static/pocket/icon-192.png", "sizes": "192x192", "type": "image/png"},
                 {"src": "/static/pocket/icon-512.png", "sizes": "512x512", "type": "image/png"},
@@ -401,3 +401,81 @@ async def replace_eval_accounts(request: Request):
     accounts = [_validated_eval_account(account, index) for index, account in enumerate(raw_accounts)]
     _atomic_json_write(DATA_DIR / EVAL_ACCOUNTS_FILE, accounts)
     return _eval_payload(accounts)
+
+
+# ── Today's setup + setup alerts (2026-12-12) ─────────────────────────────
+# Read-only: the setup comes from the NOVA Companion card that the PC companion reads off
+# the TradingView chart. Alerts are Web Push notifications to devices that opted in.
+
+_last_test_push = 0.0
+
+
+@router.get("/pocket/setup")
+async def pocket_setup_today():
+    from services import companion, pocket_setup
+
+    snap = companion.STORE.card()
+    card = snap.pop("card") or {}
+    parsed = pocket_setup.parse_card(card.get("rows"), card.get("labels"))
+    return {
+        "status": "ok",
+        **snap,
+        **parsed,
+        "key": pocket_setup.setup_key(parsed),
+        "alerts_available": pocket_setup.push_available(),
+        "alert_devices": len(pocket_setup.subscriptions()),
+    }
+
+
+@router.get("/pocket/push/key")
+async def pocket_push_key():
+    from services import pocket_setup
+
+    if not pocket_setup.push_available():
+        return JSONResponse({"error": "setup alerts are not installed on the server"}, status_code=503)
+    return {"public_key": pocket_setup.public_key()}
+
+
+@router.post("/pocket/push/subscribe")
+async def pocket_push_subscribe(request: Request):
+    from services import pocket_setup
+
+    if not pocket_setup.push_available():
+        return JSONResponse({"error": "setup alerts are not installed on the server"}, status_code=503)
+    try:
+        sub = pocket_setup.clean_subscription(await _json_body(request, max_bytes=4096))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"status": "ok", "devices": pocket_setup.add_subscription(sub)}
+
+
+@router.post("/pocket/push/unsubscribe")
+async def pocket_push_unsubscribe(request: Request):
+    from services import pocket_setup
+
+    body = await _json_body(request, max_bytes=4096)
+    endpoint = body.get("endpoint") if isinstance(body, dict) else None
+    if not pocket_setup.valid_endpoint(endpoint):
+        raise HTTPException(status_code=400, detail="unknown endpoint")
+    return {"status": "ok", "devices": pocket_setup.remove_subscription(endpoint)}
+
+
+@router.post("/pocket/push/test")
+async def pocket_push_test():
+    import asyncio
+    import time
+
+    from services import pocket_setup
+
+    global _last_test_push
+    if not pocket_setup.push_available():
+        return JSONResponse({"error": "setup alerts are not installed on the server"}, status_code=503)
+    if time.monotonic() - _last_test_push < 20:
+        raise HTTPException(status_code=429, detail="wait a few seconds between test alerts")
+    _last_test_push = time.monotonic()
+    result = await asyncio.to_thread(pocket_setup.send_to_all, {
+        "title": "NOVA · setup alerts are on",
+        "body": "You'll get a ping here when NOVA Companion calls a new setup.",
+        "tag": "nova-test", "url": "/pocket",
+    })
+    return {"status": "ok", **result}

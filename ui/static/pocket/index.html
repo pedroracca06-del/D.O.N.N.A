@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#070b11">
+<meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -12,24 +12,31 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/pocket/icon-192.png">
 <link rel="icon" href="/static/pocket/icon-192.png">
-<link rel="stylesheet" href="/static/pocket/pocket.css?v=4">
+<link rel="stylesheet" href="/static/pocket/pocket.css?v=5">
 </head>
 <body class="boot">
 
 <!-- TODAY -->
 <section class="screen on" id="s-today">
  <div class="hd"><div><div class="kick">NOVA<i>.</i> · <span id="tDate">—</span></div><div class="h1 big1" id="tGreet">Good evening, <span class="accent">Pedro</span></div></div><span class="pill"><span class="dot" id="tLiveDot"></span><span id="tLive">Live</span></span></div>
- <div class="hero"><canvas id="cvCore" class="cv"></canvas>
+ <div class="tgrid">
+ <div class="card setup a-setup" id="tSetup">
+  <div class="row"><span class="lbl">Today's setup</span><span class="tag" id="suBias">4H —</span></div>
+  <div id="suBody"><div class="empty">Waiting for NOVA Companion…</div></div>
+  <div class="sufoot"><span class="mut" id="suSeen">—</span><button class="linkbtn" id="suAlert" hidden>Turn on setup alerts</button></div>
+ </div>
+ <div class="hero a-hero"><canvas id="cvCore" class="cv"></canvas>
   <div class="ov"><div class="t" id="tThesis">—</div><div class="c" id="tCondition">Loading NOVA's read…</div></div></div>
- <div id="tEval"></div>
- <div class="grid2">
+ <div id="tEval" class="a-eval"></div>
+ <div class="grid2 a-minis">
   <div class="mini"><div class="lbl">Today</div><div class="v" id="tToday">—</div><div class="s" id="tTodaySub">journal</div></div>
   <button class="mini" id="tBotMini" style="text-align:left;cursor:pointer"><div class="lbl">Trading bot</div><div class="v" style="font-size:17px" id="tBot">—</div><div class="s" id="tBotSub">—</div></button>
  </div>
- <div class="card list">
+ <div class="card list a-list">
   <div class="line"><span class="mut">Next event</span><span id="tNext">—</span></div>
   <div class="line"><span class="mut">This week</span><span id="tWeek">—</span></div>
   <div class="line"><span class="mut">Macro risk</span><span id="tMacro">—</span></div>
+ </div>
  </div>
 </section>
 
@@ -37,12 +44,22 @@
 <section class="screen" id="s-journal">
  <div class="hd"><div><div class="h1">Trading <span class="accent">journal</span></div><select class="sel" id="jAccount" aria-label="Account"></select></div>
   <span class="pill"><button id="jPrev" style="background:none;border:0;color:inherit;padding:0 4px" aria-label="Previous month">‹</button><span id="jMonth">—</span><button id="jNext" style="background:none;border:0;color:inherit;padding:0 4px" aria-label="Next month">›</button></span></div>
- <div class="sky"><canvas id="cvSky" class="cv"></canvas><div class="lg" id="jSkyLbl">P&amp;L SKYLINE</div></div>
- <div class="card" style="padding:9px"><div class="cal" id="jCal"></div>
-  <div class="ends" style="margin-top:9px;font-size:12px"><span id="jMonthName">—</span><span id="jMonthSum">—</span></div></div>
- <button class="btn" id="jLog">＋ &nbsp;Log a trade</button>
- <div class="card list" style="margin-top:10px" id="jRecent"></div>
- <div class="note">Editing, deleting and resetting stay on the full NOVA site.</div>
+ <div class="jgrid">
+ <div class="j-left">
+  <div class="sky"><canvas id="cvSky" class="cv"></canvas><div class="lg" id="jSkyLbl">P&amp;L SKYLINE</div></div>
+  <div class="card" style="padding:9px"><div class="cal" id="jCal"></div>
+   <div class="ends" style="margin-top:9px;font-size:12px"><span id="jMonthName">—</span><span id="jMonthSum">—</span></div></div>
+  <button class="btn" id="jLog">＋ &nbsp;Log a trade</button>
+ </div>
+ <div class="j-right">
+  <div class="seg" id="jBook"><button data-v="PAPER">Paper</button><button data-v="LIVE">Live</button></div>
+  <div class="grid4" id="jStats"></div>
+  <div class="card list" id="jSetups"></div>
+  <div class="row" style="margin:14px 2px 6px"><span class="lbl">Recent trades</span><span class="mut" style="font-size:11px">tap a trade to tag it</span></div>
+  <div class="card list" id="jRecent"></div>
+ </div>
+ </div>
+ <div class="note">Trades you take in TradingView land here on their own. Editing, deleting and resetting stay on the full NOVA site.</div>
 </section>
 
 <!-- TALK -->
@@ -82,11 +99,17 @@
   <div id="mEvals" style="margin-top:10px"></div>
   <button class="btn ghost" id="mEvalAdd" style="margin-top:8px">＋ Add eval account</button>
  </div>
+ <div class="card" id="mAlerts">
+  <div class="lbl">Setup alerts</div>
+  <div style="font-size:13px;line-height:1.5;margin-top:8px;color:var(--muted)" id="mAlertTxt">A ping on this device when NOVA Companion calls a new setup.</div>
+  <button class="btn" id="mAlertBtn" style="margin-top:10px">Turn on setup alerts</button>
+  <button class="btn ghost" id="mAlertTest" style="margin-top:8px" hidden>Send a test alert</button>
+ </div>
  <div class="card" id="mInstall">
   <div class="lbl">Put NOVA on your home screen</div>
-  <div style="font-size:13px;line-height:1.5;margin-top:8px;color:var(--muted)">iPhone: Safari → Share → <b style="color:var(--cream)">Add to Home Screen</b>.<br>Android: Chrome menu → <b style="color:var(--cream)">Install app</b>.</div>
+  <div style="font-size:13px;line-height:1.5;margin-top:8px;color:var(--muted)">iPhone or iPad: Safari → Share → <b style="color:var(--cream)">Add to Home Screen</b>. Setup alerts on iPhone and iPad only work from the Home Screen app.<br>Android: Chrome menu → <b style="color:var(--cream)">Install app</b>.</div>
  </div>
- <div class="note" id="mVersion">NOVA Pocket v1</div>
+ <div class="note" id="mVersion">NOVA Pocket v2 · Ultra Black</div>
 </section>
 
 <!-- NAV -->
@@ -136,7 +159,18 @@
  </form>
 </div></div>
 
+<!-- TAG TRADE SHEET -->
+<div class="sheet" id="tagSheet"><div class="panel">
+ <div class="grab"></div>
+ <div class="row" style="margin-bottom:6px"><div class="h1" style="font-size:18px">Tag this trade</div><button class="pill" id="tagClose">Close</button></div>
+ <div class="tsum" id="tgSum"></div>
+ <div class="fld"><span>Setup</span><div class="chips" id="tgSetup"></div></div>
+ <div class="fld"><span>Confluences</span><div class="chips" id="tgConf"></div></div>
+ <div class="fld"><span>How far it went</span><div class="chips" id="tgTarget"></div></div>
+ <button class="btn" id="tgSave">Save tags</button>
+</div></div>
+
 <div class="toast" id="toast"></div>
-<script src="/static/pocket/pocket.js?v=4"></script>
+<script src="/static/pocket/pocket.js?v=5"></script>
 </body>
 </html>

@@ -79,9 +79,9 @@ def test_manifest_has_installable_pocket_contract():
         "start_url": "/pocket",
         "scope": "/",
         "display": "standalone",
-        "orientation": "portrait",
-        "background_color": "#070b11",
-        "theme_color": "#070b11",
+        "orientation": "any",
+        "background_color": "#000000",
+        "theme_color": "#000000",
         "icons": [
             {"src": "/static/pocket/icon-192.png", "sizes": "192x192", "type": "image/png"},
             {"src": "/static/pocket/icon-512.png", "sizes": "512x512", "type": "image/png"},
