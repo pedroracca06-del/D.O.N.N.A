@@ -3,8 +3,8 @@
    Every other request — the desktop dashboard and all live data — goes straight
    to the network untouched, so nothing NOVA shows can ever be stale from here.
    It also shows setup alerts (Web Push from NOVA when NOVA Companion calls a new setup). */
-const VERSION = 'pocket-v5';
-const SHELL = ['/pocket', '/static/pocket/pocket.css?v=6', '/static/pocket/pocket.js?v=6', '/static/pocket/icon-192.png', '/static/fonts/InterVariable.woff2'];
+const VERSION = 'pocket-v6';
+const SHELL = ['/pocket', '/static/pocket/pocket.css?v=7', '/static/pocket/pocket.js?v=7', '/static/pocket/icon-192.png', '/static/fonts/InterVariable.woff2'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
