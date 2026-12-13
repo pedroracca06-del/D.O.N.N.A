@@ -230,3 +230,51 @@ body.boot .screen.on > *{opacity:0}
 @media (max-width:759px){
  .a-setup{order:0}.a-hero{order:1}.a-eval{order:2}.a-minis{order:3}.a-list{order:4}
 }
+
+/* ---------- iPad: every screen uses the whole height -- columns run to the bottom, lists show as much as fits ---------- */
+.ipad{display:none}
+.bgrid,.b-left,.b-right{display:contents}
+#bRules .tags{display:block;font-size:11px;color:var(--muted2);margin-top:3px}
+#bRules .line > span:last-child{text-align:right}
+@media (min-width:760px){
+ .ipad{display:block}
+ .screen.on{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}
+ .screen.on > .note{margin-top:auto;padding-top:8px}
+ /* Today */
+ #s-today .tgrid{flex:1;grid-template-rows:auto 1fr;align-items:stretch}
+ .tcol > .fill{flex:1 1 0;min-height:190px}
+ .fit{overflow:hidden}
+ .wkcard{display:flex;flex-direction:column}
+ .wkcard .wk{flex:1 1 0;height:auto;min-height:150px;overflow:hidden}
+ .tmore{display:block;margin-top:0}
+ /* Journal */
+ .jgrid{flex:1;align-items:stretch}
+ .j-left,.j-right{display:flex;flex-direction:column;min-width:0}
+ .calcard{display:flex;flex-direction:column}
+ .calcard .cal{flex:1;grid-template-rows:auto;grid-auto-rows:minmax(54px,1fr)}
+ .cal .d{height:auto;min-height:54px;font-size:12px}
+ .cal .d b{font-size:12px}
+ .j-left .btn{margin-bottom:0}
+ .j-right > .fill{flex:1 1 0;min-height:200px;margin-bottom:0}
+ .j-left .sky{flex:1 1 170px;min-height:170px}
+ .j-left > .fill{flex:2 1 auto}
+ /* Bot: the account ring across the top, then the scoreboard beside the Combine rules */
+ #s-bot{max-width:1040px}
+ .bgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"ring ring" "minis rules" "checks rules" "results rules";grid-template-rows:auto auto auto 1fr;gap:0 18px;align-items:start}
+ .bgrid .ring{grid-area:ring;height:clamp(360px,46vh,560px);margin:0 0 12px;background:var(--card);border:1px solid var(--line);border-radius:16px}
+ #s-bot .grid2{grid-area:minis}#bChecks{grid-area:checks}#bResults{grid-area:results}#bRules{grid-area:rules;align-self:stretch;margin-bottom:10px}
+ @media (orientation:portrait){.bgrid .ring{height:clamp(360px,56vh,680px)}}
+ .bgrid .ring .mid{top:50%;transform:translateY(-64%)}
+ .bgrid .ring .mid .v{font-size:46px}
+ .bgrid .ring .mid .s{font-size:13px}
+ .bgrid .ring .ends2{left:24px;right:24px;bottom:18px;font-size:13px}
+}
+@media (min-width:1100px){
+ #s-today .tgrid{grid-template-rows:1fr}
+ #s-today .a-hero{height:auto;min-height:300px;align-self:stretch}
+}
+/* phone: bot keeps its order -- ring, numbers, checks, results */
+@media (max-width:759px){
+ #s-bot.on{display:flex;flex-direction:column}
+ #s-bot .ring{order:1}#s-bot .grid2{order:2}#bChecks{order:3}#bResults{order:4}
+}
