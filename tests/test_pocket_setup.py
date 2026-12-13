@@ -75,6 +75,24 @@ def test_notify_once_per_live_setup(data_dir):
     assert pocket_setup.should_notify(live, now + timedelta(hours=21)) is True
 
 
+def test_ote_rows_are_their_own_setup(data_dir):
+    rows = ROWS_DONE[:5] + ["OTE short  ·  04:00  ·  LIVE  ·  with 4H  ·  IFVG BE",
+                            "entry 25691.25   stop 25670.50   TP1 25796.25   5.1R"] + ROWS_DONE[5:] + [
+        "OTE record: 3 ✓   1 ✗  ·  75% win  ·  +1.2R avg"]
+    p = pocket_setup.parse_card(rows)
+    o = p["ote"]
+    assert (o["name"], o["direction"], o["state"], o["with_4h"], o["ifvg_be"]) == ("OTE", "short", "live", True, True)
+    assert (o["entry"], o["stop"], o["tp1"], o["rr"]) == (25691.25, 25670.5, 25796.25, 5.1)
+    assert p["setup"]["name"] == "IFVG" and p["ote_record"].startswith("3 ✓")
+    # the OTE pings on its own, once
+    now = datetime(2026, 12, 14, 9, 0, tzinfo=timezone.utc)
+    assert pocket_setup.should_notify(p, now, kind="ote") is True
+    assert pocket_setup.should_notify(p, now, kind="ote") is False
+    assert pocket_setup.notification_for(p, "ote")["tag"] == "nova-ote"
+    none = ROWS_DONE[:5] + ["OTE · none on this timeframe today"] + ROWS_DONE[5:]
+    assert pocket_setup.parse_card(none)["ote"] is None
+
+
 def test_endpoint_allowlist():
     assert pocket_setup.valid_endpoint("https://fcm.googleapis.com/fcm/send/abc")
     assert pocket_setup.valid_endpoint("https://web.push.apple.com/QW1")

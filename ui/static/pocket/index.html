@@ -12,7 +12,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/pocket/icon-192.png">
 <link rel="icon" href="/static/pocket/icon-192.png">
-<link rel="stylesheet" href="/static/pocket/pocket.css?v=7">
+<link rel="stylesheet" href="/static/pocket/pocket.css?v=8">
 </head>
 <body class="boot">
 
@@ -25,6 +25,10 @@
   <div class="row"><span class="lbl">Today's setup</span><span class="tag" id="suBias">4H —</span></div>
   <div id="suBody"><div class="empty">Waiting for NOVA Companion…</div></div>
   <div class="sufoot"><span class="mut" id="suSeen">—</span><button class="linkbtn" id="suAlert" hidden>Turn on setup alerts</button></div>
+ </div>
+ <div class="card setup a-setup" id="tOte" hidden>
+  <div class="row"><span class="lbl">OTE · your chart's timeframe</span><span class="mut" style="font-size:11px" id="oteRec"></span></div>
+  <div id="oteBody"></div>
  </div>
  </div>
  <div class="hero a-hero"><canvas id="cvCore" class="cv"></canvas>
@@ -188,6 +192,6 @@
 </div></div>
 
 <div class="toast" id="toast"></div>
-<script src="/static/pocket/pocket.js?v=7"></script>
+<script src="/static/pocket/pocket.js?v=8"></script>
 </body>
 </html>

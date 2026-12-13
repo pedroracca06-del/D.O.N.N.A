@@ -422,6 +422,7 @@ async def pocket_setup_today():
         **snap,
         **parsed,
         "key": pocket_setup.setup_key(parsed),
+        "ote_key": pocket_setup.setup_key(parsed, "ote"),
         "alerts_available": pocket_setup.push_available(),
         "alert_devices": len(pocket_setup.subscriptions()),
     }
