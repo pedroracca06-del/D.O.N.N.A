@@ -42,6 +42,8 @@ tenMin    = input.float(10.0, "10 AM: first move away from the open (points)", m
 oteOn     = input.bool(true, "OTE setups (a liquidity grab, then a pullback into 0.62-0.79)", group = grpE)
 oteStop   = input.string("Protected spot", "OTE stop", options = ["Protected spot", "Beyond 1 (Aval)"], group = grpE)
 oteDisp   = input.float(2.0, "OTE: the leg must be at least this many 15m ATRs (a clear move, not chop)", minval = 0, step = 0.25, group = grpE)
+ifvDisp   = input.float(1.0, "IFVG: the move off the last hour's high/low must be at least this many 15m ATRs (not chop)", minval = 0, step = 0.25, group = grpE)
+ifvEff    = input.float(0.1, "IFVG: the last hour must lean the trade's way (0 = off, 1 = a straight line)", minval = 0, maxval = 1, step = 0.05, group = grpE)
 grpK = "Kill zones (Pedro 2026-12-12: no setups outside them)"
 kzAsia    = input.session("2000-0000", "Asia", group = grpK)
 kzLon     = input.session("0200-0500", "London", group = grpK)
@@ -314,6 +316,12 @@ f_engine() =>
         gBot.push(high)
         gBull.push(false)
         gBorn.push(bar_index)
+    // clear direction, not chop (Pedro 2026-12-12): measured over the last hour (12 x 5m) on finished 15m ATRs
+    atr15e = request.security(syminfo.tickerid, "15", ta.atr(14)[1], lookahead = barmerge.lookahead_on)
+    lo12 = ta.lowest(low, 12)
+    hi12 = ta.highest(high, 12)
+    move12 = close - close[12]
+    path12 = math.sum(math.abs(close - close[1]), 12)
     int ifDir = 0
     float ifTop = na
     float ifBot = na
@@ -377,6 +385,9 @@ f_engine() =>
     sZB = evZBot
     // one setup at a time: while a setup is LIVE (before its stop or TP1) new signals wait
     canNew = na(evEntry) or evState != 0
+    // IFVG only off a clear move: price has travelled >= ifvDisp x the 15m ATR off the last hour's extreme,
+    // and the last hour leans the trade's way (net move / path >= ifvEff) -- a range that chops both ways fails
+    ifClear = ifDir != 0 and (ifDir == 1 ? close - lo12 : hi12 - close) >= ifvDisp * nz(atr15e) and move12 * ifDir >= ifvEff * path12
     if (tenUp or tenDn) and canNew and (not smtOn or (tenUp ? smtBull : smtBear))
         tenDone := true
         evCode := 1
@@ -385,7 +396,7 @@ f_engine() =>
         evZTop := na
         evZBot := na
         fresh := true
-    else if inWin and ifDir != 0 and canNew and (not smtOn or (ifDir == 1 ? smtBull : smtBear))
+    else if inWin and ifClear and canNew and (not smtOn or (ifDir == 1 ? smtBull : smtBear))
         evCode := 2
         evDir := ifDir
         // protected stop: one tick beyond the inverted gap (Pedro 2026-12-11: under the whole 5m expansion

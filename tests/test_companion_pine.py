@@ -70,7 +70,7 @@ def test_indicator_is_display_only_and_has_every_part():
         assert banned not in src
     # two security calls, both non-repainting: the 4H structure and the setup engine
     # 4H bias, the engine, the SMT pair inside the engine, and the 15m ATR for the OTE chop filter
-    assert src.count('request.security(') == 4
+    assert src.count('request.security(') == 5
     assert '"240", f_htf(htfLen), lookahead = barmerge.lookahead_on' in src
     assert 'engTf, f_engine(), lookahead = barmerge.lookahead_on' in src and '[swId[1], swIdx[1]' in src
     for part in ('o10', 'IFVG', 'swept', '4H BULLISH', 'var table card', 'alertcondition('):
@@ -155,7 +155,7 @@ def test_live_setup_waits_and_finished_setups_stay_faded():
     src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
     # Pedro (2026-12-11): a live setup stays until its stop or TP1; new signals wait
     assert 'canNew = na(evEntry) or evState != 0' in src
-    assert 'if (tenUp or tenDn) and canNew' in src and 'else if inWin and ifDir != 0 and canNew' in src
+    assert 'if (tenUp or tenDn) and canNew' in src and 'else if inWin and ifClear and canNew' in src and 'ifClear = ifDir != 0 and' in src
     # a setup that never reached its stop or TP1 ends the day with no result
     assert 'evState := 4' in src and 'evState == 4 ? "no result"' in src
     # finished setups are not deleted: they fade and carry their result, so past days can be judged
@@ -237,6 +237,9 @@ def test_ote_runs_on_the_chart_timeframe_on_its_own_track():
     assert 'held = dir == 1 ? close > l79 and close <= l5 : close < l79 and close >= l5' in src
     # Pedro 2026-12-12: only inside the kill zones, and only off a clear move, not chop
     assert 'oteWin = f_inKz()' in src and 'rng >= oteDisp * nz(atr15)' in src
+    # IFVG: clear direction, not chop
+    assert 'else if inWin and ifClear and canNew' in src
+    assert '>= ifvDisp * nz(atr15e)' in src and 'move12 * ifDir >= ifvEff * path12' in src
     assert 'kzLon     = input.session("0200-0500"' in src and 'kzNyAm    = input.session("0930-1100"' in src and 'kzNyPm    = input.session("1330-1600"' in src
     # stop never inside the zone; TP1 = the first swing back toward the 0, TP2 = the 0, TP3 = next unswept swing
     assert 'prot = dir == 1 ? math.min(low, l79) : math.max(high, l79)' in src and 'float t2 = B' in src
