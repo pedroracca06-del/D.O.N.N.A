@@ -12,7 +12,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/pocket/icon-192.png">
 <link rel="icon" href="/static/pocket/icon-192.png">
-<link rel="stylesheet" href="/static/pocket/pocket.css?v=5">
+<link rel="stylesheet" href="/static/pocket/pocket.css?v=6">
 </head>
 <body class="boot">
 
@@ -20,13 +20,16 @@
 <section class="screen on" id="s-today">
  <div class="hd"><div><div class="kick">NOVA<i>.</i> · <span id="tDate">—</span></div><div class="h1 big1" id="tGreet">Good evening, <span class="accent">Pedro</span></div></div><span class="pill"><span class="dot" id="tLiveDot"></span><span id="tLive">Live</span></span></div>
  <div class="tgrid">
+ <div class="tcol tcol-a">
  <div class="card setup a-setup" id="tSetup">
   <div class="row"><span class="lbl">Today's setup</span><span class="tag" id="suBias">4H —</span></div>
   <div id="suBody"><div class="empty">Waiting for NOVA Companion…</div></div>
   <div class="sufoot"><span class="mut" id="suSeen">—</span><button class="linkbtn" id="suAlert" hidden>Turn on setup alerts</button></div>
  </div>
+ </div>
  <div class="hero a-hero"><canvas id="cvCore" class="cv"></canvas>
   <div class="ov"><div class="t" id="tThesis">—</div><div class="c" id="tCondition">Loading NOVA's read…</div></div></div>
+ <div class="tcol tcol-b">
  <div id="tEval" class="a-eval"></div>
  <div class="grid2 a-minis">
   <div class="mini"><div class="lbl">Today</div><div class="v" id="tToday">—</div><div class="s" id="tTodaySub">journal</div></div>
@@ -36,6 +39,7 @@
   <div class="line"><span class="mut">Next event</span><span id="tNext">—</span></div>
   <div class="line"><span class="mut">This week</span><span id="tWeek">—</span></div>
   <div class="line"><span class="mut">Macro risk</span><span id="tMacro">—</span></div>
+ </div>
  </div>
  </div>
 </section>
@@ -171,6 +175,6 @@
 </div></div>
 
 <div class="toast" id="toast"></div>
-<script src="/static/pocket/pocket.js?v=5"></script>
+<script src="/static/pocket/pocket.js?v=6"></script>
 </body>
 </html>
