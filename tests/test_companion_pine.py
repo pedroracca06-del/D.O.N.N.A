@@ -210,7 +210,7 @@ def test_nova_keeps_its_own_record_of_every_setup():
     # Pedro 2026-12-11: stopped setups leave the chart but stay in NOVA's record on the card
     assert 'var int recL = 0' in src and 'recR -= 1.0' in src and 'recR += rRR' in src
     assert '"NOVA record on this chart: "' in src
-    assert ' + 1, bgcolor' in src   # one extra card row for the record
+    assert ' + 2, bgcolor' in src   # two extra card rows: NOVA's record and the OTE record
 
 
 def test_setup_drawing_starts_at_the_real_entry():
@@ -231,10 +231,22 @@ def test_ote_setups_are_called_like_ifvg():
     assert 'close > open and close > l79 and close <= l5' in src
     # price beyond 1 breaks the leg; past 0.79 the stop goes beyond 1, otherwise at the protected spot
     assert 'if oDir == 1 ? low < oA : high > oA' in src
-    assert 'stp = oDeep ? oA - oDir * syminfo.mintick : prot - oDir * syminfo.mintick' in src
+    assert 'stp = oDeep or oteStop == "Beyond 1 (Aval)" ? oA - oDir * syminfo.mintick : prot - oDir * syminfo.mintick' in src
     # TP1 = the first opposite swing, TP2 = the 0
     assert 'otT1 := t1' in src and 'otT2 := oB' in src and 'og = array.from(otT1)' in src
     # Asia, London and New York
     assert 'oteWin = (asiaOn and nowM >= 1200) or nowM < 300 or (nowM >= 480 and nowM < 960)' in src
     assert 'alertcondition(newSetup and evCode == 3, "NOVA: new OTE setup"' in src
     assert 'oOT_n = ' in src   # odds from the journal's OTE trades
+
+
+def test_ote_stop_choice_and_aval_filters():
+    # Pedro 2026-12-12: "Sure" to a stop setting (his protected spot / Aval's beyond 1) and tagging Aval's filters
+    src = companion_pine({'as_of': '2026-12-12', 'book': 'PAPER'})
+    assert 'oteStop   = input.string("Protected spot", "OTE stop", options = ["Protected spot", "Beyond 1 (Aval)"]' in src
+    assert 'stp = oDeep or oteStop == "Beyond 1 (Aval)" ? oA - oDir * syminfo.mintick' in src
+    # IFVG entries inside the leg that sit in the OTE zone (their break-even gets run), and with the 4H
+    assert 'oIfv.push(close)' in src and 'otIfz := true' in src and 'evIfz := evCode == 3 and otIfz' in src
+    assert 'evWith := htfB != 0 and evDir == htfB' in src and '"  ·  IFVG BE in zone"' in src
+    # its own record row, with the A+ ones (with the 4H + IFVG break-even in the zone) split out
+    assert '"OTE record: "' in src and 'recAp := evCode == 3 and evWith and evIfz' in src

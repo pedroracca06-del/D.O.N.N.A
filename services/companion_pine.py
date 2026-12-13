@@ -39,6 +39,7 @@ asiaOn    = input.bool(true, "Setups in the Asia session too (20:00-02:00 New Yo
 smtLen    = input.int(1, "SMT swing strength (candles each side, as your SMT indicator)", minval = 1, maxval = 5, group = grpE)
 tenMin    = input.float(10.0, "10 AM: first move away from the open (points)", minval = 0, group = grpE)
 oteOn     = input.bool(true, "OTE setups (sweep, then a rejection in the 0.62-0.79 zone)", group = grpE)
+oteStop   = input.string("Protected spot", "OTE stop", options = ["Protected spot", "Beyond 1 (Aval)"], group = grpE)
 grpD = "Drawing"
 fvgDraw   = input.string("All (like Nephew Sam)", "FVG / iFVG boxes on this chart", options = ["All (like Nephew Sam)", "Off"], group = grpD)
 boxLen    = input.int(20, "Length of boxes (bars)", minval = 3, maxval = 200, group = grpD)
@@ -337,6 +338,10 @@ f_engine() =>
     var bool oOn = false
     var bool oDeep = false
     var array<float> oSw = array.new<float>()
+    // entries of IFVGs taken inside the leg: traders there move to break-even, and the OTE often runs their stops
+    // (Aval's second filter)
+    var array<float> oIfv = array.new<float>()
+    bool otIfz = false
     int otDir = 0
     float otStop = na
     float otTop = na
@@ -353,6 +358,7 @@ f_engine() =>
         oOn := false
         oDeep := false
         oSw.clear()
+        oIfv.clear()
     else if oDir != 0
         if oDir == 1 ? low < oA : high > oA
             // traded beyond 1: the leg is broken
@@ -375,7 +381,7 @@ f_engine() =>
                             edge = oDir == 1 ? gBot.get(j) : gTop.get(j)
                             if (oDir == 1 ? edge < close and edge > oA and edge < prot : edge > close and edge < oA and edge > prot)
                                 prot := edge
-                stp = oDeep ? oA - oDir * syminfo.mintick : prot - oDir * syminfo.mintick
+                stp = oDeep or oteStop == "Beyond 1 (Aval)" ? oA - oDir * syminfo.mintick : prot - oDir * syminfo.mintick
                 // TP1: the first opposite swing past the entry (inside the leg, the swing the leg broke, or a recent
                 // unswept swing), short of the 0; TP2: the 0 itself
                 t1 = oB
@@ -392,6 +398,9 @@ f_engine() =>
                 otBot := math.min(l62, l79)
                 otT1 := t1
                 otT2 := oB
+                for v in oIfv
+                    if v >= math.min(l62, l79) and v <= math.max(l62, l79)
+                        otIfz := true
                 oDir := 0
             else
                 if oDir == 1 ? high > oB : low < oB
@@ -399,6 +408,8 @@ f_engine() =>
                     oDeep := false
                 if not oOn and not na(oRef) and (oDir == 1 ? close > oRef : close < oRef)
                     oOn := true
+    if oDir != 0 and ifDir == oDir
+        oIfv.push(close)
     if not na(oPh)
         oSH := oPh
         if oDir == 1
@@ -443,6 +454,7 @@ f_engine() =>
     var bool evBrk = false
     var int evBrkIdx = -1
     var bool evSmt = false
+    var bool evIfz = false
     bool fresh = false
     float ePx = close
     sCode = evCode
@@ -531,6 +543,7 @@ f_engine() =>
             evBrk := brkDir == -evDir and not na(brkT) and time - brkT <= 3600000
             evBrkIdx := evBrk ? brkIdx : -1
             evSmt := evDir == 1 ? smtBull : smtBear
+            evIfz := evCode == 3 and otIfz
             evT1 := tg.size() > 0 ? tg.get(0) : na
             evT2 := tg.size() > 1 ? tg.get(1) : na
             evT3 := tg.size() > 2 ? tg.get(2) : na
@@ -553,16 +566,18 @@ f_engine() =>
         if (evDir == 1 ? close < evEntry : close > evEntry) or newSess or time - evT >= 21600000
             evState := 3
             evEndT := time
-    [swId[1], swIdx[1], swLvl[1], swExt[1], swFromT[1], swT[1], evCode[1], evDir[1], evT[1], evEntry[1], evStop[1], evT1[1], evT2[1], evT3[1], evZTop[1], evZBot[1], evState[1], evHits[1], evEndT[1], evSwept[1], evBrk[1], evBrkIdx[1], evSmt[1]]
-[swId, swIdx, swLvl, swExt, swFromT, swT, evCode, evDir, evT, evEntry, evStop, evT1, evT2, evT3, evZTop, evZBot, evState, evHits, evEndT, evSwept, evBrk, evBrkIdx, evSmt] = request.security(syminfo.tickerid, engTf, f_engine(), lookahead = barmerge.lookahead_on)
+    [swId[1], swIdx[1], swLvl[1], swExt[1], swFromT[1], swT[1], evCode[1], evDir[1], evT[1], evEntry[1], evStop[1], evT1[1], evT2[1], evT3[1], evZTop[1], evZBot[1], evState[1], evHits[1], evEndT[1], evSwept[1], evBrk[1], evBrkIdx[1], evSmt[1], evIfz[1]]
+[swId, swIdx, swLvl, swExt, swFromT, swT, evCode, evDir, evT, evEntry, evStop, evT1, evT2, evT3, evZTop, evZBot, evState, evHits, evEndT, evSwept, evBrk, evBrkIdx, evSmt, evIfz] = request.security(syminfo.tickerid, engTf, f_engine(), lookahead = barmerge.lookahead_on)
 evName = evCode == 1 ? "10 AM reversal" : evCode == 2 ? "IFVG" : evCode == 3 ? "OTE" : "none yet"
 newSetup = not na(evT) and evT != nz(evT[1])
 newSweep = swId != nz(swId[1]) and swId > 0
 evDay = na(evT) ? na : dayofmonth(evT, tz)
 var bool evAgainst = false
+var bool evWith = false
 brkName = evBrkIdx == 0 ? "PDH" : evBrkIdx == 1 ? "PDL" : evBrkIdx == 8 ? "1H high" : evBrkIdx == 9 ? "1H low" : "major level"
 if newSetup
     evAgainst := htfB != 0 and evDir != htfB
+    evWith := htfB != 0 and evDir == htfB
 riskPts = na(evEntry) ? na : math.abs(evEntry - evStop)
 evRR = riskPts > 0 and not na(evT1) ? math.abs(evT1 - evEntry) / riskPts : na
 engMs = timeframe.in_seconds(engTf) * 1000
@@ -633,6 +648,14 @@ var int recL = 0
 var int recX = 0
 var float recR = 0.0
 var bool recOpen = false
+var int oteW = 0
+var int oteL = 0
+var int oteX = 0
+var float oteR = 0.0
+var int apW = 0
+var int apL = 0
+var bool recOte = false
+var bool recAp = false
 if recOpen and (newSetup or evState == 1 or evState == 3 or evState == 4)
     rS = newSetup ? nz(evState[1]) : evState
     rH = newSetup ? nz(evHits[1]) : evHits
@@ -645,9 +668,18 @@ if recOpen and (newSetup or evState == 1 or evState == 3 or evState == 4)
         recR += rRR
     else
         recX += 1
+    if recOte
+        oteW += rS != 1 and rH > 0 ? 1 : 0
+        oteL += rS == 1 ? 1 : 0
+        oteX += rS != 1 and rH == 0 ? 1 : 0
+        oteR += rS == 1 ? -1.0 : rH > 0 ? rRR : 0.0
+        apW += recAp and rS != 1 and rH > 0 ? 1 : 0
+        apL += recAp and rS == 1 ? 1 : 0
     recOpen := false
 if newSetup
     recOpen := true
+    recOte := evCode == 3
+    recAp := evCode == 3 and evWith and evIfz
 
 var box riskBox = na
 var box rewBox = na
@@ -729,7 +761,7 @@ if newSetup and showSetup
     entLine := line.new(x1, evEntry, x2, evEntry, xloc = xloc.bar_time, color = color.new(#d1d4dc, 0), width = 2)
     entLbl := label.new(x2, evEntry, "entry  " + f_fmt(evEntry), xloc = xloc.bar_time, style = label.style_label_left, color = color.new(#1e222d, 0), textcolor = #ffffff, size = szSub)
     stopLbl := label.new(x2, evStop, "stop  " + f_fmt(evStop), xloc = xloc.bar_time, style = label.style_label_left, color = color.new(#f23645, 0), textcolor = color.white, size = szSub)
-    tagLbl := label.new(x1, evDir == 1 ? math.min(evStop, evEntry) : math.max(evStop, evEntry), evName + (evDir == 1 ? "  long" : "  short") + (evAgainst ? "  ·  against 4H" : "") + (evSmt ? "  ·  SMT" : "") + (evBrk ? "  ·  ⚠ " + brkName + " broke against" : ""), xloc = xloc.bar_time, style = evDir == 1 ? label.style_label_up : label.style_label_down, color = evBrk ? color.new(#7a5a12, 0) : color.new(#1e222d, 0), textcolor = color.white, size = szSub)
+    tagLbl := label.new(x1, evDir == 1 ? math.min(evStop, evEntry) : math.max(evStop, evEntry), evName + (evDir == 1 ? "  long" : "  short") + (evAgainst ? "  ·  against 4H" : "") + (evSmt ? "  ·  SMT" : "") + (evBrk ? "  ·  ⚠ " + brkName + " broke against" : "") + (evCode == 3 and evWith ? "  ·  with 4H" : "") + (evIfz ? "  ·  IFVG BE in zone" : ""), xloc = xloc.bar_time, style = evDir == 1 ? label.style_label_up : label.style_label_down, color = evBrk ? color.new(#7a5a12, 0) : color.new(#1e222d, 0), textcolor = color.white, size = szSub)
     tps = array.from(evT1, evT2, evT3)
     for [i, lvl] in tps
         if not na(lvl)
@@ -743,7 +775,7 @@ if showSetup and not newSetup and evHits != nz(evHits[1])
 
 // ---------- the NOVA card (one place: bias, setup, odds, your stats) ----------
 cardAt = cardPos == "Bottom right" ? position.bottom_right : cardPos == "Top left" ? position.top_left : cardPos == "Bottom left" ? position.bottom_left : position.top_right
-var table card = table.new(cardAt, 4, __CARD_ROWS__ + 1, bgcolor = color.new(cPanel, 0), border_color = color.new(#1c1c1c, 0), border_width = 1, frame_color = color.new(#3a3a3a, 0), frame_width = 1)
+var table card = table.new(cardAt, 4, __CARD_ROWS__ + 2, bgcolor = color.new(cPanel, 0), border_color = color.new(#1c1c1c, 0), border_width = 1, frame_color = color.new(#3a3a3a, 0), frame_width = 1)
 if barstate.islast and showCard
     table.clear(card, 0, 0, 3, 4)
     biasTxt = htfB == 1 ? "4H BULLISH ▲" : htfB == -1 ? "4H BEARISH ▼" : "4H bias not set"
@@ -759,7 +791,7 @@ if barstate.islast and showCard
         table.merge_cells(card, 0, 2, 3, 2)
     else
         stTxt = evState == 0 ? "LIVE" : evState == 1 ? "stopped" : evState == 4 ? "no result" : "hit TP" + str.tostring(math.max(evHits, 1)) + (evState == 3 ? " · done" : "")
-        setTxt = evName + (evDir == 1 ? " long" : " short") + (evSmt ? " SMT" : "") + "  ·  " + str.format_time(entT, "HH:mm", tz) + "  ·  " + stTxt + (evAgainst ? "  ·  against 4H" : "")
+        setTxt = evName + (evDir == 1 ? " long" : " short") + (evSmt ? " SMT" : "") + "  ·  " + str.format_time(entT, "HH:mm", tz) + "  ·  " + stTxt + (evAgainst ? "  ·  against 4H" : "") + (evIfz ? "  ·  IFVG BE" : "")
         setCol = evState == 1 ? cMuted : evState >= 2 ? cGreen : cText
         table.cell(card, 0, 2, setTxt, text_color = setCol, text_size = szMain, text_halign = text.align_left)
         table.merge_cells(card, 0, 2, 3, 2)
@@ -799,6 +831,10 @@ __CARD_STATS__
         recTxt = "NOVA record on this chart: " + (recN == 0 ? "no finished setups yet" : str.tostring(recW) + " ✓   " + str.tostring(recL) + " ✗" + (recX > 0 ? "   " + str.tostring(recX) + " no result" : "") + "  ·  " + str.tostring(math.round(100.0 * recW / math.max(recW + recL, 1))) + "% win  ·  " + (recR >= 0 ? "+" : "") + str.tostring(recR / recN, "#.##") + "R avg")
         table.cell(card, 0, __CARD_ROWS__, recTxt, text_color = recN == 0 ? cMuted : recR >= 0 ? cGreen : cRed, text_size = szSub, text_halign = text.align_left)
         table.merge_cells(card, 0, __CARD_ROWS__, 3, __CARD_ROWS__)
+        oteN = oteW + oteL + oteX
+        oteTxt = "OTE record: " + (oteN == 0 ? "no finished OTEs yet" : str.tostring(oteW) + " ✓   " + str.tostring(oteL) + " ✗" + (oteX > 0 ? "   " + str.tostring(oteX) + " no result" : "") + "  ·  " + str.tostring(math.round(100.0 * oteW / math.max(oteW + oteL, 1))) + "% win  ·  " + (oteR >= 0 ? "+" : "") + str.tostring(oteR / oteN, "#.##") + "R avg") + "   ·   with 4H + IFVG BE: " + str.tostring(apW) + " ✓  " + str.tostring(apL) + " ✗"
+        table.cell(card, 0, __CARD_ROWS__ + 1, oteTxt, text_color = oteN == 0 ? cMuted : oteR >= 0 ? cGreen : cRed, text_size = szSub, text_halign = text.align_left)
+        table.merge_cells(card, 0, __CARD_ROWS__ + 1, 3, __CARD_ROWS__ + 1)
 
 // ---------- notifications (TradingView alerts; nothing trades) ----------
 alertcondition(newSetup and evCode == 1, "NOVA: 10 AM back across the open", "NOVA heads-up: price is back across the 10:00 open. Watch for the 2nd rejection.")
