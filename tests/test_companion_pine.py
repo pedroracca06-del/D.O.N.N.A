@@ -225,17 +225,18 @@ def test_ote_setups_are_called_like_ifvg():
     src = companion_pine({'as_of': '2026-12-12', 'book': 'PAPER'})
     assert 'oteOn     = input.bool(true' in src and 'evCode := 3' in src
     assert 'evCode == 3 ? "OTE"' in src and '"OTE 0.62-0.79"' in src
-    # the sweep is what counts: no minimum leg size and no higher-timeframe array required
-    assert 'oteLeg' not in src and 'f_zones' not in src
-    # entry: a rejection inside 0.62-0.79, entered at the close while still past 0.5
-    assert 'close > open and close > l79 and close <= l5' in src
-    # price beyond 1 breaks the leg; past 0.79 the stop goes beyond 1, otherwise at the protected spot
-    assert 'if oDir == 1 ? low < oA : high > oA' in src
-    assert 'stp = oDeep or oteStop == "Beyond 1 (Aval)" ? oA - oDir * syminfo.mintick : prot - oDir * syminfo.mintick' in src
-    # TP1 = the first opposite swing, TP2 = the 0
-    assert 'otT1 := t1' in src and 'otT2 := oB' in src and 'og = array.from(otT1)' in src
-    # Asia, London and New York
-    assert 'oteWin = (asiaOn and nowM >= 1200) or nowM < 300 or (nowM >= 480 and nowM < 960)' in src
+    # "its the sweep": the 1 takes the low/high of the last hour; no minimum size, no break of structure
+    assert 'oteLook   = input.int(12' in src and 'priorLo = ta.lowest(low, oteLook)[1]' in src
+    assert 'dir == 1 ? low < priorLo : high > priorHi' in src and 'f_zones' not in src and 'oRef' not in src
+    # one leg per direction, reset at the session change; beyond 1 kills it
+    assert 'f_ote(1, newSess' in src and 'f_ote(-1, newSess' in src and 'if not na(A) and (dir == 1 ? low < A : high > A)' in src
+    # entry: into 0.62 and closed back between 0.79 and 0.5, in Asia, London or New York
+    assert 'held = dir == 1 ? close > l79 and close <= l5 : close < l79 and close >= l5' in src
+    assert 'win = (asiaOn and nowM >= 1200) or nowM < 300 or (nowM >= 480 and nowM < 960)' in src
+    # stop: beyond 1 if price went past 0.79, else the protected spot (never inside the zone)
+    assert 'prot = dir == 1 ? math.min(low, l79) : math.max(high, l79)' in src
+    # TP1 = the first swing back toward the 0, TP2 = the 0
+    assert 'og = array.from(otT1)' in src and 'float t2 = B' in src
     assert 'alertcondition(newSetup and evCode == 3, "NOVA: new OTE setup"' in src
     assert 'oOT_n = ' in src   # odds from the journal's OTE trades
 
@@ -244,9 +245,9 @@ def test_ote_stop_choice_and_aval_filters():
     # Pedro 2026-12-12: "Sure" to a stop setting (his protected spot / Aval's beyond 1) and tagging Aval's filters
     src = companion_pine({'as_of': '2026-12-12', 'book': 'PAPER'})
     assert 'oteStop   = input.string("Protected spot", "OTE stop", options = ["Protected spot", "Beyond 1 (Aval)"]' in src
-    assert 'stp = oDeep or oteStop == "Beyond 1 (Aval)" ? oA - oDir * syminfo.mintick' in src
+    assert 'stp := deep or oteStop == "Beyond 1 (Aval)" ? A - dir * syminfo.mintick' in src
     # IFVG entries inside the leg that sit in the OTE zone (their break-even gets run), and with the 4H
-    assert 'oIfv.push(close)' in src and 'otIfz := true' in src and 'evIfz := evCode == 3 and otIfz' in src
+    assert 'ifv.push(close)' in src and 'ifz := true' in src and 'evIfz := evCode == 3 and otIfz' in src
     assert 'evWith := htfB != 0 and evDir == htfB' in src and '"  ·  IFVG BE in zone"' in src
     # its own record row, with the A+ ones (with the 4H + IFVG break-even in the zone) split out
     assert '"OTE record: "' in src and 'recAp := evCode == 3 and evWith and evIfz' in src
