@@ -69,8 +69,7 @@ def test_indicator_is_display_only_and_has_every_part():
     for banned in ('strategy(', 'strategy.entry', 'strategy.order', 'strategy.exit'):
         assert banned not in src
     # two security calls, both non-repainting: the 4H structure and the setup engine
-    # 4H bias, the engine, and inside the engine the SMT pair and the 15m / 30m / 1H arrays for OTE
-    assert src.count('request.security(') == 6
+    assert src.count('request.security(') == 3   # 4H bias, the engine, and the SMT pair inside the engine
     assert '"240", f_htf(htfLen), lookahead = barmerge.lookahead_on' in src
     assert 'engTf, f_engine(), lookahead = barmerge.lookahead_on' in src and '[swId[1], swIdx[1]' in src
     for part in ('o10', 'IFVG', 'swept', '4H BULLISH', 'var table card', 'alertcondition('):
@@ -218,23 +217,24 @@ def test_setup_drawing_starts_at_the_real_entry():
     src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
     # Pedro 2026-12-11: the box starts when the setup could really be taken (bar after the setup candle)
     assert 'x1 = entT' in src and 'str.format_time(entT, "HH:mm", tz)' in src
-    # the bar after the setup candle; an OTE fills at its limit inside its own candle
-    assert 'entT = na(evT) ? na : evCode == 3 ? evT : evT + engMs' in src
+    assert 'entT = na(evT) ? na : evT + engMs' in src
 
 
 def test_ote_setups_are_called_like_ifvg():
-    # Pedro 2026-12-12: "when the ote set up forms warn as well just so we can keep for data"
+    # Pedro 2026-12-12: "when the ote set up forms warn as well just so we can keep for data", then how he trades it
     src = companion_pine({'as_of': '2026-12-12', 'book': 'PAPER'})
     assert 'oteOn     = input.bool(true' in src and 'evCode := 3' in src
     assert 'evCode == 3 ? "OTE"' in src and '"OTE 0.62-0.79"' in src
-    # H-020 rules: 0.62-0.79 zone, limit at 0.705, a 15m/30m/1H FVG or order block, stop 5-60 pts beyond it
-    for part in ('0.705 * rng', '0.62 * rng', '0.79 * rng', '"15", f_zones()', '"30", f_zones()', '"60", f_zones()',
-                 'dist >= 5 and dist <= 60', 'math.min(zB, l79) - syminfo.mintick', 'time - oBT <= 7200000',
-                 'rng >= oteLeg'):
-        assert part in src, part
-    # filled at the limit, not the candle close; the same candle reaching the stop counts as stopped
-    assert 'ePx := otFill' in src and 'evEntry := ePx' in src
-    assert 'if evCode == 3 and (evDir == 1 ? low <= evStop : high >= evStop)' in src
+    # the sweep is what counts: no minimum leg size and no higher-timeframe array required
+    assert 'oteLeg' not in src and 'f_zones' not in src
+    # entry: a rejection inside 0.62-0.79, entered at the close while still past 0.5
+    assert 'close > open and close > l79 and close <= l5' in src
+    # price beyond 1 breaks the leg; past 0.79 the stop goes beyond 1, otherwise at the protected spot
+    assert 'if oDir == 1 ? low < oA : high > oA' in src
+    assert 'stp = oDeep ? oA - oDir * syminfo.mintick : prot - oDir * syminfo.mintick' in src
+    # TP1 = the first opposite swing, TP2 = the 0
+    assert 'otT1 := t1' in src and 'otT2 := oB' in src and 'og = array.from(otT1)' in src
+    # Asia, London and New York
+    assert 'oteWin = (asiaOn and nowM >= 1200) or nowM < 300 or (nowM >= 480 and nowM < 960)' in src
     assert 'alertcondition(newSetup and evCode == 3, "NOVA: new OTE setup"' in src
     assert 'oOT_n = ' in src   # odds from the journal's OTE trades
-

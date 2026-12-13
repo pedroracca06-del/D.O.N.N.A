@@ -4,8 +4,8 @@ Built from Pedro's own setup notes (STRATEGY_SPECS_PEDRO_OWN_WORDS_2026-12-08) a
 his PRIME wheel doc he still uses. One engine runs on a fixed timeframe (5 minutes by default) through
 request.security, so the 1m, 5m and 15m charts all show the same liquidity sweeps, setup, stop and targets
 (Pedro, 2026-12-11: "1 min sells, 5 tells buy, 15 tells you already got SL"). It finds key-level and 1H-swing
-sweeps (taken, then closed back within a few candles), IFVG, 10 AM and OTE setups (OTE added 2026-12-12 so its
-calls are kept for the data, H-020 rules) in the 08:00-11:30 and Asia windows, and
+sweeps (taken, then closed back within a few candles), IFVG and 10 AM setups in the 08:00-11:30 and Asia windows,
+OTE setups as Pedro trades them (2026-12-12, kept for the data) in Asia, London and New York, and
 draws the latest setup like a position tool (entry, protected stop, TP1-TP3 at the nearest liquidity) that
 stays live until the stop or TP1. FVG / iFVG boxes on the chart follow his Nephew_Sam_ settings. One NOVA
 card shows the 4H bias, the setup, his odds and his stats, with values baked in.
@@ -13,7 +13,7 @@ card shows the 4H bias, the setup, his odds and his stats, with values baked in.
 It is an indicator: it draws and can raise TradingView notifications (alertcondition). It never places
 orders and has no strategy calls. Everything it shows is a heads-up for Pedro's own judgment.
 Non-repainting request.security calls ([1] with lookahead_on): the 4-hour structure that sets the HTF bias,
-the setup engine on its fixed timeframe, and inside the engine the SMT pair plus the 15m / 30m / 1H arrays for OTE.
+the setup engine on its fixed timeframe, and the SMT pair inside the engine.
 """
 from __future__ import annotations
 
@@ -38,8 +38,7 @@ rrMin     = input.float(1.0, "Hide setups whose TP1 is under this many R", minva
 asiaOn    = input.bool(true, "Setups in the Asia session too (20:00-02:00 New York)", group = grpE)
 smtLen    = input.int(1, "SMT swing strength (candles each side, as your SMT indicator)", minval = 1, maxval = 5, group = grpE)
 tenMin    = input.float(10.0, "10 AM: first move away from the open (points)", minval = 0, group = grpE)
-oteOn     = input.bool(true, "OTE setups (0.62-0.79 retrace into a 15m/30m/1H FVG or order block)", group = grpE)
-oteLeg    = input.float(30.0, "OTE: minimum leg (points)", minval = 0, group = grpE)
+oteOn     = input.bool(true, "OTE setups (sweep, then a rejection in the 0.62-0.79 zone)", group = grpE)
 grpD = "Drawing"
 fvgDraw   = input.string("All (like Nephew Sam)", "FVG / iFVG boxes on this chart", options = ["All (like Nephew Sam)", "Off"], group = grpD)
 boxLen    = input.int(20, "Length of boxes (bars)", minval = 3, maxval = 200, group = grpD)
@@ -102,89 +101,6 @@ if not na(htfSH)
 if not na(htfSL)
     lastSL4 := htfSL
 biasFlipped = htfB != nz(htfB[1]) and nz(htfB[1]) != 0
-
-// ---------- higher-timeframe arrays for OTE (15m / 30m / 1H; finished candles only) ----------
-// Latest open bullish and bearish FVG (gap >= 2 pts) and order block (the last opposite-colour candle before a
-// close through the latest swing, 2 candles each side). Gone when a candle closes through it, or after 5 days.
-f_zones() =>
-    var float bfT = na
-    var float bfB = na
-    var int bfAt = na
-    var float sfT = na
-    var float sfB = na
-    var int sfAt = na
-    var float boT = na
-    var float boB = na
-    var int boAt = na
-    var float soT = na
-    var float soB = na
-    var int soAt = na
-    var float zSH = na
-    var float zSL = na
-    var float dnH = na
-    var float dnL = na
-    var float upH = na
-    var float upL = na
-    if bar_index > 2 and low > high[2] and low - high[2] >= 2.0
-        bfT := low
-        bfB := high[2]
-        bfAt := time
-    if bar_index > 2 and high < low[2] and low[2] - high >= 2.0
-        sfT := low[2]
-        sfB := high
-        sfAt := time
-    ph = ta.pivothigh(high, 2, 2)
-    pl = ta.pivotlow(low, 2, 2)
-    if not na(ph)
-        zSH := ph
-    if not na(pl)
-        zSL := pl
-    if not na(zSH) and close > zSH
-        if not na(dnH)
-            boT := dnH
-            boB := dnL
-            boAt := time
-        zSH := na
-    if not na(zSL) and close < zSL
-        if not na(upH)
-            soT := upH
-            soB := upL
-            soAt := time
-        zSL := na
-    if close < open
-        dnH := high
-        dnL := low
-    if close > open
-        upH := high
-        upL := low
-    if not na(bfB) and (close < bfB or time - bfAt > 432000000)
-        bfT := na
-        bfB := na
-    if not na(sfT) and (close > sfT or time - sfAt > 432000000)
-        sfT := na
-        sfB := na
-    if not na(boB) and (close < boB or time - boAt > 432000000)
-        boT := na
-        boB := na
-    if not na(soT) and (close > soT or time - soAt > 432000000)
-        soT := na
-        soB := na
-    [bfT[1], bfB[1], boT[1], boB[1], sfT[1], sfB[1], soT[1], soB[1]]
-
-// best array for an OTE zone [zLo, zHi]: overlapping, and the one whose far edge protects best
-// (long: highest bottom; short: lowest top). Returns [top, bottom] or na.
-f_pickZone(int dir, float zLo, float zHi, array<float> tops, array<float> bots) =>
-    float bT = na
-    float bB = na
-    for i = 0 to tops.size() - 1
-        t = tops.get(i)
-        b = bots.get(i)
-        if not na(t) and not na(b) and t >= zLo and b <= zHi
-            better = na(bT) or (dir == 1 ? b > bB : t < bT)
-            if better
-                bT := t
-                bB := b
-    [bT, bB]
 
 // ---------- the engine (runs on engTf; returns only finished candles, so it never repaints) ----------
 // Liquidity levels, in this order: PDH, PDL, Asia H/L, London H/L, yesterday's NY PM H/L, last 1H swing H/L.
@@ -402,74 +318,95 @@ f_engine() =>
                 gBot.remove(j)
                 gBull.remove(j)
                 gBorn.remove(j)
-    // OTE (Pedro's rules, H-020 card, 2026-12-11): a sweep, then a 5m close through the last 5m swing (2 each side)
-    // that stood before it; the leg runs from the sweep extreme to the extreme since (at least oteLeg points).
-    // Limit at 0.705 of the leg inside the 0.62-0.79 zone, which must overlap an open 15m/30m/1H FVG or order block.
-    // Stop one tick beyond that array (never inside the zone), 5-60 pts. A leg is used once. Called for the data.
-    [b15T, b15B, o15T, o15B, s15T, s15B, q15T, q15B] = request.security(syminfo.tickerid, "15", f_zones(), lookahead = barmerge.lookahead_on)
-    [b30T, b30B, o30T, o30B, s30T, s30B, q30T, q30B] = request.security(syminfo.tickerid, "30", f_zones(), lookahead = barmerge.lookahead_on)
-    [b60T, b60B, o60T, o60B, s60T, s60B, q60T, q60B] = request.security(syminfo.tickerid, "60", f_zones(), lookahead = barmerge.lookahead_on)
+    // OTE as Pedro trades it (2026-12-12). The sweep is what counts (no minimum size): a level is swept, then a 5m
+    // candle closes through the last 5m swing (2 each side) that stood before the sweep. 1 = the sweep extreme,
+    // 0 = the extreme since. Entry: a 5m candle that dips into 0.62-0.79 and closes back (a rejection), entered at its
+    // close while still in discount (past 0.5). Price beyond 1 breaks the leg. Stop: beyond 1 if price went past 0.79;
+    // otherwise beyond the protected spot -- the rejection candle, or the leg's FVG under it, whichever is further.
+    // TP1 = the first opposite swing (break-even there), TP2 = the 0, TP3 = the next liquidity past it.
+    // Windows: Asia, London and New York (08:00-16:00).
     oPh = ta.pivothigh(high, 2, 2)
     oPl = ta.pivotlow(low, 2, 2)
     var float oSH = na
     var float oSL = na
     var int oDir = 0
+    var int oIdx = na
     var float oA = na
     var float oB = na
-    var int oBT = na
     var float oRef = na
     var bool oOn = false
+    var bool oDeep = false
+    var array<float> oSw = array.new<float>()
     int otDir = 0
-    float otFill = na
     float otStop = na
     float otTop = na
     float otBot = na
+    float otT1 = na
+    float otT2 = na
+    oteWin = (asiaOn and nowM >= 1200) or nowM < 300 or (nowM >= 480 and nowM < 960)
     if swId != nz(swId[1]) and lastSwDir != 0
         oDir := lastSwDir
+        oIdx := bar_index
         oA := swExt
         oB := lastSwDir == 1 ? high : low
-        oBT := time
         oRef := lastSwDir == 1 ? oSH : oSL
         oOn := false
+        oDeep := false
+        oSw.clear()
     else if oDir != 0
         if oDir == 1 ? low < oA : high > oA
+            // traded beyond 1: the leg is broken
             oDir := 0
         else
             rng = math.abs(oB - oA)
+            l5 = oB - oDir * 0.5 * rng
             l62 = oB - oDir * 0.62 * rng
-            l705 = oB - oDir * 0.705 * rng
             l79 = oB - oDir * 0.79 * rng
-            touched = oDir == 1 ? low <= l705 : high >= l705
-            if oteOn and oOn and rng >= oteLeg and touched and inWin and time - oBT <= 7200000
-                fill = oDir == 1 ? math.min(open, l705) : math.max(open, l705)
-                zLo = math.min(l62, l79)
-                zHi = math.max(l62, l79)
-                tops = oDir == 1 ? array.from(b15T, o15T, b30T, o30T, b60T, o60T) : array.from(s15T, q15T, s30T, q30T, s60T, q60T)
-                bots = oDir == 1 ? array.from(b15B, o15B, b30B, o30B, b60B, o60B) : array.from(s15B, q15B, s30B, q30B, s60B, q60B)
-                [zT, zB] = f_pickZone(oDir, zLo, zHi, tops, bots)
-                if not na(zT)
-                    stp = oDir == 1 ? math.min(zB, l79) - syminfo.mintick : math.max(zT, l79) + syminfo.mintick
-                    dist = math.abs(fill - stp)
-                    if dist >= 5 and dist <= 60
-                        otDir := oDir
-                        otFill := fill
-                        otStop := stp
-                        otTop := zHi
-                        otBot := zLo
-                oDir := 0
-            else if touched and oOn
-                // touched outside the window / too late / too small: the leg is spent
+            inZone = oOn and (oDir == 1 ? low <= l62 : high >= l62)
+            if inZone and (oDir == 1 ? low < l79 : high > l79)
+                oDeep := true
+            rej = inZone and (oDir == 1 ? close > open and close > l79 and close <= l5 : close < open and close < l79 and close >= l5)
+            if rej and oteOn and oteWin
+                // protected stop: the rejection candle, or the leg's own FVG under it if that sits further away
+                prot = oDir == 1 ? low : high
+                if gTop.size() > 0
+                    for j = 0 to gTop.size() - 1
+                        if gBorn.get(j) >= oIdx and gBull.get(j) == (oDir == 1)
+                            edge = oDir == 1 ? gBot.get(j) : gTop.get(j)
+                            if (oDir == 1 ? edge < close and edge > oA and edge < prot : edge > close and edge < oA and edge > prot)
+                                prot := edge
+                stp = oDeep ? oA - oDir * syminfo.mintick : prot - oDir * syminfo.mintick
+                // TP1: the first opposite swing past the entry (inside the leg, the swing the leg broke, or a recent
+                // unswept swing), short of the 0; TP2: the 0 itself
+                t1 = oB
+                cands = oSw.copy()
+                cands.push(oRef)
+                for v in (oDir == 1 ? swHs : swLs)
+                    cands.push(v)
+                for v in cands
+                    if not na(v) and (oDir == 1 ? v > close and v < t1 : v < close and v > t1)
+                        t1 := v
+                otDir := oDir
+                otStop := stp
+                otTop := math.max(l62, l79)
+                otBot := math.min(l62, l79)
+                otT1 := t1
+                otT2 := oB
                 oDir := 0
             else
                 if oDir == 1 ? high > oB : low < oB
                     oB := oDir == 1 ? high : low
-                    oBT := time
+                    oDeep := false
                 if not oOn and not na(oRef) and (oDir == 1 ? close > oRef : close < oRef)
                     oOn := true
     if not na(oPh)
         oSH := oPh
+        if oDir == 1
+            oSw.push(oPh)
     if not na(oPl)
         oSL := oPl
+        if oDir == -1
+            oSw.push(oPl)
     // 10:00 open
     var float o10 = na
     var float upAway = 0.0
@@ -533,13 +470,12 @@ f_engine() =>
         evZBot := ifBot
         fresh := true
     else if otDir != 0 and canNew and (not smtOn or (otDir == 1 ? smtBull : smtBear))
-        // OTE: filled at the limit (0.705), inside this candle -- not at its close
+        // OTE: entered at the close of the rejection candle
         evCode := 3
         evDir := otDir
         evStop := otStop
         evZTop := otTop
         evZBot := otBot
-        ePx := otFill
         fresh := true
     if fresh
         pool = array.from(pdH, pdL, aH, aL, lH, lL, pmH, pmL, sw1H, sw1L)
@@ -567,6 +503,15 @@ f_engine() =>
                 if not dup
                     tg.push(v)
         tg.sort(evDir == 1 ? order.ascending : order.descending)
+        // OTE targets the way Pedro trades it: TP1 = the first opposite swing, TP2 = the 0, then liquidity past it
+        if evCode == 3 and fresh
+            og = array.from(otT1)
+            if otT2 != otT1
+                og.push(otT2)
+            for v in tg
+                if evDir == 1 ? v > og.last() : v < og.last()
+                    og.push(v)
+            tg := og
         // Pedro 2026-12-11: no setup whose TP1 pays less than rrMin x the risk (default 1:1)
         if tg.size() == 0 or math.abs(tg.get(0) - ePx) < rrMin * math.abs(ePx - evStop)
             evCode := sCode
@@ -589,10 +534,6 @@ f_engine() =>
             evT1 := tg.size() > 0 ? tg.get(0) : na
             evT2 := tg.size() > 1 ? tg.get(1) : na
             evT3 := tg.size() > 2 ? tg.get(2) : na
-            // an OTE fills inside its candle: if that candle also reached the stop, the stop wins
-            if evCode == 3 and (evDir == 1 ? low <= evStop : high >= evStop)
-                evState := 1
-                evEndT := time
     else if evState == 0 and not na(evEntry)
         if evDir == 1 ? low <= evStop : high >= evStop
             evState := 1
@@ -625,8 +566,8 @@ if newSetup
 riskPts = na(evEntry) ? na : math.abs(evEntry - evStop)
 evRR = riskPts > 0 and not na(evT1) ? math.abs(evT1 - evEntry) / riskPts : na
 engMs = timeframe.in_seconds(engTf) * 1000
-// entry time: the open after the setup candle closed; an OTE fills at its limit inside the candle itself
-entT = na(evT) ? na : evCode == 3 ? evT : evT + engMs
+// entry time: the open after the setup candle closed
+entT = na(evT) ? na : evT + engMs
 
 // ---------- liquidity sweeps (from the engine, so every timeframe shows the same ones) ----------
 swName = swIdx == 0 ? "PDH" : swIdx == 1 ? "PDL" : swIdx == 2 ? "Asia high" : swIdx == 3 ? "Asia low" : swIdx == 4 ? "London high" : swIdx == 5 ? "London low" : swIdx == 6 ? "NY PM high" : swIdx == 7 ? "NY PM low" : swIdx == 8 ? "1H high" : "1H low"
@@ -862,7 +803,7 @@ __CARD_STATS__
 // ---------- notifications (TradingView alerts; nothing trades) ----------
 alertcondition(newSetup and evCode == 1, "NOVA: 10 AM back across the open", "NOVA heads-up: price is back across the 10:00 open. Watch for the 2nd rejection.")
 alertcondition(newSetup and evCode == 2, "NOVA: new IFVG setup", "NOVA heads-up: a candle closed through a whole FVG in your window.")
-alertcondition(newSetup and evCode == 3, "NOVA: new OTE setup", "NOVA heads-up: price retraced into the 0.62-0.79 OTE zone on a 15m/30m/1H FVG or order block.")
+alertcondition(newSetup and evCode == 3, "NOVA: new OTE setup", "NOVA heads-up: after a sweep, price rejected from the 0.62-0.79 OTE zone.")
 alertcondition(biasFlipped, "NOVA: 4H bias flipped", "NOVA heads-up: the 4-hour structure flipped the HTF bias.")
 alertcondition(keySwept, "NOVA: liquidity swept", "NOVA heads-up: a key level or 1H swing was swept and closed back.")
 '''
