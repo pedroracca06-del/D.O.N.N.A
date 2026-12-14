@@ -61,6 +61,9 @@ cIfvgBull = input.color(color.new(#0b4f44, 75), "iFVG colors (bull / bear)", inl
 cIfvgBear = input.color(color.new(#6e1a24, 75), "", inline = "ifvg", group = grpD)
 showSweep = input.bool(true, "Mark liquidity sweeps", group = grpD)
 showSetup = input.bool(true, "Draw the setup (entry / stop / TP1-TP3, like a position tool)", group = grpD)
+showPast  = input.bool(false, "Keep finished setups on the chart (off = one setup at a time, gone at its stop or TP1)", group = grpD)
+// the newest setup on the chart, any kind (one setup at a time, Pedro 2026-12-14); updated at the end of each bar
+var int focusT = na
 textSize  = input.string("Normal", "Text size", options = ["Small", "Normal", "Large"], group = grpD)
 grpP = "NOVA card"
 showCard   = input.bool(true, "NOVA card", group = grpP)
@@ -537,7 +540,7 @@ var int recL = 0
 var int recX = 0
 var float recR = 0.0
 var bool recOpen = false
-if recOpen and (newSetup or evState == 1 or evState == 3 or evState == 4)
+if recOpen and (newSetup or evState == 1 or evState == 2 or evState == 3 or evState == 4)
     rS = newSetup ? nz(evState[1]) : evState
     rH = newSetup ? nz(evHits[1]) : evHits
     rRR = newSetup ? nz(evRR[1]) : nz(evRR)
@@ -555,97 +558,40 @@ if newSetup
 
 var box riskBox = na
 var box rewBox = na
-var box zoneBox = na
-var line entLine = na
-var array<line> tpLines = array.new<line>()
-var array<label> tpLbls = array.new<label>()
-var label stopLbl = na
-var label entLbl = na
 var label tagLbl = na
 var bool evClosed = true
-// stopped setups leave the chart 30 minutes after the stop (Pedro 2026-12-11); TP hits stay, faded
-type Gone
-    box r
-    box w
-    box z
-    label t
-    int at
-var gone = array.new<Gone>()
-f_tpTxt(int i, float lvl) =>
-    "TP" + str.tostring(i + 1) + "  " + f_fmt(lvl) + (riskPts > 0 ? "  ·  " + str.tostring(math.abs(lvl - evEntry) / riskPts, "#.#") + "R" : "")
-// fade the previous setup when it finishes, or when a new setup starts after its TP1
-fadeNow = showSetup and not evClosed and not na(riskBox) and (newSetup or evState == 1 or evState == 3 or evState == 4)
-if fadeNow
-    fSt = newSetup ? nz(evState[1]) : evState
-    fHits = newSetup ? nz(evHits[1]) : evHits
-    resTxt = fSt == 1 ? "✗ stopped" : fHits > 0 ? "✓ TP" + str.tostring(fHits) : "no result"
-    resCol = fSt == 1 ? #f23645 : fHits > 0 ? #089981 : #5d606b
-    // IFVG / 10 AM position colours (Pedro 2026-12-12: "black and green like mine"); OTE keeps light green / red
-    box.set_bgcolor(riskBox, color.new(#000000, fSt == 1 ? 50 : 65))
-    box.set_border_color(riskBox, color.new(#000000, 45))
-    box.set_bgcolor(rewBox, color.new(#0e6b4f, fHits > 0 ? 45 : 65))
-    box.set_border_color(rewBox, color.new(#0e6b4f, 45))
-    box.set_bgcolor(zoneBox, color.new(#808080, 93))
-    box.set_text_color(zoneBox, color.new(#808080, 60))
-    line.set_color(entLine, color.new(#d1d4dc, 65))
-    for l in tpLines
-        line.set_color(l, color.new(#089981, 70))
-    for lb in tpLbls
-        label.set_color(lb, color.new(#089981, 80))
-        label.set_textcolor(lb, color.new(#ffffff, 35))
-    label.set_color(entLbl, color.new(#1e222d, 55))
-    label.set_textcolor(entLbl, color.new(#ffffff, 35))
-    label.set_color(stopLbl, color.new(#f23645, fSt == 1 ? 45 : 80))
-    label.set_textcolor(stopLbl, color.new(#ffffff, 35))
-    // finished: only the faded boxes and the result tag stay (Pedro: too much on the chart)
-    line.delete(entLine)
-    label.delete(entLbl)
-    label.delete(stopLbl)
-    for l in tpLines
-        line.delete(l)
-    for lb in tpLbls
-        label.delete(lb)
-    label.set_text(tagLbl, label.get_text(tagLbl) + "  ·  " + resTxt)
-    label.set_color(tagLbl, color.new(resCol, 35))
-    if fSt == 1
-        gone.push(Gone.new(riskBox, rewBox, zoneBox, tagLbl, time + 1800000))
+// One setup at a time (Pedro 2026-12-14: "only showing one set up at a time ... either sl or tp hit remove it
+// from the chart, add it to the data chart"): the drawing is two boxes and one label; at the stop or TP1 it leaves
+// the chart and is scored in the card's record. A newer setup replaces it. showPast keeps finished ones, faded.
+f_planLbl(string nm, int d, float e, float s, float t, string extra) =>
+    nm + (d == 1 ? " long" : " short") + extra + "\nentry " + f_fmt(e) + "   stop " + f_fmt(s) + (na(t) ? "" : "   TP " + f_fmt(t))
+finEng = newSetup or evState == 1 or evState == 3 or evState == 4
+hideEng = not showPast and (newSetup or evState != 0 or (not na(focusT) and focusT > evT))
+if showSetup and not evClosed and not na(riskBox) and (hideEng or (showPast and finEng))
+    if showPast
+        fSt = newSetup ? nz(evState[1]) : evState
+        fHits = newSetup ? nz(evHits[1]) : evHits
+        resTxt = fSt == 1 ? "✗ stopped" : fHits > 0 ? "✓ TP" + str.tostring(fHits) : "no result"
+        box.set_bgcolor(riskBox, color.new(#000000, fSt == 1 ? 50 : 65))
+        box.set_border_color(riskBox, color.new(#000000, 45))
+        box.set_bgcolor(rewBox, color.new(#0e6b4f, fHits > 0 ? 45 : 65))
+        box.set_border_color(rewBox, color.new(#0e6b4f, 45))
+        label.set_text(tagLbl, label.get_text(tagLbl) + "\n" + resTxt)
+        label.set_color(tagLbl, color.new(fSt == 1 ? #f23645 : fHits > 0 ? #089981 : #5d606b, 35))
+    else
+        box.delete(riskBox)
+        box.delete(rewBox)
+        label.delete(tagLbl)
     evClosed := true
-if gone.size() > 0
-    for k = gone.size() - 1 to 0
-        g = gone.get(k)
-        if time >= g.at
-            box.delete(g.r)
-            box.delete(g.w)
-            box.delete(g.z)
-            label.delete(g.t)
-            gone.remove(k)
 if newSetup and showSetup
-    // new arrays: the finished setup's lines and labels stay on the chart
-    tpLines := array.new<line>()
-    tpLbls := array.new<label>()
     // starts at the real entry: the open of the bar after the setup candle closed (Pedro 2026-12-11)
     x1 = entT
     // fixed width in chart bars, like a position tool: 30 bars is 30 min on 1m, 2.5 h on 5m
     x2 = evT + posLen * tfMs
-    if not na(evZTop)
-        zoneBox := box.new(evT - 2 * engMs, evZTop, x2, evZBot, xloc = xloc.bar_time, border_color = color.new(#000000, 100), bgcolor = evDir == 1 ? cIfvgBull : cIfvgBear, text = "5m iFVG", text_color = evDir == 1 ? color.new(#089981, 0) : color.new(#f23645, 0), text_size = size.small, text_halign = text.align_left, text_valign = text.align_top)
     riskBox := box.new(x1, evEntry, x2, evStop, xloc = xloc.bar_time, border_color = color.new(#000000, 0), border_width = 2, bgcolor = color.new(#000000, 25))
     rewBox := na(evT1) ? na : box.new(x1, evEntry, x2, evT1, xloc = xloc.bar_time, border_color = color.new(#0e6b4f, 0), border_width = 2, bgcolor = color.new(#0e6b4f, 15))
-    entLine := line.new(x1, evEntry, x2, evEntry, xloc = xloc.bar_time, color = color.new(#d1d4dc, 0), width = 2)
-    // price labels at the entry candle, not 30 bars ahead: a live setup's labels used to sit off the right edge
-    entLbl := label.new(x1, evEntry, "entry  " + f_fmt(evEntry), xloc = xloc.bar_time, style = label.style_label_right, color = color.new(#1e222d, 0), textcolor = #ffffff, size = szSub)
-    stopLbl := label.new(x1, evStop, "stop  " + f_fmt(evStop), xloc = xloc.bar_time, style = label.style_label_right, color = color.new(#f23645, 0), textcolor = color.white, size = szSub)
-    tagLbl := label.new(x1, evDir == 1 ? math.min(evStop, evEntry) : math.max(evStop, evEntry), evName + (evDir == 1 ? "  long" : "  short") + (evAgainst ? "  ·  against 4H" : "") + (evSmt ? "  ·  SMT" : "") + (evBrk ? "  ·  ⚠ " + brkName + " broke against" : ""), xloc = xloc.bar_time, style = evDir == 1 ? label.style_label_up : label.style_label_down, color = evBrk ? color.new(#7a5a12, 0) : color.new(#1e222d, 0), textcolor = color.white, size = szSub)
-    tps = array.from(evT1, evT2, evT3)
-    for [i, lvl] in tps
-        if not na(lvl)
-            tpLines.push(line.new(x1, lvl, x2, lvl, xloc = xloc.bar_time, color = color.new(#089981, i == 0 ? 0 : 30), width = i == 0 ? 2 : 1, style = i == 0 ? line.style_solid : line.style_dashed))
-            tpLbls.push(label.new(x1, lvl, f_tpTxt(i, lvl), xloc = xloc.bar_time, style = label.style_label_right, color = color.new(#089981, i == 0 ? 0 : 45), textcolor = color.white, size = szSub))
+    tagLbl := label.new(x1, evDir == 1 ? math.min(evStop, evEntry) : math.max(evStop, evEntry), f_planLbl(evName, evDir, evEntry, evStop, evT1, (evAgainst ? "  ·  against 4H" : "") + (evSmt ? "  ·  SMT" : "") + (evBrk ? "  ·  ⚠ " + brkName + " broke" : "")), xloc = xloc.bar_time, style = evDir == 1 ? label.style_label_up : label.style_label_down, color = color.new(evDir == 1 ? #089981 : #f23645, 0), textcolor = color.white, size = szSub)
     evClosed := false
-if showSetup and not newSetup and evHits != nz(evHits[1])
-    for [i, lb] in tpLbls
-        if i < evHits
-            label.set_text(lb, "✓ " + f_tpTxt(i, i == 0 ? evT1 : i == 1 ? evT2 : evT3))
 
 // ---------- OTE on this chart's timeframe (Pedro 2026-12-12: "ote works on all time frames ... 1 m - 15min") ----------
 // A candle takes the low (for longs) of the last oteMin minutes: that low is the 1, the high since is the 0. No minimum
@@ -900,9 +846,6 @@ f_ifvLeg(int dir) =>
         sw.push(p2)
     [sig, stp, zT, zB, t1, t2]
 
-f_oteTp(float v, int i, float E, float S) =>
-    "TP" + str.tostring(i) + "  " + f_fmt(v) + "  ·  " + str.tostring(math.abs(v - E) / math.abs(E - S), "#.#") + "R"
-
 // one OTE trade per direction: drawn like the setups above, scored like NOVA's record
 f_oteTrade(int kind, int dir, bool sig, float stp, float zTop, float zBot, float t1, float t2, bool ifz) =>
     var float E = na
@@ -915,14 +858,10 @@ f_oteTrade(int kind, int dir, bool sig, float stp, float zTop, float zBot, float
     var int t0 = na
     var bool w4 = false
     var bool fz = false
+    var bool counted = false
     var box rb = na
     var box wb = na
-    var box zb = na
     var label tg = na
-    var label el = na
-    var label sl = na
-    var array<label> tl = array.new<label>()
-    var int goneAt = na
     var int rW = 0
     var int rL = 0
     var int rX = 0
@@ -931,6 +870,7 @@ f_oteTrade(int kind, int dir, bool sig, float stp, float zTop, float zBot, float
     var int aL = 0
     bool fin = false
     bool took = false
+    bool tp1Now = false
     if sig
         took := math.abs(t1 - close) >= rrMin * math.abs(close - stp) and math.abs(close - stp) > 0
     if not na(E) and (st == 0 or st == 2) and not took
@@ -941,6 +881,7 @@ f_oteTrade(int kind, int dir, bool sig, float stp, float zTop, float zBot, float
             else if dir == 1 ? high >= T1 : low <= T1
                 st := 2
                 hits := 1
+                tp1Now := true
             else if oteNewSess or time - t0 >= 21600000
                 st := 4
                 fin := true
@@ -952,46 +893,43 @@ f_oteTrade(int kind, int dir, bool sig, float stp, float zTop, float zBot, float
             if (dir == 1 ? close < E : close > E) or oteNewSess or time - t0 >= 21600000
                 st := 3
                 fin := true
-        for [i, lb] in tl
-            if i < hits
-                label.set_text(lb, "✓ " + f_oteTp(i == 0 ? T1 : i == 1 ? T2 : T3, i + 1, E, S))
     if took and not na(E) and (st == 0 or st == 2)
-        // a new OTE the same way while the last one is open: the last one ends here
+        // a new setup the same way while the last one is open: the last one ends here
         st := st == 0 ? 4 : 3
         fin := true
-    if fin
-        rr1 = math.abs(T1 - E) / math.abs(E - S)
+    // the record: TP1 hit = a success (+R to TP1) the moment it happens; the stop = -1R; neither in 6 h = no result
+    rr1 = not na(E) and math.abs(E - S) > 0 ? math.abs(T1 - E) / math.abs(E - S) : 0.0
+    if tp1Now
+        rW += 1
+        rR += rr1
+        aW += w4 and fz ? 1 : 0
+        counted := true
+    if fin and not counted
         if st == 1
             rL += 1
             rR -= 1.0
             aL += w4 and fz ? 1 : 0
-        else if hits > 0
-            rW += 1
-            rR += rr1
-            aW += w4 and fz ? 1 : 0
         else
             rX += 1
-        res = st == 1 ? "✗ stopped" : hits > 0 ? "✓ TP" + str.tostring(hits) : "no result"
-        box.set_bgcolor(rb, kind == 1 ? color.new(#000000, st == 1 ? 50 : 65) : color.new(#f23645, st == 1 ? 82 : 92))
-        box.set_border_color(rb, kind == 1 ? color.new(#000000, 45) : color.new(#f23645, 80))
-        box.set_bgcolor(wb, kind == 1 ? color.new(#0e6b4f, hits > 0 ? 45 : 65) : color.new(#089981, hits > 0 ? 82 : 92))
-        box.set_border_color(wb, kind == 1 ? color.new(#0e6b4f, 45) : color.new(#089981, 80))
-        box.set_bgcolor(zb, color.new(#808080, 93))
-        box.set_text_color(zb, color.new(#808080, 60))
-        label.delete(el)
-        label.delete(sl)
-        for lb in tl
-            label.delete(lb)
-        label.set_text(tg, label.get_text(tg) + "  ·  " + res)
-        label.set_color(tg, color.new(st == 1 ? #f23645 : hits > 0 ? #089981 : #5d606b, 35))
-        goneAt := st == 1 ? time + 1800000 : na
-    if not na(goneAt) and (time >= goneAt or took)
-        // stopped OTEs leave the chart after 30 minutes; they stay in the OTE record
-        box.delete(rb)
-        box.delete(wb)
-        box.delete(zb)
-        label.delete(tg)
-        goneAt := na
+        counted := true
+    // one setup at a time: gone at the stop or TP1, or when a newer setup prints (showPast: keep, faded)
+    hideMe = not na(rb) and (showPast ? fin : (fin or tp1Now or (not na(focusT) and t0 < focusT)))
+    if hideMe
+        if showPast
+            res = st == 1 ? "✗ stopped" : hits > 0 ? "✓ TP" + str.tostring(hits) : "no result"
+            box.set_bgcolor(rb, kind == 1 ? color.new(#000000, st == 1 ? 50 : 65) : color.new(#f23645, st == 1 ? 82 : 92))
+            box.set_border_color(rb, kind == 1 ? color.new(#000000, 45) : color.new(#f23645, 80))
+            box.set_bgcolor(wb, kind == 1 ? color.new(#0e6b4f, hits > 0 ? 45 : 65) : color.new(#089981, hits > 0 ? 82 : 92))
+            box.set_border_color(wb, kind == 1 ? color.new(#0e6b4f, 45) : color.new(#089981, 80))
+            label.set_text(tg, label.get_text(tg) + "\n" + res)
+            label.set_color(tg, color.new(st == 1 ? #f23645 : hits > 0 ? #089981 : #5d606b, 35))
+        else
+            box.delete(rb)
+            box.delete(wb)
+            label.delete(tg)
+        rb := na
+        wb := na
+        tg := na
     if took
         E := close
         S := stp
@@ -1007,18 +945,13 @@ f_oteTrade(int kind, int dir, bool sig, float stp, float zTop, float zBot, float
         t0 := time
         w4 := htfB != 0 and htfB == dir
         fz := ifz
-        x1 = time + tfMs
-        x2 = time + posLen * tfMs
-        zb := box.new(time - 2 * tfMs, zTop, x2, zBot, xloc = xloc.bar_time, border_color = color.new(#000000, 100), bgcolor = dir == 1 ? cIfvgBull : cIfvgBear, text = kind == 1 ? "iFVG" : "OTE 0.62-0.79", text_color = dir == 1 ? color.new(#089981, 0) : color.new(#f23645, 0), text_size = size.small, text_halign = text.align_left, text_valign = text.align_top)
-        rb := box.new(x1, E, x2, S, xloc = xloc.bar_time, border_color = kind == 1 ? color.new(#000000, 0) : color.new(#f23645, 40), border_width = kind == 1 ? 2 : 1, bgcolor = kind == 1 ? color.new(#000000, 25) : color.new(#f23645, 78))
-        wb := box.new(x1, E, x2, T1, xloc = xloc.bar_time, border_color = kind == 1 ? color.new(#0e6b4f, 0) : color.new(#089981, 40), border_width = kind == 1 ? 2 : 1, bgcolor = kind == 1 ? color.new(#0e6b4f, 15) : color.new(#089981, 78))
-        el := label.new(x1, E, "entry  " + f_fmt(E), xloc = xloc.bar_time, style = label.style_label_right, color = color.new(#1e222d, 0), textcolor = #ffffff, size = szSub)
-        sl := label.new(x1, S, "stop  " + f_fmt(S), xloc = xloc.bar_time, style = label.style_label_right, color = color.new(#f23645, 0), textcolor = color.white, size = szSub)
-        tl := array.new<label>()
-        for [i, v] in array.from(T1, T2, T3)
-            if not na(v)
-                tl.push(label.new(x1, v, f_oteTp(v, i + 1, E, S), xloc = xloc.bar_time, style = label.style_label_right, color = color.new(#089981, i == 0 ? 0 : 45), textcolor = color.white, size = szSub))
-        tg := label.new(x1, dir == 1 ? math.min(S, E) : math.max(S, E), (kind == 1 ? "IFVG" : "OTE") + (dir == 1 ? "  long" : "  short") + (w4 ? "  ·  with 4H" : htfB != 0 ? "  ·  against 4H" : "") + (fz ? "  ·  IFVG BE in zone" : ""), xloc = xloc.bar_time, style = dir == 1 ? label.style_label_up : label.style_label_down, color = color.new(dir == 1 ? #089981 : #f23645, 0), textcolor = color.white, size = szMain)
+        counted := false
+        if showSetup
+            x1 = time + tfMs
+            x2 = time + posLen * tfMs
+            rb := box.new(x1, E, x2, S, xloc = xloc.bar_time, border_color = kind == 1 ? color.new(#000000, 0) : color.new(#f23645, 40), border_width = kind == 1 ? 2 : 1, bgcolor = kind == 1 ? color.new(#000000, 25) : color.new(#f23645, 70))
+            wb := box.new(x1, E, x2, T1, xloc = xloc.bar_time, border_color = kind == 1 ? color.new(#0e6b4f, 0) : color.new(#089981, 40), border_width = kind == 1 ? 2 : 1, bgcolor = kind == 1 ? color.new(#0e6b4f, 15) : color.new(#089981, 70))
+            tg := label.new(x1, dir == 1 ? math.min(S, E) : math.max(S, E), f_planLbl(kind == 1 ? "IFVG" : "OTE", dir, E, S, T1, (w4 ? "  ·  with 4H" : htfB != 0 ? "  ·  against 4H" : "")), xloc = xloc.bar_time, style = dir == 1 ? label.style_label_up : label.style_label_down, color = color.new(dir == 1 ? #089981 : #f23645, 0), textcolor = color.white, size = szSub)
     [took, E, S, T1, st, hits, t0, w4, fz, rW, rL, rX, rR, aW, aL]
 
 [olSig, olStp, olTop, olBot, olT1, olT2, olIfz] = f_oteLeg(1)
@@ -1041,6 +974,7 @@ ifH = ifUseL ? ilH : isH
 ifT0 = ifUseL ? ilT0 : isT0
 ifW4 = ifUseL ? ilW4 : isW4
 oteNew = olNew or osNew
+focusT := math.max(nz(olT0, 0), nz(osT0, 0), nz(ilT0, 0), nz(isT0, 0), nz(evT, 0))
 oteW = olRW + osRW
 oteL = olRL + osRL
 oteX = olRX + osRX
@@ -1069,32 +1003,34 @@ if barstate.islast and showCard
     table.cell(card, 0, 0, "NOVA", text_color = cAccent, text_size = szMain, text_halign = text.align_left)
     table.cell(card, 1, 0, biasTxt, text_color = htfB == 1 ? cGreen : htfB == -1 ? cRed : cMuted, text_size = szMain, text_halign = text.align_right)
     table.merge_cells(card, 1, 0, 3, 0)
-    table.cell(card, 0, 1, flipTxt + "   ·   10 AM setups read on " + engTf + "m · IFVG + OTE on this chart", text_color = cMuted, text_size = szSub, text_halign = text.align_right)
+    table.cell(card, 0, 1, flipTxt, text_color = cMuted, text_size = szSub, text_halign = text.align_right)
     table.merge_cells(card, 0, 1, 3, 1)
     // the setup row: the latest of NOVA's 10 AM (engine) and the IFVG on this chart
     engToday = evCode != 0 and (evDay == etDay or time - evT < 43200000)
     ifToday = not na(ifT0) and time - ifT0 < 43200000
-    useIf = ifToday and (not engToday or ifT0 >= evT)
-    today = engToday or ifToday
+    oteToday = not na(oteT0) and time - oteT0 < 43200000
+    useOte = oteToday and (not engToday or oteT0 >= evT) and (not ifToday or oteT0 >= ifT0)
+    useIf = not useOte and ifToday and (not engToday or ifT0 >= evT)
+    today = engToday or ifToday or oteToday
     if not today
         table.cell(card, 0, 2, "no setup yet today", text_color = cMuted, text_size = szMain, text_halign = text.align_left)
         table.merge_cells(card, 0, 2, 3, 2)
     else
-        cCode = useIf ? 2 : evCode
-        cDir = useIf ? ifD : evDir
-        cSt = useIf ? ifSt : evState
-        cHits = useIf ? ifH : evHits
-        cE = useIf ? ifE : evEntry
-        cS = useIf ? ifS : evStop
-        cT1 = useIf ? ifT1 : evT1
-        cT0 = useIf ? ifT0 : evT
-        cRR = useIf ? (math.abs(ifE - ifS) > 0 ? math.abs(ifT1 - ifE) / math.abs(ifE - ifS) : na) : evRR
-        cAgainst = useIf ? htfB != 0 and not ifW4 : evAgainst
-        cSmt = useIf ? false : evSmt
-        cBrk = useIf ? false : evBrk
-        cSwept = useIf ? true : evSwept
-        cName = useIf ? "IFVG" : evName
-        cShowT = useIf ? ifT0 + tfMs : entT
+        cCode = useOte ? 3 : useIf ? 2 : evCode
+        cDir = useOte ? oteD : useIf ? ifD : evDir
+        cSt = useOte ? oteSt : useIf ? ifSt : evState
+        cHits = useOte ? oteH : useIf ? ifH : evHits
+        cE = useOte ? oteE : useIf ? ifE : evEntry
+        cS = useOte ? oteS : useIf ? ifS : evStop
+        cT1 = useOte ? oteT1 : useIf ? ifT1 : evT1
+        cT0 = useOte ? oteT0 : useIf ? ifT0 : evT
+        cRR = useOte ? (math.abs(oteE - oteS) > 0 ? math.abs(oteT1 - oteE) / math.abs(oteE - oteS) : na) : useIf ? (math.abs(ifE - ifS) > 0 ? math.abs(ifT1 - ifE) / math.abs(ifE - ifS) : na) : evRR
+        cAgainst = useOte ? htfB != 0 and not oteW4 : useIf ? htfB != 0 and not ifW4 : evAgainst
+        cSmt = useOte or useIf ? false : evSmt
+        cBrk = useOte or useIf ? false : evBrk
+        cSwept = useOte or useIf ? true : evSwept
+        cName = useOte ? "OTE" : useIf ? "IFVG" : evName
+        cShowT = useOte ? oteT0 + tfMs : useIf ? ifT0 + tfMs : entT
         stTxt = cSt == 0 ? "LIVE" : cSt == 1 ? "stopped" : cSt == 4 ? "no result" : "hit TP" + str.tostring(math.max(cHits, 1)) + (cSt == 3 ? " · done" : "")
         setTxt = cName + (cDir == 1 ? " long" : " short") + (cSmt ? " SMT" : "") + "  ·  " + str.format_time(cShowT, "HH:mm", tz) + "  ·  " + stTxt + (cAgainst ? "  ·  against 4H" : "")
         setCol = cSt == 1 ? cMuted : cSt >= 2 and cSt != 4 ? cGreen : cText
@@ -1129,36 +1065,18 @@ if barstate.islast and showCard
             oddsCol = cBrk ? cGold : noData or na(edge) ? cMuted : edge >= 0.05 ? cGreen : edge <= -0.05 ? cRed : cGold
             table.cell(card, 0, 4, oddsTxt, text_color = oddsCol, text_size = szSub, text_halign = text.align_left)
             table.merge_cells(card, 0, 4, 3, 4)
-    if barstate.islast and showCard
-        // OTE on this timeframe: its own two rows (it never takes the setup row above)
-        oteToday = not na(oteT0) and time - oteT0 < 43200000
-        if not oteToday
-            table.cell(card, 0, 5, "OTE · none on this timeframe today", text_color = cMuted, text_size = szSub, text_halign = text.align_left)
-            table.merge_cells(card, 0, 5, 3, 5)
-        else
-            oStTxt = oteSt == 0 ? "LIVE" : oteSt == 1 ? "stopped" : oteSt == 4 ? "no result" : "hit TP" + str.tostring(math.max(oteH, 1)) + (oteSt == 3 ? " · done" : "")
-            oTxt = "OTE" + (oteD == 1 ? " long" : " short") + "  ·  " + str.format_time(oteT0 + tfMs, "HH:mm", tz) + "  ·  " + oStTxt + (oteW4 ? "  ·  with 4H" : htfB != 0 ? "  ·  against 4H" : "") + (oteFz ? "  ·  IFVG BE" : "")
-            table.cell(card, 0, 5, oTxt, text_color = oteSt == 1 ? cMuted : oteSt >= 2 and oteSt != 4 ? cGreen : cText, text_size = szMain, text_halign = text.align_left)
-            table.merge_cells(card, 0, 5, 3, 5)
-            oRR = math.abs(oteT1 - oteE) / math.abs(oteE - oteS)
-            table.cell(card, 0, 6, "entry " + f_fmt(oteE) + "   stop " + f_fmt(oteS) + "   TP1 " + f_fmt(oteT1) + "   " + str.tostring(oRR, "#.#") + "R", text_color = cMuted, text_size = szSub, text_halign = text.align_left)
-            table.merge_cells(card, 0, 6, 3, 6)
 __CARD_STATS__
 
     if barstate.islast and showCard
-        // IFVG (this chart) + 10 AM (engine)
-        nW = recW + ilRW + isRW
-        nL = recL + ilRL + isRL
-        nX = recX + ilRX + isRX
-        nR = recR + ilRR + isRR
+        // every setup: IFVG + OTE (this chart) + 10 AM (engine); scored at TP1 (success) or the stop
+        nW = recW + ilRW + isRW + oteW
+        nL = recL + ilRL + isRL + oteL
+        nX = recX + ilRX + isRX + oteX
+        nR = recR + ilRR + isRR + oteR
         recN = nW + nL + nX
         recTxt = "NOVA record on this chart: " + (recN == 0 ? "no finished setups yet" : str.tostring(nW) + " ✓   " + str.tostring(nL) + " ✗" + (nX > 0 ? "   " + str.tostring(nX) + " no result" : "") + "  ·  " + str.tostring(math.round(100.0 * nW / math.max(nW + nL, 1))) + "% win  ·  " + (nR >= 0 ? "+" : "") + str.tostring(nR / recN, "#.##") + "R avg")
         table.cell(card, 0, __CARD_ROWS__, recTxt, text_color = recN == 0 ? cMuted : nR >= 0 ? cGreen : cRed, text_size = szSub, text_halign = text.align_left)
         table.merge_cells(card, 0, __CARD_ROWS__, 3, __CARD_ROWS__)
-        oteN = oteW + oteL + oteX
-        oteTxt = "OTE record: " + (oteN == 0 ? "no finished OTEs yet" : str.tostring(oteW) + " ✓   " + str.tostring(oteL) + " ✗" + (oteX > 0 ? "   " + str.tostring(oteX) + " no result" : "") + "  ·  " + str.tostring(math.round(100.0 * oteW / math.max(oteW + oteL, 1))) + "% win  ·  " + (oteR >= 0 ? "+" : "") + str.tostring(oteR / oteN, "#.##") + "R avg") + "   ·   with 4H + IFVG BE: " + str.tostring(apW) + " ✓  " + str.tostring(apL) + " ✗"
-        table.cell(card, 0, __CARD_ROWS__ + 1, oteTxt, text_color = oteN == 0 ? cMuted : oteR >= 0 ? cGreen : cRed, text_size = szSub, text_halign = text.align_left)
-        table.merge_cells(card, 0, __CARD_ROWS__ + 1, 3, __CARD_ROWS__ + 1)
 
 // ---------- notifications (TradingView alerts; nothing trades) ----------
 alertcondition(newSetup and evCode == 1, "NOVA: 10 AM back across the open", "NOVA heads-up: price is back across the 10:00 open. Watch for the 2nd rejection.")
