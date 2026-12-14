@@ -345,7 +345,7 @@ def test_hover_tooltips_on_sweeps_and_stopped_setups():
     # Pedro 2026-12-14: "if i hover over it see what set up got sl"
     src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
     assert 'tooltip = swName + " swept  ·  "' in src
-    assert 'label.new(time, kS.get(i), "✗"' in src and '"\\nstopped " + str.format_time(time, "HH:mm", tz)' in src
+    assert 'label.new(time, kS.get(i), f_markTxt("✗"' in src and '"\\nstopped " + str.format_time(time, "HH:mm", tz)' in src
 
 
 def test_one_alert_covers_every_setup():
@@ -357,7 +357,7 @@ def test_winners_leave_a_check_mark_too():
     # Pedro 2026-12-14: the 14:04 IFVG short hit TP1 and vanished; only losers left a mark
     src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
     assert 'if (si == 2 or si == 3) and sxSt.get(i) != 2 and sxSt.get(i) != 3 and showSetup' in src
-    assert 'label.new(time, kT1.get(i), "✓"' in src and '"\\nTP1 hit " + str.format_time(time, "HH:mm", tz)' in src
+    assert 'label.new(time, kT1.get(i), f_markTxt("✓"' in src and '"\\nTP1 hit " + str.format_time(time, "HH:mm", tz)' in src
 
 
 def test_last_setup_stays_until_a_new_one_and_marks_are_readable():
@@ -371,3 +371,6 @@ def test_last_setup_stays_until_a_new_one_and_marks_are_readable():
     # the marks sit on a solid dark chip, full colour
     assert 'color = color.new(#131722, 0), textcolor = color.new(#f23645, 0)' in src
     assert 'color = color.new(#131722, 0), textcolor = color.new(#22c55e, 0)' in src
+    # same label shape as the sweep marks (whose hover works); details can be written on the mark instead
+    assert 'markTxt   = input.string("Hover", "✓ / ✗ marks: details on", options = ["Hover", "The mark itself"]' in src
+    assert 'style = kDir.get(i) == 1 ? label.style_label_up : label.style_label_down, color = color.new(#131722, 0)' in src
