@@ -70,7 +70,7 @@ def test_indicator_is_display_only_and_has_every_part():
         assert banned not in src
     # two security calls, both non-repainting: the 4H structure and the setup engine
     # 4H bias, the engine, the SMT pair inside the engine, and the 15m ATR for the OTE chop filter
-    assert src.count('request.security(') == 4
+    assert src.count('request.security(') == 6
     assert '"240", f_htf(htfLen), lookahead = barmerge.lookahead_on' in src
     assert 'engTf, f_engine(), lookahead = barmerge.lookahead_on' in src and '[swId[1], swIdx[1]' in src
     for part in ('o10', 'IFVG', 'swept', '4H BULLISH', 'var table card', 'alertcondition('):
@@ -203,7 +203,7 @@ def test_under_one_r_setups_hidden_and_stopped_setups_leave():
     assert 'rrMin     = input.float(1.0' in src
     assert 'if tg.size() == 0 or math.abs(tg.get(0) - ePx) < rrMin * math.abs(ePx - evStop)' in src
     # "remove the trades after a while like if they get sl": stopped setups go 30 minutes after the stop
-    assert 'hideEng = not showPast and (newSetup or evState != 0 or (not na(focusT) and focusT > evT))' in src
+    assert 'hideEng = not showPast and (newSetup or evState != 0 or not (focusP == 5 and focusT == evT))' in src
     assert 'focusT' in src
     # the SMT filter is for the shadow bot, off on the chart
     assert 'smtOn     = input.bool(false, "SMT filter (for the shadow bot' in src
@@ -220,7 +220,7 @@ def test_nova_keeps_its_own_record_of_every_setup():
 def test_setup_drawing_starts_at_the_real_entry():
     src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
     # Pedro 2026-12-11: the box starts when the setup could really be taken (bar after the setup candle)
-    assert 'x1 = entT' in src and 'cShowT = useOte ? oteT0 + tfMs : useIf ? ifT0 + tfMs : entT' in src and 'str.format_time(cShowT, "HH:mm", tz)' in src
+    assert 'x1 = entT' in src and 'cShowT = isEng ? entT : selT' in src and 'str.format_time(cShowT, "HH:mm", tz)' in src
     assert 'entT = na(evT) ? na : evT + engMs' in src
 
 
@@ -248,7 +248,7 @@ def test_ote_runs_on_the_chart_timeframe_on_its_own_track():
     # stop never inside the zone; TP1 = the first swing back toward the 0, TP2 = the 0, TP3 = next unswept swing
     assert 'prot = dir == 1 ? math.min(low, l79) : math.max(high, l79)' in src and 'float t2 = B' in src
     # longs and shorts each get their own trade, drawing and record; the card shows the latest
-    assert 'f_oteTrade(0, 1, olSig' in src and 'f_oteTrade(0, -1, osSig' in src
+    assert 'f_oteTrade(0, 5, tagHi, 1, f_isNew(hAT)' in src and 'f_oteTrade(0, 1, tagLo, -1, f_isNew(lBT)' in src
     assert 'CARD_TOP_ROWS' not in src
     assert 'alertcondition(oteNew, "NOVA: new OTE setup"' in src
     # colours: IFVG / 10 AM black and green like Pedro's position tool; OTE light green and red
@@ -263,7 +263,7 @@ def test_ote_stop_choice_and_aval_filters():
     assert 'oteStop   = input.string("Protected spot", "OTE stop", options = ["Protected spot", "Beyond 1 (Aval)"]' in src
     assert 'stp := deep or oteStop == "Beyond 1 (Aval)" ? A - dir * syminfo.mintick' in src
     # IFVG entries inside the leg that sit in the OTE zone (their break-even gets run), and with the 4H
-    assert 'ifv.push(close)' in src and 'ifz := true' in src and 'oteFz = oteUseL ? olFz : osFz' in src
+    assert 'ifv.push(close)' in src and 'ifz := true' in src and 'aZ := olIfz' in src
     assert 'w4 := htfB != 0 and htfB == dir' in src
     # its own record row, with the A+ ones (with the 4H + IFVG break-even in the zone) split out
     assert 'aW += w4 and fz ? 1 : 0' in src
@@ -285,8 +285,8 @@ def test_ifvg_runs_on_the_chart_like_pedros_model():
     # TP1 = the first swing that pays at least rrMin x the risk
     assert 'math.abs(v - close) >= rrMin * rk' in src
     # drawn black and green, its own trades, counted in NOVA's record, shown in the setup row
-    assert 'f_oteTrade(1, 1, ilSig' in src and 'f_oteTrade(1, -1, isSig' in src and 'f_planLbl(kind == 1 ? "IFVG" : "OTE"' in src
-    assert 'nW = recW + ilRW + isRW' in src and 'useIf = not useOte and ifToday and (not engToday or ifT0 >= evT)' in src
+    assert 'f_oteTrade(1, 5, tagHi, 1, f_isNew(hCT)' in src and 'f_oteTrade(1, 1, tagLo, -1, f_isNew(lDT)' in src and 'f_planLbl(kind == 1 ? "IFVG" : "OTE"' in src
+    assert 'cName = cCode == 3 ? "OTE" : cCode == 2 ? "IFVG" : evName' in src
     assert 'alertcondition(ifNew, "NOVA: new IFVG setup"' in src
     # odds line plural fixed
     assert '(n == 1 ? " trade)" : " trades)")' in src
@@ -308,5 +308,23 @@ def test_live_setup_labels_sit_at_the_entry_candle():
     assert 'tg := label.new(x1, dir == 1 ? math.min(S, E) : math.max(S, E), f_planLbl(' in src
     # scored the moment TP1 (success) or the stop is hit; the card shows one setup and one record
     assert 'if tp1Now' in src and 'evState == 2 or evState == 3' in src
-    assert 'nW = recW + ilRW + isRW + oteW' in src and '"OTE record: "' not in src
-    assert 'useOte = oteToday and' in src and 'focusT := math.max(' in src
+    assert 'nW = recW + hOLrW + hOSrW + hILrW + hISrW + lOLrW + lOSrW + lILrW + lISrW' in src and '"OTE record: "' not in src
+    assert 'focusT := fI >= 0 ? kT.get(fI) : na' in src
+
+
+def test_one_answer_on_every_chart_and_5m_wins():
+    # Pedro 2026-12-14: 3m said OTE short, 1m IFVG long, 5m nothing -> "if 1min tf says short and 5min says long
+    # 5m should win". Setups are read on 1m and 5m whatever chart is open; the 5m one wins.
+    src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
+    assert 'tfLo      = input.timeframe("1"' in src and 'tfHi      = input.timeframe("5"' in src
+    assert 'request.security(syminfo.tickerid, tfHi, f_src(), lookahead = barmerge.lookahead_on)' in src
+    assert 'request.security(syminfo.tickerid, tfLo, f_src(), lookahead = barmerge.lookahead_on)' in src
+    # finished source candles only: the held signal is returned one bar back
+    assert '[aT[1], aE[1], aS[1]' in src
+    # a 1m setup against a live 5m one is skipped; a new 5m setup the other way ends an open 1m one
+    assert 'f_oteTrade(0, 1, tagLo, 1, f_isNew(lAT), lAE, lAS, lA1, lA2, lAZ, live5S, new5S)' in src
+    assert 'if sig and not blocked' in src and '(took or cancel) and not na(E)' in src
+    # the chart shows the newest live 5m setup, else the newest live 1m one
+    assert 'kP.get(i) > kP.get(fI)' in src and 'not (focusP == prio and focusT == t0)' in src
+    # the card says which timeframe it came from
+    assert '"  ·  " + cTf' in src
