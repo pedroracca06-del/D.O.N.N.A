@@ -337,3 +337,10 @@ def test_focus_drawing_sits_at_the_setups_own_candle():
     # Pedro 2026-12-14 "why is it not showing": the drawing was placed where the chart noticed the setup
     src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
     assert 'x1 = kT.get(fIdx) + srcMs' in src and 'box.set_right(fRb, math.max(box.get_right(fRb), time + 5 * tfMs))' in src
+
+
+def test_hover_tooltips_on_sweeps_and_stopped_setups():
+    # Pedro 2026-12-14: "if i hover over it see what set up got sl"
+    src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
+    assert 'tooltip = swName + " swept  ·  "' in src
+    assert 'label.new(time, kS.get(i), "✗"' in src and '"\\nstopped " + str.format_time(time, "HH:mm", tz)' in src

@@ -490,7 +490,8 @@ if newSweep and showSweep
     x2 = swT + 6 * engMs
     line.new(x1, swLvl, x2, swLvl, xloc = xloc.bar_time, color = color.new(sc, 10), width = 2, style = line.style_dashed)
     label.new(x2, swLvl, swName + " swept", xloc = xloc.bar_time, style = label.style_label_left, color = color.new(sc, 15), textcolor = color.white, size = szSub)
-    label.new(swFromT, swExt, "✕", xloc = xloc.bar_time, style = swIdx % 2 == 0 ? label.style_label_down : label.style_label_up, color = color.new(#000000, 100), textcolor = sc, size = szSub)
+    // hover (tap on iPad / phone): which level was taken, where and when (Pedro 2026-12-14)
+    label.new(swFromT, swExt, "✕", xloc = xloc.bar_time, style = swIdx % 2 == 0 ? label.style_label_down : label.style_label_up, color = color.new(#000000, 100), textcolor = sc, size = szSub, tooltip = swName + " swept  ·  " + f_fmt(swLvl) + "  ·  " + str.format_time(swFromT, "HH:mm", tz) + (swIdx % 2 == 0 ? "\nprice went above it and closed back below" : "\nprice went below it and closed back above"))
 keySwept = newSweep
 
 // ---------- FVG and inverse FVG boxes on this chart (Nephew_Sam_ rules) ----------
@@ -1033,6 +1034,21 @@ if keyNow != fKey
         fRb := box.new(x1, e, x2, sp, xloc = xloc.bar_time, border_color = ote ? color.new(#f23645, 40) : color.new(#000000, 0), border_width = ote ? 1 : 2, bgcolor = ote ? color.new(#f23645, 70) : color.new(#000000, 25))
         fWb := box.new(x1, e, x2, tp, xloc = xloc.bar_time, border_color = ote ? color.new(#089981, 40) : color.new(#0e6b4f, 0), border_width = ote ? 1 : 2, bgcolor = ote ? color.new(#089981, 70) : color.new(#0e6b4f, 15))
         fTg := label.new(x1, d == 1 ? math.min(sp, e) : math.max(sp, e), f_planLbl(ote ? "OTE" : "IFVG", d, e, sp, tp, "  ·  " + (kP.get(fIdx) == 5 ? tagHi : tagLo) + (f_vs5(fIdx) ? "  ·  ⚠ against " + tagHi : "") + (kW4.get(fIdx) ? "  ·  with 4H" : htfB != 0 ? "  ·  against 4H" : "")), xloc = xloc.bar_time, style = d == 1 ? label.style_label_up : label.style_label_down, color = color.new(d == 1 ? #089981 : #f23645, 0), textcolor = color.white, size = szSub)
+// a stopped setup leaves a small faded ✗ at its stop; hover (tap) shows which setup it was (Pedro 2026-12-14)
+var array<int> sxSt = array.new<int>(9, -9)
+var array<int> sxT = array.new<int>(9, 0)
+for i = 0 to 8
+    ti = kT.get(i)
+    si = kSt.get(i)
+    if not na(ti)
+        if ti != sxT.get(i)
+            sxT.set(i, ti)
+            sxSt.set(i, -9)
+        if si == 1 and sxSt.get(i) != 1 and showSetup
+            nm = kCode.get(i) == 3 ? "OTE" : kCode.get(i) == 2 ? "IFVG" : evName
+            tfx = i == 8 ? engTf + "m" : kP.get(i) == 5 ? tagHi : tagLo
+            label.new(time, kS.get(i), "✗", xloc = xloc.bar_time, style = label.style_label_center, color = color.new(#000000, 100), textcolor = color.new(#f23645, 30), size = size.small, tooltip = nm + (kDir.get(i) == 1 ? " long" : " short") + "  ·  " + tfx + "  ·  called " + str.format_time(ti, "HH:mm", tz) + "\nentry " + f_fmt(kE.get(i)) + "   stop " + f_fmt(kS.get(i)) + "   TP1 " + f_fmt(kT1.get(i)) + "\nstopped " + str.format_time(time, "HH:mm", tz))
+        sxSt.set(i, si)
 // while it is live the boxes reach the current candle
 if fIdx >= 0 and not na(fRb) and keyNow == fKey
     box.set_right(fRb, math.max(box.get_right(fRb), time + 5 * tfMs))
