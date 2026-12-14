@@ -177,6 +177,7 @@ JOURNAL_HTML = '''  <!-- ══════════════════�
           <div class="jst-head-tools">
             <div class="jst-book" role="group" aria-label="Book">
               <button type="button" class="active" data-stats-book="LIVE" aria-pressed="true">Live</button>
+              <button type="button" data-stats-book="EVAL" aria-pressed="false">Eval</button>
               <button type="button" data-stats-book="PAPER" aria-pressed="false">Paper</button>
             </div>
             <button type="button" class="jst-tv-btn" id="jStatsTvBtn">Show on my TradingView chart</button>
@@ -295,7 +296,7 @@ JOURNAL_HTML = '''  <!-- ══════════════════�
       <section class="jn-work-view" id="jWorkView-plans" data-jview-panel="plans">
         <div class="jn-workspace-head"><div><div class="jn-kicker">Before the bell</div><h2>Pre-Market Plans</h2></div><span>Link intent to execution</span></div>
         <form class="jn-entry-form" id="jPlanForm">
-          <div class="jn-form-grid"><label>Date<input id="jPlanDate" type="date" required></label><label>Book<select id="jPlanBook"><option>LIVE</option><option>PAPER</option></select></label><label>Account<input id="jPlanAccount" placeholder="APEX 50K"></label><label>Directional posture<select id="jPlanBias"><option>NEUTRAL</option><option>BULLISH</option><option>BEARISH</option></select></label></div>
+          <div class="jn-form-grid"><label>Date<input id="jPlanDate" type="date" required></label><label>Book<select id="jPlanBook"><option>LIVE</option><option>EVAL</option><option>PAPER</option></select></label><label>Account<input id="jPlanAccount" placeholder="APEX 50K"></label><label>Directional posture<select id="jPlanBias"><option>NEUTRAL</option><option>BULLISH</option><option>BEARISH</option></select></label></div>
           <label>Economic events<textarea id="jPlanEvents" placeholder="Time, event, expected impact"></textarea></label><label>Key levels<textarea id="jPlanLevels" placeholder="PDH/PDL, Asia and London H/L, hourly levels, ORB context"></textarea></label><label>Game plan<textarea id="jPlanGame" placeholder="What must price do before you act?"></textarea></label>
           <div class="jn-form-grid"><label>Invalidation<textarea id="jPlanInvalidation" placeholder="What proves the plan wrong?"></textarea></label><label>Risk limit<input id="jPlanRisk" placeholder="1% / $ amount"></label></div>
           <label class="jn-upload-field" for="jPlanScreenshot"><span class="jn-upload-title">Attach pre-market charts</span><span class="jn-upload-copy" id="jPlanScreenshotName">PNG, JPEG, or WebP &middot; up to 8 MB</span></label><input class="jn-file-input" id="jPlanScreenshot" type="file" accept="image/png,image/jpeg,image/webp">
@@ -367,6 +368,7 @@ JOURNAL_MODALS_HTML = '''  <!-- TRADE DETAIL MODAL -->
         <div class="jq-book">
           <div class="toggle-group jq-book-toggle">
             <button type="button" class="toggle-btn active-live" id="jModeLive" onclick="setTradeMode('LIVE')">Live Trade</button>
+            <button type="button" class="toggle-btn" id="jModeEval" onclick="setTradeMode('EVAL')">Eval</button>
             <button type="button" class="toggle-btn" id="jModePaper" onclick="setTradeMode('PAPER')">Paper Study</button>
           </div>
         </div>

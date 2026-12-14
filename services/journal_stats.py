@@ -32,7 +32,13 @@ BOOTSTRAP_RESAMPLES = 2000
 BOOTSTRAP_SEED = 20261210
 
 CLOSED_OUTCOMES = ('WIN', 'LOSS', 'BREAKEVEN', 'EOD_CLOSE')
-BOOKS = ('LIVE', 'PAPER')
+BOOKS = ('LIVE', 'EVAL', 'PAPER')   # EVAL: prop-firm evaluation accounts (Pedro, 2026-12-14)
+
+
+def book_of(value) -> str:
+    """A trade's book from its trade_mode: LIVE, EVAL or PAPER (anything else counts as LIVE)."""
+    text = str(value or 'LIVE').strip().upper()
+    return text if text in BOOKS else 'LIVE'
 
 CORE_SETUPS = ('POWELL_10AM', 'IFVG', 'OTE')
 SETUP_LABELS = {'POWELL_10AM': '10 AM reversal'}
@@ -148,7 +154,7 @@ def _result(trade: dict) -> str:
 
 
 def _book(trade: dict) -> str:
-    return 'PAPER' if str(trade.get('trade_mode') or 'LIVE').upper() == 'PAPER' else 'LIVE'
+    return book_of(trade.get('trade_mode'))
 
 
 def _minutes(value):
@@ -435,7 +441,7 @@ def closed_trades(trades: list, book: str = 'LIVE') -> list:
 def compute_journal_stats(trades: list, book: str = 'LIVE', today=None) -> dict:
     book = str(book or 'LIVE').upper()
     if book not in BOOKS:
-        raise ValueError('book must be LIVE or PAPER')
+        raise ValueError('book must be LIVE, EVAL or PAPER')
     if today is None:
         as_of = datetime.now(timezone.utc).isoformat(timespec='seconds')
     elif isinstance(today, (date, datetime)):

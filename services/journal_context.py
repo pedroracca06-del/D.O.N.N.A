@@ -52,6 +52,8 @@ def journal_context(trades: list, system: dict | None = None, today: date | None
     rows = [t for t in trades if isinstance(t, dict)]
     live = [t for t in rows if _is_live_closed(t)]
     paper = [t for t in rows if str(t.get('trade_mode') or 'LIVE').upper() == 'PAPER']
+    ev = [t for t in rows if str(t.get('trade_mode') or 'LIVE').upper() == 'EVAL'
+          and str(t.get('outcome') or '').upper() in _CLOSED]
     d = today.isoformat()
     week_start = (today - timedelta(days=today.weekday())).isoformat()
     month = d[:7]
@@ -96,5 +98,9 @@ def journal_context(trades: list, system: dict | None = None, today: date | None
             f'{k} {v[0]} trade(s), {v[1]} win(s), net {_money(v[2])}' for k, v in sorted(setups.items(), key=lambda kv: -kv[1][0])) + '.')
     else:
         lines.append(f'This month ({month}): no closed live trades.')
+    if ev:
+        ev_day = [t for t in ev if on(t) == d]
+        lines.append(f'Eval book (prop-firm evaluation, kept apart from live): today {len(ev_day)} trade(s), {_wl(ev_day)}, '
+                     f'net {_money(sum(map(_pnl, ev_day)))}; all time {len(ev)} closed, net {_money(sum(map(_pnl, ev)))}.')
     lines.append(f'All time: {len(live)} closed live trade(s), net {_money(sum(map(_pnl, live)))}. Paper studies: {len(paper)}.')
     return '\n'.join(lines)

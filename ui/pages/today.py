@@ -234,7 +234,7 @@ TODAY_HTML = '''  <!-- ═══════════════════
             <select id="tdDir"><option value="LONG">Long</option><option value="SHORT">Short</option></select>
           </label>
           <label>Account
-            <select id="tdMode"><option value="LIVE">Live</option><option value="PAPER">Paper</option></select>
+            <select id="tdMode"><option value="LIVE">Live</option><option value="EVAL">Eval</option><option value="PAPER">Paper</option></select>
           </label>
           <label>Entry <input type="number" step="0.25" id="tdEntry"></label>
           <label>Stop <input type="number" step="0.25" id="tdStop"></label>

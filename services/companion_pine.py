@@ -41,7 +41,16 @@ smtLen    = input.int(1, "SMT swing strength (candles each side, as your SMT ind
 tenMin    = input.float(10.0, "10 AM: first move away from the open (points)", minval = 0, group = grpE)
 oteOn     = input.bool(true, "OTE setups (a liquidity grab, then a pullback into 0.62-0.79)", group = grpE)
 oteStop   = input.string("Protected spot", "OTE stop", options = ["Protected spot", "Beyond 1 (Aval)"], group = grpE)
-oteDisp   = input.float(2.0, "OTE: the leg must be at least this many 15m ATRs (a clear move, not chop)", minval = 0, step = 0.25, group = grpE)
+oteDisp   = input.float(1.5, "OTE: the leg must be at least this many 15m ATRs and break the last swing (a clear move, not chop)", minval = 0, step = 0.25, group = grpE)
+tfLo      = input.timeframe("1", "Setups are read on (entry timeframe)", group = grpE)
+tfHi      = input.timeframe("5", "... and on", group = grpE)
+// 2026-12-14 check: with "5m wins" on, a live 5m OTE short hid Thursday's 04:09 and Friday's 03:58 London OTE
+// longs (both 5m shorts lost). Off by default: the newest live setup shows, tagged when it is against a live 5m one.
+hiWins    = input.bool(false, "5m wins: skip 1m setups against a live 5m setup", group = grpE)
+ifvOn     = input.bool(true, "IFVG setups on this chart (sweep, the leg's main FVG closed through, retrace into it)", group = grpE)
+ifvAway   = input.float(2.0, "IFVG: before the retrace, price must move this many gap sizes away", minval = 0, step = 0.5, group = grpE)
+ifvAwayMx = input.float(0.5, "IFVG: ... but never more than this many 15m ATRs (big gaps)", minval = 0, step = 0.1, group = grpE)
+ifvBuf    = input.float(0.15, "IFVG: stop this many 15m ATRs beyond the retrace low / high", minval = 0, step = 0.05, group = grpE)
 grpK = "Kill zones (Pedro 2026-12-12: no setups outside them)"
 kzAsia    = input.session("2000-0000", "Asia", group = grpK)
 kzLon     = input.session("0200-0500", "London", group = grpK)
@@ -53,19 +62,23 @@ fvgDraw   = input.string("All (like Nephew Sam)", "FVG / iFVG boxes on this char
 boxLen    = input.int(20, "Length of boxes (bars)", minval = 3, maxval = 200, group = grpD)
 posLen    = input.int(30, "Length of the setup box (chart bars)", minval = 5, maxval = 300, group = grpD)
 maxBack   = input.int(300, "Max bars back to keep FVGs", minval = 20, maxval = 2000, group = grpD)
-cFvgBull  = input.color(color.new(#089981, 78), "FVG colors (bull / bear)", inline = "fvg", group = grpD)
-cFvgBear  = input.color(color.new(#f23645, 78), "", inline = "fvg", group = grpD)
-cIfvgBull = input.color(color.new(#0b4f44, 55), "iFVG colors (bull / bear)", inline = "ifvg", group = grpD)
-cIfvgBear = input.color(color.new(#6e1a24, 55), "", inline = "ifvg", group = grpD)
+cFvgBull  = input.color(color.new(#089981, 88), "FVG colors (bull / bear)", inline = "fvg", group = grpD)
+cFvgBear  = input.color(color.new(#f23645, 88), "", inline = "fvg", group = grpD)
+cIfvgBull = input.color(color.new(#0b4f44, 75), "iFVG colors (bull / bear)", inline = "ifvg", group = grpD)
+cIfvgBear = input.color(color.new(#6e1a24, 75), "", inline = "ifvg", group = grpD)
 showSweep = input.bool(true, "Mark liquidity sweeps", group = grpD)
 showSetup = input.bool(true, "Draw the setup (entry / stop / TP1-TP3, like a position tool)", group = grpD)
+showPast  = input.bool(false, "Keep finished setups on the chart (off = one setup at a time, gone at its stop or TP1)", group = grpD)
+// the newest setup on the chart, any kind (one setup at a time, Pedro 2026-12-14); updated at the end of each bar
+var int focusT = na
+var int focusP = na
 textSize  = input.string("Normal", "Text size", options = ["Small", "Normal", "Large"], group = grpD)
 grpP = "NOVA card"
 showCard   = input.bool(true, "NOVA card", group = grpP)
-cardPos    = input.string("Top right", "Card position", options = ["Top right", "Bottom right", "Top left", "Bottom left"], group = grpP)
+cardPos    = input.string("Bottom left", "Card position", options = ["Top right", "Bottom right", "Top left", "Bottom left"], group = grpP)
 htfLen     = input.int(3, "4H swing strength (bars each side)", minval = 2, maxval = 10, group = grpP)
 showOdds   = input.bool(true, "Your odds (from your journal)", group = grpP)
-showStats  = input.bool(true, "Your stats", group = grpP)
+showStats  = input.bool(false, "Your stats (also in NOVA Pocket)", group = grpP)
 showStConf = input.bool(false, "Stats: top confluences", group = grpP)
 showStTgt  = input.bool(false, "Stats: targets reached", group = grpP)
 
@@ -377,6 +390,7 @@ f_engine() =>
     sZB = evZBot
     // one setup at a time: while a setup is LIVE (before its stop or TP1) new signals wait
     canNew = na(evEntry) or evState != 0
+    // (IFVG moved to the chart's own timeframe, 2026-12-13 -- see f_ifvLeg; the engine keeps the 10 AM setup)
     if (tenUp or tenDn) and canNew and (not smtOn or (tenUp ? smtBull : smtBear))
         tenDone := true
         evCode := 1
@@ -384,15 +398,6 @@ f_engine() =>
         evStop := tenUp ? o10 - dnAway : o10 + upAway
         evZTop := na
         evZBot := na
-        fresh := true
-    else if inWin and ifDir != 0 and canNew and (not smtOn or (ifDir == 1 ? smtBull : smtBear))
-        evCode := 2
-        evDir := ifDir
-        // protected stop: one tick beyond the inverted gap (Pedro 2026-12-11: under the whole 5m expansion
-        // candle put the stop 157 pts away on a 180-pt candle) -- never placed to make the R:R look better
-        evStop := ifDir == 1 ? ifBot - syminfo.mintick : ifTop + syminfo.mintick
-        evZTop := ifTop
-        evZBot := ifBot
         fresh := true
     if fresh
         pool = array.from(pdH, pdL, aH, aL, lH, lL, pmH, pmL, sw1H, sw1L)
@@ -487,7 +492,8 @@ if newSweep and showSweep
     x2 = swT + 6 * engMs
     line.new(x1, swLvl, x2, swLvl, xloc = xloc.bar_time, color = color.new(sc, 10), width = 2, style = line.style_dashed)
     label.new(x2, swLvl, swName + " swept", xloc = xloc.bar_time, style = label.style_label_left, color = color.new(sc, 15), textcolor = color.white, size = szSub)
-    label.new(swFromT, swExt, "✕", xloc = xloc.bar_time, style = swIdx % 2 == 0 ? label.style_label_down : label.style_label_up, color = color.new(#000000, 100), textcolor = sc, size = szSub)
+    // hover (tap on iPad / phone): which level was taken, where and when (Pedro 2026-12-14)
+    label.new(swFromT, swExt, "✕", xloc = xloc.bar_time, style = swIdx % 2 == 0 ? label.style_label_down : label.style_label_up, color = color.new(#000000, 100), textcolor = sc, size = szSub, tooltip = swName + " swept  ·  " + f_fmt(swLvl) + "  ·  " + str.format_time(swFromT, "HH:mm", tz) + (swIdx % 2 == 0 ? "\nprice went above it and closed back below" : "\nprice went below it and closed back above"))
 keySwept = newSweep
 
 // ---------- FVG and inverse FVG boxes on this chart (Nephew_Sam_ rules) ----------
@@ -543,7 +549,7 @@ var int recL = 0
 var int recX = 0
 var float recR = 0.0
 var bool recOpen = false
-if recOpen and (newSetup or evState == 1 or evState == 3 or evState == 4)
+if recOpen and (newSetup or evState == 1 or evState == 2 or evState == 3 or evState == 4)
     rS = newSetup ? nz(evState[1]) : evState
     rH = newSetup ? nz(evHits[1]) : evHits
     rRR = newSetup ? nz(evRR[1]) : nz(evRR)
@@ -561,96 +567,40 @@ if newSetup
 
 var box riskBox = na
 var box rewBox = na
-var box zoneBox = na
-var line entLine = na
-var array<line> tpLines = array.new<line>()
-var array<label> tpLbls = array.new<label>()
-var label stopLbl = na
-var label entLbl = na
 var label tagLbl = na
 var bool evClosed = true
-// stopped setups leave the chart 30 minutes after the stop (Pedro 2026-12-11); TP hits stay, faded
-type Gone
-    box r
-    box w
-    box z
-    label t
-    int at
-var gone = array.new<Gone>()
-f_tpTxt(int i, float lvl) =>
-    "TP" + str.tostring(i + 1) + "  " + f_fmt(lvl) + (riskPts > 0 ? "  ·  " + str.tostring(math.abs(lvl - evEntry) / riskPts, "#.#") + "R" : "")
-// fade the previous setup when it finishes, or when a new setup starts after its TP1
-fadeNow = showSetup and not evClosed and not na(riskBox) and (newSetup or evState == 1 or evState == 3 or evState == 4)
-if fadeNow
-    fSt = newSetup ? nz(evState[1]) : evState
-    fHits = newSetup ? nz(evHits[1]) : evHits
-    resTxt = fSt == 1 ? "✗ stopped" : fHits > 0 ? "✓ TP" + str.tostring(fHits) : "no result"
-    resCol = fSt == 1 ? #f23645 : fHits > 0 ? #089981 : #5d606b
-    // IFVG / 10 AM position colours (Pedro 2026-12-12: "black and green like mine"); OTE keeps light green / red
-    box.set_bgcolor(riskBox, color.new(#000000, fSt == 1 ? 70 : 85))
-    box.set_border_color(riskBox, color.new(#000000, 75))
-    box.set_bgcolor(rewBox, color.new(#0e6b4f, fHits > 0 ? 70 : 85))
-    box.set_border_color(rewBox, color.new(#0e6b4f, 75))
-    box.set_bgcolor(zoneBox, color.new(#808080, 93))
-    box.set_text_color(zoneBox, color.new(#808080, 60))
-    line.set_color(entLine, color.new(#d1d4dc, 65))
-    for l in tpLines
-        line.set_color(l, color.new(#089981, 70))
-    for lb in tpLbls
-        label.set_color(lb, color.new(#089981, 80))
-        label.set_textcolor(lb, color.new(#ffffff, 35))
-    label.set_color(entLbl, color.new(#1e222d, 55))
-    label.set_textcolor(entLbl, color.new(#ffffff, 35))
-    label.set_color(stopLbl, color.new(#f23645, fSt == 1 ? 45 : 80))
-    label.set_textcolor(stopLbl, color.new(#ffffff, 35))
-    // finished: only the faded boxes and the result tag stay (Pedro: too much on the chart)
-    line.delete(entLine)
-    label.delete(entLbl)
-    label.delete(stopLbl)
-    for l in tpLines
-        line.delete(l)
-    for lb in tpLbls
-        label.delete(lb)
-    label.set_text(tagLbl, label.get_text(tagLbl) + "  ·  " + resTxt)
-    label.set_color(tagLbl, color.new(resCol, 35))
-    if fSt == 1
-        gone.push(Gone.new(riskBox, rewBox, zoneBox, tagLbl, time + 1800000))
+// One setup at a time (Pedro 2026-12-14: "only showing one set up at a time ... either sl or tp hit remove it
+// from the chart, add it to the data chart"): the drawing is two boxes and one label; at the stop or TP1 it leaves
+// the chart and is scored in the card's record. A newer setup replaces it. showPast keeps finished ones, faded.
+f_planLbl(string nm, int d, float e, float s, float t, string extra) =>
+    nm + (d == 1 ? " long" : " short") + extra + "\nentry " + f_fmt(e) + "   stop " + f_fmt(s) + (na(t) ? "" : "   TP " + f_fmt(t))
+finEng = newSetup or evState == 1 or evState == 3 or evState == 4
+hideEng = not showPast and (newSetup or evState != 0 or not (focusP == 5 and focusT == evT))
+if showSetup and not evClosed and not na(riskBox) and (hideEng or (showPast and finEng))
+    if showPast
+        fSt = newSetup ? nz(evState[1]) : evState
+        fHits = newSetup ? nz(evHits[1]) : evHits
+        resTxt = fSt == 1 ? "✗ stopped" : fHits > 0 ? "✓ TP" + str.tostring(fHits) : "no result"
+        box.set_bgcolor(riskBox, color.new(#000000, fSt == 1 ? 50 : 65))
+        box.set_border_color(riskBox, color.new(#000000, 45))
+        box.set_bgcolor(rewBox, color.new(#0e6b4f, fHits > 0 ? 45 : 65))
+        box.set_border_color(rewBox, color.new(#0e6b4f, 45))
+        label.set_text(tagLbl, label.get_text(tagLbl) + "\n" + resTxt)
+        label.set_color(tagLbl, color.new(fSt == 1 ? #f23645 : fHits > 0 ? #089981 : #5d606b, 35))
+    else
+        box.delete(riskBox)
+        box.delete(rewBox)
+        label.delete(tagLbl)
     evClosed := true
-if gone.size() > 0
-    for k = gone.size() - 1 to 0
-        g = gone.get(k)
-        if time >= g.at
-            box.delete(g.r)
-            box.delete(g.w)
-            box.delete(g.z)
-            label.delete(g.t)
-            gone.remove(k)
 if newSetup and showSetup
-    // new arrays: the finished setup's lines and labels stay on the chart
-    tpLines := array.new<line>()
-    tpLbls := array.new<label>()
     // starts at the real entry: the open of the bar after the setup candle closed (Pedro 2026-12-11)
     x1 = entT
     // fixed width in chart bars, like a position tool: 30 bars is 30 min on 1m, 2.5 h on 5m
     x2 = evT + posLen * tfMs
-    if not na(evZTop)
-        zoneBox := box.new(evT - 2 * engMs, evZTop, x2, evZBot, xloc = xloc.bar_time, border_color = color.new(#000000, 100), bgcolor = evDir == 1 ? cIfvgBull : cIfvgBear, text = "5m iFVG", text_color = evDir == 1 ? color.new(#089981, 0) : color.new(#f23645, 0), text_size = size.small, text_halign = text.align_left, text_valign = text.align_top)
-    riskBox := box.new(x1, evEntry, x2, evStop, xloc = xloc.bar_time, border_color = color.new(#000000, 30), bgcolor = color.new(#000000, 55))
-    rewBox := na(evT1) ? na : box.new(x1, evEntry, x2, evT1, xloc = xloc.bar_time, border_color = color.new(#0e6b4f, 20), bgcolor = color.new(#0e6b4f, 45))
-    entLine := line.new(x1, evEntry, x2, evEntry, xloc = xloc.bar_time, color = color.new(#d1d4dc, 0), width = 2)
-    entLbl := label.new(x2, evEntry, "entry  " + f_fmt(evEntry), xloc = xloc.bar_time, style = label.style_label_left, color = color.new(#1e222d, 0), textcolor = #ffffff, size = szSub)
-    stopLbl := label.new(x2, evStop, "stop  " + f_fmt(evStop), xloc = xloc.bar_time, style = label.style_label_left, color = color.new(#f23645, 0), textcolor = color.white, size = szSub)
-    tagLbl := label.new(x1, evDir == 1 ? math.min(evStop, evEntry) : math.max(evStop, evEntry), evName + (evDir == 1 ? "  long" : "  short") + (evAgainst ? "  ·  against 4H" : "") + (evSmt ? "  ·  SMT" : "") + (evBrk ? "  ·  ⚠ " + brkName + " broke against" : ""), xloc = xloc.bar_time, style = evDir == 1 ? label.style_label_up : label.style_label_down, color = evBrk ? color.new(#7a5a12, 0) : color.new(#1e222d, 0), textcolor = color.white, size = szSub)
-    tps = array.from(evT1, evT2, evT3)
-    for [i, lvl] in tps
-        if not na(lvl)
-            tpLines.push(line.new(x1, lvl, x2, lvl, xloc = xloc.bar_time, color = color.new(#089981, i == 0 ? 0 : 30), width = i == 0 ? 2 : 1, style = i == 0 ? line.style_solid : line.style_dashed))
-            tpLbls.push(label.new(x2, lvl, f_tpTxt(i, lvl), xloc = xloc.bar_time, style = label.style_label_left, color = color.new(#089981, i == 0 ? 0 : 45), textcolor = color.white, size = szSub))
+    riskBox := box.new(x1, evEntry, x2, evStop, xloc = xloc.bar_time, border_color = color.new(#000000, 0), border_width = 2, bgcolor = color.new(#000000, 25))
+    rewBox := na(evT1) ? na : box.new(x1, evEntry, x2, evT1, xloc = xloc.bar_time, border_color = color.new(#0e6b4f, 0), border_width = 2, bgcolor = color.new(#0e6b4f, 15))
+    tagLbl := label.new(x1, evDir == 1 ? math.min(evStop, evEntry) : math.max(evStop, evEntry), f_planLbl(evName, evDir, evEntry, evStop, evT1, (evAgainst ? "  ·  against 4H" : "") + (evSmt ? "  ·  SMT" : "") + (evBrk ? "  ·  ⚠ " + brkName + " broke" : "")), xloc = xloc.bar_time, style = evDir == 1 ? label.style_label_up : label.style_label_down, color = color.new(evDir == 1 ? #089981 : #f23645, 0), textcolor = color.white, size = szSub)
     evClosed := false
-if showSetup and not newSetup and evHits != nz(evHits[1])
-    for [i, lb] in tpLbls
-        if i < evHits
-            label.set_text(lb, "✓ " + f_tpTxt(i, i == 0 ? evT1 : i == 1 ? evT2 : evT3))
 
 // ---------- OTE on this chart's timeframe (Pedro 2026-12-12: "ote works on all time frames ... 1 m - 15min") ----------
 // A candle takes the low (for longs) of the last oteMin minutes: that low is the 1, the high since is the 0. No minimum
@@ -696,12 +646,19 @@ f_oteLeg(int dir) =>
     var array<float> fv = array.new<float>()
     var array<float> opp = array.new<float>()
     var array<float> ifv = array.new<float>()
+    // the last 5-each-side swing before the sweep: a clear leg breaks it (Pedro 2026-12-13: "took out swing high", CISD)
+    var float lastSw = na
+    var float brk = na
     bool sig = false
     float stp = na
     float zTop = na
     float zBot = na
     float t1 = na
     bool ifz = false
+    if dir == 1 and not na(oPh5)
+        lastSw := oPh5
+    if dir == -1 and not na(oPl5)
+        lastSw := oPl5
     ph = ta.pivothigh(high, 2, 2)
     pl = ta.pivotlow(low, 2, 2)
     priorLo = ta.lowest(low, oteBars)[1]
@@ -721,7 +678,8 @@ f_oteLeg(int dir) =>
         if iz and (dir == 1 ? low < l79 : high > l79)
             deep := true
         held = dir == 1 ? close > l79 and close <= l5 : close < l79 and close >= l5
-        if oteOn and iz and held and oteWin and rng >= oteDisp * nz(atr15)
+        mss = not na(brk) and (dir == 1 ? B > brk : B < brk)
+        if oteOn and iz and held and oteWin and rng >= oteDisp * nz(atr15) and mss
             prot = dir == 1 ? math.min(low, l79) : math.max(high, l79)
             for v in fv
                 if dir == 1 ? v < prot and v > A : v > prot and v < A
@@ -743,12 +701,17 @@ f_oteLeg(int dir) =>
     float t2 = B
     if sig
         A := na
-    // a new leg: this candle takes the low (high) of the last oteMin minutes
-    if na(A) and not sig and not na(priorLo) and (dir == 1 ? low < priorLo : high > priorHi)
+    // a new leg: this candle takes the low (high) of the last oteMin minutes. A leg whose sweep is more than
+    // 3 x oteMin old gives way to a fresh sweep (2026-12-13: an old Asia leg was hiding Thursday's London OTE)
+    newGrab = not na(priorLo) and (dir == 1 ? low < priorLo : high > priorHi)
+    if not na(A) and not sig and newGrab and bar_index - idx > 3 * oteBars
+        A := na
+    if na(A) and not sig and newGrab
         A := dir == 1 ? low : high
         B := dir == 1 ? high : low
         deep := false
         idx := bar_index
+        brk := not na(lastSw) and (dir == 1 ? lastSw > A : lastSw < A) ? lastSw : na
         sw.clear()
         fv.clear()
         opp.clear()
@@ -775,39 +738,148 @@ f_oteLeg(int dir) =>
                 sw.push(pl)
     [sig, stp, zTop, zBot, t1, t2, ifz]
 
-f_oteTp(float v, int i, float E, float S) =>
-    "TP" + str.tostring(i) + "  " + f_fmt(v) + "  ·  " + str.tostring(math.abs(v - E) / math.abs(E - S), "#.#") + "R"
+// ---------- IFVG on this chart's timeframe (Pedro 2026-12-13, his screenshots + DodgysDD's inversion model) ----------
+// 1. a sweep: a candle takes the low (high) of the last oteMin minutes;
+// 2. the leg into that sweep (from the last 5-each-side swing) has its main FVG -- the largest one still open;
+// 3. a candle body closes back through that FVG (the inversion);
+// 4. price moves away (ifvAway x the gap), comes back into the gap and a candle rejects it (closes back out, in the
+//    trade's direction) -- that close is the entry. Stop: beyond the retrace's low (high). TP1: the first swing that
+//    pays at least rrMin x the risk -- usually the high made after the inversion; TP2: where the leg started.
+// Only inside the kill zones. A new sweep the same way starts over; price beyond the sweep kills the setup.
+f_ifvLeg(int dir) =>
+    var array<float> gT = array.new<float>()
+    var array<float> gB = array.new<float>()
+    var array<int> gI = array.new<int>()
+    var array<float> sw = array.new<float>()
+    var float A = na
+    var int aBar = na
+    var float dT = na
+    var float dB = na
+    var bool armed = false
+    var float far = na
+    var float ext = na
+    var float legX = na
+    var float pv = na
+    var int pvBar = na
+    bool sig = false
+    float stp = na
+    float t1 = na
+    float t2 = na
+    float zT = na
+    float zB = na
+    if dir == 1 and not na(oPh5)
+        pv := oPh5
+        pvBar := bar_index - 5
+    if dir == -1 and not na(oPl5)
+        pv := oPl5
+        pvBar := bar_index - 5
+    p2h = ta.pivothigh(high, 2, 2)
+    p2l = ta.pivotlow(low, 2, 2)
+    lo1 = ta.lowest(low, oteBars)[1]
+    hi1 = ta.highest(high, oteBars)[1]
+    hiW = ta.highest(high, oteBars + 1)
+    loW = ta.lowest(low, oteBars + 1)
+    p2 = dir == 1 ? p2h : p2l
+    priorX = dir == 1 ? lo1 : hi1
+    winX = dir == 1 ? hiW : loW
+    // opposite gaps (bearish FVGs for a long): the gaps that delivered price into the sweep
+    if dir == 1 and bar_index > 2 and high < low[2] and low[2] - high >= fvgMin
+        gT.push(low[2])
+        gB.push(high)
+        gI.push(bar_index)
+    if dir == -1 and bar_index > 2 and low > high[2] and low - high[2] >= fvgMin
+        gT.push(low)
+        gB.push(high[2])
+        gI.push(bar_index)
+    if gT.size() > 0
+        for j = gT.size() - 1 to 0
+            if (dir == 1 ? close > gT.get(j) : close < gB.get(j)) or bar_index - gI.get(j) > 600
+                gT.remove(j)
+                gB.remove(j)
+                gI.remove(j)
+    while gT.size() > 200
+        gT.shift()
+        gB.shift()
+        gI.shift()
+    if oteNewSess
+        A := na
+    if not na(A) and (dir == 1 ? low < A : high > A)
+        A := na
+    if not na(A) and bar_index - aBar > 2 * oteBars
+        A := na
+    if not na(A) and not na(dT)
+        if not armed
+            if bar_index > aBar and (dir == 1 ? close > dT : close < dB)
+                armed := true
+                far := dir == 1 ? high : low
+                ext := dir == 1 ? low : high
+        else
+            ext := dir == 1 ? math.min(ext, low) : math.max(ext, high)
+            // big gaps: 2 x a 110-pt gap is never reached, so "away" is capped at ifvAwayMx x the 15m ATR (2026-12-14)
+            awayD = math.min(ifvAway * (dT - dB), ifvAwayMx * nz(atr15, 1e9))
+            away = dir == 1 ? far >= dT + awayD : far <= dB - awayD
+            touch = away and (dir == 1 ? low <= dT : high >= dB)
+            rej = dir == 1 ? close >= dB and close > open : close <= dT and close < open
+            if ifvOn and touch and rej and oteWin
+                // a little room under the retrace low, like Pedro's stops (Asia 21:07: his 25,730 vs 25,741.75)
+                stp := ext - dir * (syminfo.mintick + ifvBuf * nz(atr15))
+                rk = math.abs(close - stp)
+                for v in sw
+                    if (dir == 1 ? v > close : v < close) and math.abs(v - close) >= rrMin * rk and (na(t1) or (dir == 1 ? v < t1 : v > t1))
+                        t1 := v
+                for v in array.from(far, legX)
+                    if not na(v) and (dir == 1 ? v > close : v < close) and math.abs(v - close) >= rrMin * rk and (na(t1) or (dir == 1 ? v < t1 : v > t1))
+                        t1 := v
+                t2 := not na(t1) and not na(legX) and (dir == 1 ? legX > t1 : legX < t1) ? legX : na
+                zT := dT
+                zB := dB
+                sig := true
+            far := dir == 1 ? math.max(far, high) : math.min(far, low)
+    if sig
+        A := na
+    if not sig and not na(priorX) and (dir == 1 ? low < priorX : high > priorX)
+        A := dir == 1 ? low : high
+        aBar := bar_index
+        armed := false
+        sw.clear()
+        usePv = not na(pvBar) and bar_index - pvBar <= 3 * oteBars and (dir == 1 ? pv > A : pv < A)
+        startBar = usePv ? pvBar : bar_index - oteBars
+        legX := usePv ? pv : winX
+        dT := na
+        dB := na
+        float best = 0.0
+        if gT.size() > 0
+            for j = 0 to gT.size() - 1
+                if gI.get(j) >= startBar and (dir == 1 ? gB.get(j) > A : gT.get(j) < A) and gT.get(j) - gB.get(j) > best
+                    best := gT.get(j) - gB.get(j)
+                    dT := gT.get(j)
+                    dB := gB.get(j)
+    if not na(A) and not na(p2) and bar_index - 2 >= aBar + 2
+        sw.push(p2)
+    [sig, stp, zT, zB, t1, t2]
 
 // one OTE trade per direction: drawn like the setups above, scored like NOVA's record
-f_oteTrade(int dir, bool sig, float stp, float zTop, float zBot, float t1, float t2, bool ifz) =>
+// one trade per kind and side, tracked on its own timeframe's candles (so every chart scores it the same way)
+f_trk(int dir, bool sig, float stp, float t1, float t2, bool ifz, bool blocked, bool cancel) =>
     var float E = na
     var float S = na
     var float T1 = na
     var float T2 = na
-    var float T3 = na
     var int st = -1
     var int hits = 0
     var int t0 = na
     var bool w4 = false
     var bool fz = false
-    var box rb = na
-    var box wb = na
-    var box zb = na
-    var label tg = na
-    var label el = na
-    var label sl = na
-    var array<label> tl = array.new<label>()
-    var int goneAt = na
+    var bool counted = false
     var int rW = 0
     var int rL = 0
     var int rX = 0
     var float rR = 0.0
-    var int aW = 0
-    var int aL = 0
     bool fin = false
     bool took = false
-    if sig
-        took := math.abs(t1 - close) >= rrMin * math.abs(close - stp) and math.abs(close - stp) > 0
+    bool tp1Now = false
+    if sig and not blocked
+        took := not na(t1) and math.abs(t1 - close) >= rrMin * math.abs(close - stp) and math.abs(close - stp) > 0
     if not na(E) and (st == 0 or st == 2) and not took
         if st == 0
             if dir == 1 ? low <= S : high >= S
@@ -816,108 +888,183 @@ f_oteTrade(int dir, bool sig, float stp, float zTop, float zBot, float t1, float
             else if dir == 1 ? high >= T1 : low <= T1
                 st := 2
                 hits := 1
+                tp1Now := true
             else if oteNewSess or time - t0 >= 21600000
                 st := 4
                 fin := true
         if st == 2
             if hits == 1 and not na(T2) and (dir == 1 ? high >= T2 : low <= T2)
                 hits := 2
-            if hits == 2 and not na(T3) and (dir == 1 ? high >= T3 : low <= T3)
-                hits := 3
             if (dir == 1 ? close < E : close > E) or oteNewSess or time - t0 >= 21600000
                 st := 3
                 fin := true
-        for [i, lb] in tl
-            if i < hits
-                label.set_text(lb, "✓ " + f_oteTp(i == 0 ? T1 : i == 1 ? T2 : T3, i + 1, E, S))
-    if took and not na(E) and (st == 0 or st == 2)
-        // a new OTE the same way while the last one is open: the last one ends here
+    if (took or cancel) and not na(E) and (st == 0 or st == 2) and not fin
+        // a new setup the same way while the last one is open, or the higher timeframe called the other way
         st := st == 0 ? 4 : 3
         fin := true
-    if fin
-        rr1 = math.abs(T1 - E) / math.abs(E - S)
+    // scored the moment TP1 is hit (a success, +R to TP1) or the stop (-1R); neither in 6 h = no result
+    rr1 = not na(E) and math.abs(E - S) > 0 ? math.abs(T1 - E) / math.abs(E - S) : 0.0
+    if tp1Now
+        rW += 1
+        rR += rr1
+        counted := true
+    if fin and not counted
         if st == 1
             rL += 1
             rR -= 1.0
-            aL += w4 and fz ? 1 : 0
-        else if hits > 0
-            rW += 1
-            rR += rr1
-            aW += w4 and fz ? 1 : 0
         else
             rX += 1
-        res = st == 1 ? "✗ stopped" : hits > 0 ? "✓ TP" + str.tostring(hits) : "no result"
-        box.set_bgcolor(rb, color.new(#f23645, st == 1 ? 82 : 92))
-        box.set_border_color(rb, color.new(#f23645, 80))
-        box.set_bgcolor(wb, color.new(#089981, hits > 0 ? 82 : 92))
-        box.set_border_color(wb, color.new(#089981, 80))
-        box.set_bgcolor(zb, color.new(#808080, 93))
-        box.set_text_color(zb, color.new(#808080, 60))
-        label.delete(el)
-        label.delete(sl)
-        for lb in tl
-            label.delete(lb)
-        label.set_text(tg, label.get_text(tg) + "  ·  " + res)
-        label.set_color(tg, color.new(st == 1 ? #f23645 : hits > 0 ? #089981 : #5d606b, 35))
-        goneAt := st == 1 ? time + 1800000 : na
-    if not na(goneAt) and (time >= goneAt or took)
-        // stopped OTEs leave the chart after 30 minutes; they stay in the OTE record
-        box.delete(rb)
-        box.delete(wb)
-        box.delete(zb)
-        label.delete(tg)
-        goneAt := na
+        counted := true
     if took
         E := close
         S := stp
         T1 := t1
         T2 := t2 != t1 ? t2 : na
-        T3 := na
-        pool = dir == 1 ? oHs : oLs
-        for v in pool
-            if dir == 1 ? v > nz(T2, T1) and (na(T3) or v < T3) : v < nz(T2, T1) and (na(T3) or v > T3)
-                T3 := v
         st := 0
         hits := 0
         t0 := time
         w4 := htfB != 0 and htfB == dir
         fz := ifz
-        x1 = time + tfMs
-        x2 = time + posLen * tfMs
-        zb := box.new(time - 2 * tfMs, zTop, x2, zBot, xloc = xloc.bar_time, border_color = color.new(#000000, 100), bgcolor = dir == 1 ? cIfvgBull : cIfvgBear, text = "OTE 0.62-0.79", text_color = dir == 1 ? color.new(#089981, 0) : color.new(#f23645, 0), text_size = size.small, text_halign = text.align_left, text_valign = text.align_top)
-        rb := box.new(x1, E, x2, S, xloc = xloc.bar_time, border_color = color.new(#f23645, 40), bgcolor = color.new(#f23645, 78))
-        wb := box.new(x1, E, x2, T1, xloc = xloc.bar_time, border_color = color.new(#089981, 40), bgcolor = color.new(#089981, 78))
-        el := label.new(x2, E, "entry  " + f_fmt(E), xloc = xloc.bar_time, style = label.style_label_left, color = color.new(#1e222d, 0), textcolor = #ffffff, size = szSub)
-        sl := label.new(x2, S, "stop  " + f_fmt(S), xloc = xloc.bar_time, style = label.style_label_left, color = color.new(#f23645, 0), textcolor = color.white, size = szSub)
-        tl := array.new<label>()
-        for [i, v] in array.from(T1, T2, T3)
-            if not na(v)
-                tl.push(label.new(x2, v, f_oteTp(v, i + 1, E, S), xloc = xloc.bar_time, style = label.style_label_left, color = color.new(#089981, i == 0 ? 0 : 45), textcolor = color.white, size = szSub))
-        tg := label.new(x1, dir == 1 ? math.min(S, E) : math.max(S, E), "OTE" + (dir == 1 ? "  long" : "  short") + (w4 ? "  ·  with 4H" : htfB != 0 ? "  ·  against 4H" : "") + (fz ? "  ·  IFVG BE in zone" : ""), xloc = xloc.bar_time, style = dir == 1 ? label.style_label_up : label.style_label_down, color = color.new(#1e222d, 0), textcolor = color.white, size = szSub)
-    [took, E, S, T1, st, hits, t0, w4, fz, rW, rL, rX, rR, aW, aL]
+        counted := false
+    [st, hits, t0, E, S, T1, w4, fz, rW, rL, rX, rR]
 
-[olSig, olStp, olTop, olBot, olT1, olT2, olIfz] = f_oteLeg(1)
-[osSig, osStp, osTop, osBot, osT1, osT2, osIfz] = f_oteLeg(-1)
-[olNew, olE, olS, olT, olSt, olH, olT0, olW4, olFz, olRW, olRL, olRX, olRR, olAW, olAL] = f_oteTrade(1, olSig, olStp, olTop, olBot, olT1, olT2, olIfz)
-[osNew, osE, osS, osT, osSt, osH, osT0, osW4, osFz, osRW, osRL, osRX, osRR, osAW, osAL] = f_oteTrade(-1, osSig, osStp, osTop, osBot, osT1, osT2, osIfz)
-oteNew = olNew or osNew
-oteW = olRW + osRW
-oteL = olRL + osRL
-oteX = olRX + osRX
-oteR = olRR + osRR
-apW = olAW + osAW
-apL = olAL + osAL
-// the OTE shown on the card: the most recent one, long or short
-oteUseL = not na(olT0) and (na(osT0) or olT0 >= osT0)
-oteD = oteUseL ? 1 : -1
-oteE = oteUseL ? olE : osE
-oteS = oteUseL ? olS : osS
-oteT1 = oteUseL ? olT : osT
-oteSt = oteUseL ? olSt : osSt
-oteH = oteUseL ? olH : osH
-oteT0 = oteUseL ? olT0 : osT0
-oteW4 = oteUseL ? olW4 : osW4
-oteFz = oteUseL ? olFz : osFz
+// all four (OTE long / short, IFVG long / short) on one timeframe; bL / bS block new longs / shorts,
+// cL / cS end open ones (the higher timeframe's say). Returned one candle back: finished candles only.
+f_core(bool bL, bool bS, bool cL, bool cS) =>
+    [olSig, olStp, olTop, olBot, olT1, olT2, olIfz] = f_oteLeg(1)
+    [osSig, osStp, osTop, osBot, osT1, osT2, osIfz] = f_oteLeg(-1)
+    [ilSig, ilStp, ilTop, ilBot, ilT1, ilT2] = f_ifvLeg(1)
+    [isSig, isStp, isTop, isBot, isT1, isT2] = f_ifvLeg(-1)
+    [aSt, aH, aT0, aE, aS, aT1, aW4, aFz, aRW, aRL, aRX, aRR] = f_trk(1, olSig, olStp, olT1, olT2, olIfz, bL, cL)
+    [bSt, bH, bT0, bE, bS2, bT1, bW4, bFz, bRW, bRL, bRX, bRR] = f_trk(-1, osSig, osStp, osT1, osT2, osIfz, bS, cS)
+    [cSt, cH, cT0, cE, cS2, cT1, cW4, cFz, cRW, cRL, cRX, cRR] = f_trk(1, ilSig, ilStp, ilT1, ilT2, false, bL, cL)
+    [dSt, dH, dT0, dE, dS, dT1, dW4, dFz, dRW, dRL, dRX, dRR] = f_trk(-1, isSig, isStp, isT1, isT2, false, bS, cS)
+    [aSt[1], aH[1], aT0[1], aE[1], aS[1], aT1[1], aW4[1], aFz[1], aRW[1], aRL[1], aRX[1], aRR[1], bSt[1], bH[1], bT0[1], bE[1], bS2[1], bT1[1], bW4[1], bFz[1], bRW[1], bRL[1], bRX[1], bRR[1], cSt[1], cH[1], cT0[1], cE[1], cS2[1], cT1[1], cW4[1], cFz[1], cRW[1], cRL[1], cRX[1], cRR[1], dSt[1], dH[1], dT0[1], dE[1], dS[1], dT1[1], dW4[1], dFz[1], dRW[1], dRL[1], dRX[1], dRR[1]]
+
+// the higher timeframe's live / new setups, as the entry timeframe sees them
+f_hiSay() =>
+    [aSt, aH, aT0, aE, aS, aT1, aW4, aFz, aRW, aRL, aRX, aRR, bSt, bH, bT0, bE, bS2, bT1, bW4, bFz, bRW, bRL, bRX, bRR, cSt, cH, cT0, cE, cS2, cT1, cW4, cFz, cRW, cRL, cRX, cRR, dSt, dH, dT0, dE, dS, dT1, dW4, dFz, dRW, dRL, dRX, dRR] = f_core(false, false, false, false)
+    liveL = aSt == 0 or cSt == 0
+    liveS = bSt == 0 or dSt == 0
+    newL = (not na(aT0) and aT0 != nz(aT0[1])) or (not na(cT0) and cT0 != nz(cT0[1]))
+    newS = (not na(bT0) and bT0 != nz(bT0[1])) or (not na(dT0) and dT0 != nz(dT0[1]))
+    [liveL, liveS, newL, newS]
+
+// the entry timeframe: a long against a live higher-timeframe short (and vice versa) is skipped and not counted;
+// a new higher-timeframe setup the other way ends an open one
+f_loCore() =>
+    [hLiveL, hLiveS, hNewL, hNewS] = request.security(syminfo.tickerid, tfHi, f_hiSay(), lookahead = barmerge.lookahead_on)
+    f_core(hiWins and hLiveS, hiWins and hLiveL, hiWins and hNewS, hiWins and hNewL)
+
+// ---------- one answer on every chart: setups read on tfLo (1m) and tfHi (5m); the higher one wins ----------
+// Pedro 2026-12-14: "if 1min tf says short and 5min says long 5m should win" and "still see different set ups
+// in 15 30min". Both timeframes are read AND scored on their own candles, whatever chart is open, so 1m, 3m, 5m,
+// 15m and 30m all show the same setup with the same result. One setup on the chart: a live 5m one first.
+[hASt, hAH, hAT0, hAE, hAS, hAT1, hAW4, hAFz, hARW, hARL, hARX, hARR, hBSt, hBH, hBT0, hBE, hBS, hBT1, hBW4, hBFz, hBRW, hBRL, hBRX, hBRR, hCSt, hCH, hCT0, hCE, hCS, hCT1, hCW4, hCFz, hCRW, hCRL, hCRX, hCRR, hDSt, hDH, hDT0, hDE, hDS, hDT1, hDW4, hDFz, hDRW, hDRL, hDRX, hDRR] = request.security(syminfo.tickerid, tfHi, f_core(false, false, false, false), lookahead = barmerge.lookahead_on)
+[lASt, lAH, lAT0, lAE, lAS, lAT1, lAW4, lAFz, lARW, lARL, lARX, lARR, lBSt, lBH, lBT0, lBE, lBS, lBT1, lBW4, lBFz, lBRW, lBRL, lBRX, lBRR, lCSt, lCH, lCT0, lCE, lCS, lCT1, lCW4, lCFz, lCRW, lCRL, lCRX, lCRR, lDSt, lDH, lDT0, lDE, lDS, lDT1, lDW4, lDFz, lDRW, lDRL, lDRX, lDRR] = request.security(syminfo.tickerid, tfLo, f_loCore(), lookahead = barmerge.lookahead_on)
+tagHi = tfHi + "m"
+tagLo = tfLo + "m"
+f_isNew(int t) => not na(t) and t != nz(t[1])
+nHC = f_isNew(hCT0)
+nHD = f_isNew(hDT0)
+nLC = f_isNew(lCT0)
+nLD = f_isNew(lDT0)
+nHA = f_isNew(hAT0)
+nHB = f_isNew(hBT0)
+nLA = f_isNew(lAT0)
+nLB = f_isNew(lBT0)
+ifNew = nHC or nHD or nLC or nLD
+oteNew = nHA or nHB or nLA or nLB
+// all setups side by side (index 8 = NOVA's 10 AM from the engine)
+kT = array.from(hAT0, hBT0, hCT0, hDT0, lAT0, lBT0, lCT0, lDT0, evCode != 0 ? evT : na)
+kSt = array.from(hASt, hBSt, hCSt, hDSt, lASt, lBSt, lCSt, lDSt, evState)
+kH = array.from(hAH, hBH, hCH, hDH, lAH, lBH, lCH, lDH, evHits)
+kE = array.from(hAE, hBE, hCE, hDE, lAE, lBE, lCE, lDE, evEntry)
+kS = array.from(hAS, hBS, hCS, hDS, lAS, lBS, lCS, lDS, evStop)
+kT1 = array.from(hAT1, hBT1, hCT1, hDT1, lAT1, lBT1, lCT1, lDT1, evT1)
+kW4 = array.from(hAW4, hBW4, hCW4, hDW4, lAW4, lBW4, lCW4, lDW4, evWith)
+kDir = array.from(1, -1, 1, -1, 1, -1, 1, -1, evDir)
+kCode = array.from(3, 3, 2, 2, 3, 3, 2, 2, evCode)
+kP = array.from(5, 5, 5, 5, 1, 1, 1, 1, 5)
+// the one on the chart: the newest LIVE higher-timeframe setup, else the newest live entry-timeframe one
+int fI = -1
+for i = 0 to 8
+    ti = kT.get(i)
+    if not na(ti) and kSt.get(i) == 0
+        if fI < 0 or (hiWins and kP.get(i) > kP.get(fI)) or ((not hiWins or kP.get(i) == kP.get(fI)) and ti > kT.get(fI))
+            fI := i
+live5L = hASt == 0 or hCSt == 0 or (evCode != 0 and evState == 0 and evDir == 1)
+live5S = hBSt == 0 or hDSt == 0 or (evCode != 0 and evState == 0 and evDir == -1)
+f_vs5(int i) => i >= 4 and i < 8 and (kDir.get(i) == 1 ? live5S : live5L)
+focusP := fI >= 0 ? kP.get(fI) : na
+focusT := fI >= 0 ? kT.get(fI) : na
+// its drawing (the 10 AM draws itself above): two boxes and one label; a new focus replaces it
+var box fRb = na
+var box fWb = na
+var label fTg = na
+var string fKey = ""
+var int fIdx = -1
+var int fT0 = na
+keyNow = fI >= 0 and fI < 8 ? str.tostring(fI) + "|" + str.tostring(kT.get(fI)) : ""
+if keyNow != fKey
+    if not na(fTg)
+        if showPast and fIdx >= 0 and kT.get(fIdx) == fT0
+            pSt = kSt.get(fIdx)
+            pH = kH.get(fIdx)
+            res = pSt == 1 ? "✗ stopped" : pH > 0 ? "✓ TP" + str.tostring(pH) : "no result"
+            box.set_bgcolor(fRb, color.new(#000000, 70))
+            box.set_bgcolor(fWb, color.new(#0e6b4f, pH > 0 ? 55 : 75))
+            label.set_text(fTg, label.get_text(fTg) + "\n" + res)
+            label.set_color(fTg, color.new(pSt == 1 ? #f23645 : pH > 0 ? #089981 : #5d606b, 35))
+        else
+            box.delete(fRb)
+            box.delete(fWb)
+            label.delete(fTg)
+        fRb := na
+        fWb := na
+        fTg := na
+    fKey := keyNow
+    fIdx := fI >= 0 and fI < 8 ? fI : -1
+    fT0 := fIdx >= 0 ? kT.get(fIdx) : na
+    if fIdx >= 0 and showSetup
+        d = kDir.get(fIdx)
+        e = kE.get(fIdx)
+        sp = kS.get(fIdx)
+        tp = kT1.get(fIdx)
+        ote = kCode.get(fIdx) == 3
+        // anchored at the setup's own entry candle (its timeframe's close), not where the chart noticed it
+        srcMs = (kP.get(fIdx) == 5 ? timeframe.in_seconds(tfHi) : timeframe.in_seconds(tfLo)) * 1000
+        x1 = kT.get(fIdx) + srcMs
+        x2 = math.max(x1 + posLen * tfMs, time + 5 * tfMs)
+        fRb := box.new(x1, e, x2, sp, xloc = xloc.bar_time, border_color = ote ? color.new(#f23645, 40) : color.new(#000000, 0), border_width = ote ? 1 : 2, bgcolor = ote ? color.new(#f23645, 70) : color.new(#000000, 25))
+        fWb := box.new(x1, e, x2, tp, xloc = xloc.bar_time, border_color = ote ? color.new(#089981, 40) : color.new(#0e6b4f, 0), border_width = ote ? 1 : 2, bgcolor = ote ? color.new(#089981, 70) : color.new(#0e6b4f, 15))
+        fTg := label.new(x1, d == 1 ? math.min(sp, e) : math.max(sp, e), f_planLbl(ote ? "OTE" : "IFVG", d, e, sp, tp, "  ·  " + (kP.get(fIdx) == 5 ? tagHi : tagLo) + (f_vs5(fIdx) ? "  ·  ⚠ against " + tagHi : "") + (kW4.get(fIdx) ? "  ·  with 4H" : htfB != 0 ? "  ·  against 4H" : "")), xloc = xloc.bar_time, style = d == 1 ? label.style_label_up : label.style_label_down, color = color.new(d == 1 ? #089981 : #f23645, 0), textcolor = color.white, size = szSub)
+// a stopped setup leaves a small faded ✗ at its stop; hover (tap) shows which setup it was (Pedro 2026-12-14)
+var array<int> sxSt = array.new<int>(9, -9)
+var array<int> sxT = array.new<int>(9, 0)
+for i = 0 to 8
+    ti = kT.get(i)
+    si = kSt.get(i)
+    if not na(ti)
+        if ti != sxT.get(i)
+            sxT.set(i, ti)
+            sxSt.set(i, -9)
+        if si == 1 and sxSt.get(i) != 1 and showSetup
+            nm = kCode.get(i) == 3 ? "OTE" : kCode.get(i) == 2 ? "IFVG" : evName
+            tfx = i == 8 ? engTf + "m" : kP.get(i) == 5 ? tagHi : tagLo
+            label.new(time, kS.get(i), "✗", xloc = xloc.bar_time, style = label.style_label_center, color = color.new(#000000, 100), textcolor = color.new(#f23645, 30), size = size.small, tooltip = nm + (kDir.get(i) == 1 ? " long" : " short") + "  ·  " + tfx + "  ·  called " + str.format_time(ti, "HH:mm", tz) + "\nentry " + f_fmt(kE.get(i)) + "   stop " + f_fmt(kS.get(i)) + "   TP1 " + f_fmt(kT1.get(i)) + "\nstopped " + str.format_time(time, "HH:mm", tz))
+        sxSt.set(i, si)
+// while it is live the boxes reach the current candle
+if fIdx >= 0 and not na(fRb) and keyNow == fKey
+    box.set_right(fRb, math.max(box.get_right(fRb), time + 5 * tfMs))
+    box.set_right(fWb, math.max(box.get_right(fWb), time + 5 * tfMs))
+// the card: that one, or (nothing live) the most recent setup of any kind
+int cI = fI
+if cI < 0
+    for i = 0 to 8
+        ti = kT.get(i)
+        if not na(ti) and (cI < 0 or ti > kT.get(cI))
+            cI := i
 
 // ---------- the NOVA card (one place: bias, setup, odds, OTE, your stats) ----------
 cardAt = cardPos == "Bottom right" ? position.bottom_right : cardPos == "Top left" ? position.top_left : cardPos == "Bottom left" ? position.bottom_left : position.top_right
@@ -929,26 +1076,46 @@ if barstate.islast and showCard
     table.cell(card, 0, 0, "NOVA", text_color = cAccent, text_size = szMain, text_halign = text.align_left)
     table.cell(card, 1, 0, biasTxt, text_color = htfB == 1 ? cGreen : htfB == -1 ? cRed : cMuted, text_size = szMain, text_halign = text.align_right)
     table.merge_cells(card, 1, 0, 3, 0)
-    table.cell(card, 0, 1, flipTxt + "   ·   setups read on " + engTf + "m", text_color = cMuted, text_size = szSub, text_halign = text.align_right)
+    table.cell(card, 0, 1, flipTxt, text_color = cMuted, text_size = szSub, text_halign = text.align_right)
     table.merge_cells(card, 0, 1, 3, 1)
-    today = evCode != 0 and (evDay == etDay or time - evT < 43200000)
+    // the setup row: the latest of NOVA's 10 AM (engine) and the IFVG on this chart
+    engToday = evCode != 0 and (evDay == etDay or time - evT < 43200000)
+    selT = cI >= 0 ? kT.get(cI) : na
+    today = not na(selT) and (cI == 8 ? engToday : time - selT < 43200000)
     if not today
         table.cell(card, 0, 2, "no setup yet today", text_color = cMuted, text_size = szMain, text_halign = text.align_left)
         table.merge_cells(card, 0, 2, 3, 2)
     else
-        stTxt = evState == 0 ? "LIVE" : evState == 1 ? "stopped" : evState == 4 ? "no result" : "hit TP" + str.tostring(math.max(evHits, 1)) + (evState == 3 ? " · done" : "")
-        setTxt = evName + (evDir == 1 ? " long" : " short") + (evSmt ? " SMT" : "") + "  ·  " + str.format_time(entT, "HH:mm", tz) + "  ·  " + stTxt + (evAgainst ? "  ·  against 4H" : "")
-        setCol = evState == 1 ? cMuted : evState >= 2 ? cGreen : cText
+        isEng = cI == 8
+        cCode = kCode.get(cI)
+        cDir = kDir.get(cI)
+        cSt = kSt.get(cI)
+        cHits = kH.get(cI)
+        cE = kE.get(cI)
+        cS = kS.get(cI)
+        cT1 = kT1.get(cI)
+        cT0 = selT
+        cRR = isEng ? evRR : (math.abs(cE - cS) > 0 ? math.abs(cT1 - cE) / math.abs(cE - cS) : na)
+        cAgainst = isEng ? evAgainst : htfB != 0 and not kW4.get(cI)
+        cSmt = isEng ? evSmt : false
+        cBrk = isEng ? evBrk : false
+        cSwept = isEng ? evSwept : true
+        cName = cCode == 3 ? "OTE" : cCode == 2 ? "IFVG" : evName
+        cTf = (kP.get(cI) == 5 ? tagHi : tagLo) + (f_vs5(cI) ? "  ·  ⚠ against " + tagHi : "")
+        cShowT = isEng ? entT : selT
+        stTxt = cSt == 0 ? "LIVE" : cSt == 1 ? "stopped" : cSt == 4 ? "no result" : "hit TP" + str.tostring(math.max(cHits, 1)) + (cSt == 3 ? " · done" : "")
+        setTxt = cName + (cDir == 1 ? " long" : " short") + (cSmt ? " SMT" : "") + "  ·  " + str.format_time(cShowT, "HH:mm", tz) + "  ·  " + stTxt + "  ·  " + cTf + (cAgainst ? "  ·  against 4H" : "")
+        setCol = cSt == 1 ? cMuted : cSt >= 2 and cSt != 4 ? cGreen : cText
         table.cell(card, 0, 2, setTxt, text_color = setCol, text_size = szMain, text_halign = text.align_left)
         table.merge_cells(card, 0, 2, 3, 2)
-        planTxt = "entry " + f_fmt(evEntry) + "   stop " + f_fmt(evStop) + "   TP1 " + (na(evT1) ? "none clean" : f_fmt(evT1)) + (na(evRR) ? "" : "   " + str.tostring(evRR, "#.#") + "R")
+        planTxt = "entry " + f_fmt(cE) + "   stop " + f_fmt(cS) + "   TP1 " + (na(cT1) ? "none clean" : f_fmt(cT1)) + (na(cRR) ? "" : "   " + str.tostring(cRR, "#.#") + "R")
         table.cell(card, 0, 3, planTxt, text_color = cMuted, text_size = szSub, text_halign = text.align_left)
         table.merge_cells(card, 0, 3, 3, 3)
         if showOdds
-            k = evCode == 1 ? 0 : evCode == 3 ? 2 : 1
-            em = hour(evT, tz) * 60 + minute(evT, tz)
+            k = cCode == 1 ? 0 : cCode == 3 ? 2 : 1
+            em = hour(cT0, tz) * 60 + minute(cT0, tz)
             si = em >= 480 and em < 570 ? 0 : em >= 570 and em < 600 ? 1 : em >= 600 and em < 630 ? 2 : em >= 630 and em < 690 ? 3 : em >= 690 and em < 960 ? 4 : -1
-            dw = dayofweek(evT, tz)
+            dw = dayofweek(cT0, tz)
             di = dw >= dayofweek.monday and dw <= dayofweek.friday ? dw - dayofweek.monday : -1
             n = k == 0 ? o10_n : k == 2 ? oOT_n : oIF_n
             L = f_pick(k, o10_base, oIF_base, oOT_base)
@@ -956,50 +1123,37 @@ if barstate.islast and showCard
                 L += f_pick(k, o10_slot.get(si), oIF_slot.get(si), oOT_slot.get(si))
             if di >= 0
                 L += f_pick(k, o10_day.get(di), oIF_day.get(di), oOT_day.get(di))
-            L += evDir == 1 ? f_pick(k, o10_long, oIF_long, oOT_long) : f_pick(k, o10_short, oIF_short, oOT_short)
-            L += evSwept ? f_pick(k, o10_swY, oIF_swY, oOT_swY) : f_pick(k, o10_swN, oIF_swN, oOT_swN)
+            L += cDir == 1 ? f_pick(k, o10_long, oIF_long, oOT_long) : f_pick(k, o10_short, oIF_short, oOT_short)
+            L += cSwept ? f_pick(k, o10_swY, oIF_swY, oOT_swY) : f_pick(k, o10_swN, oIF_swN, oOT_swN)
             p = 1.0 / (1.0 + math.exp(-L))
             aw = f_pick(k, o10_avgW, oIF_avgW, oOT_avgW)
             al = f_pick(k, o10_avgL, oIF_avgL, oOT_avgL)
-            be = not na(evRR) ? 1.0 / (1.0 + evRR) : (not na(aw) and not na(al) and aw + al > 0 ? al / (aw + al) : na)
-            ev = not na(evRR) ? p * evRR - (1.0 - p) : na
+            be = not na(cRR) ? 1.0 / (1.0 + cRR) : (not na(aw) and not na(al) and aw + al > 0 ? al / (aw + al) : na)
+            ev = not na(cRR) ? p * cRR - (1.0 - p) : na
             edge = na(be) ? na : p - be
             noData = n == 0 or oddsAll == 0
             evTxt = na(ev) ? "" : "  ·  " + (ev >= 0 ? "+" : "") + str.tostring(ev, "#.##") + "R per trade"
-            oddsTxt = (evBrk ? "⚠ " + brkName + " just broke against this trade  ·  " : "") + (noData ? "your odds: no journal trades of this setup yet" : "your odds " + str.tostring(math.round(p * 100)) + "% win" + evTxt + (n < 20 ? "  (rough, " + str.tostring(n) + " trades)" : ""))
-            oddsCol = evBrk ? cGold : noData or na(edge) ? cMuted : edge >= 0.05 ? cGreen : edge <= -0.05 ? cRed : cGold
+            oddsTxt = (cBrk ? "⚠ " + brkName + " just broke against this trade  ·  " : "") + (noData ? "your odds: no journal trades of this setup yet" : "your odds " + str.tostring(math.round(p * 100)) + "% win" + evTxt + (n < 20 ? "  (rough, " + str.tostring(n) + (n == 1 ? " trade)" : " trades)") : ""))
+            oddsCol = cBrk ? cGold : noData or na(edge) ? cMuted : edge >= 0.05 ? cGreen : edge <= -0.05 ? cRed : cGold
             table.cell(card, 0, 4, oddsTxt, text_color = oddsCol, text_size = szSub, text_halign = text.align_left)
             table.merge_cells(card, 0, 4, 3, 4)
-    if barstate.islast and showCard
-        // OTE on this timeframe: its own two rows (it never takes the setup row above)
-        oteToday = not na(oteT0) and time - oteT0 < 43200000
-        if not oteToday
-            table.cell(card, 0, 5, "OTE · none on this timeframe today", text_color = cMuted, text_size = szSub, text_halign = text.align_left)
-            table.merge_cells(card, 0, 5, 3, 5)
-        else
-            oStTxt = oteSt == 0 ? "LIVE" : oteSt == 1 ? "stopped" : oteSt == 4 ? "no result" : "hit TP" + str.tostring(math.max(oteH, 1)) + (oteSt == 3 ? " · done" : "")
-            oTxt = "OTE" + (oteD == 1 ? " long" : " short") + "  ·  " + str.format_time(oteT0 + tfMs, "HH:mm", tz) + "  ·  " + oStTxt + (oteW4 ? "  ·  with 4H" : htfB != 0 ? "  ·  against 4H" : "") + (oteFz ? "  ·  IFVG BE" : "")
-            table.cell(card, 0, 5, oTxt, text_color = oteSt == 1 ? cMuted : oteSt >= 2 and oteSt != 4 ? cGreen : cText, text_size = szMain, text_halign = text.align_left)
-            table.merge_cells(card, 0, 5, 3, 5)
-            oRR = math.abs(oteT1 - oteE) / math.abs(oteE - oteS)
-            table.cell(card, 0, 6, "entry " + f_fmt(oteE) + "   stop " + f_fmt(oteS) + "   TP1 " + f_fmt(oteT1) + "   " + str.tostring(oRR, "#.#") + "R", text_color = cMuted, text_size = szSub, text_halign = text.align_left)
-            table.merge_cells(card, 0, 6, 3, 6)
 __CARD_STATS__
 
     if barstate.islast and showCard
-        recN = recW + recL + recX
-        recTxt = "NOVA record on this chart: " + (recN == 0 ? "no finished setups yet" : str.tostring(recW) + " ✓   " + str.tostring(recL) + " ✗" + (recX > 0 ? "   " + str.tostring(recX) + " no result" : "") + "  ·  " + str.tostring(math.round(100.0 * recW / math.max(recW + recL, 1))) + "% win  ·  " + (recR >= 0 ? "+" : "") + str.tostring(recR / recN, "#.##") + "R avg")
-        table.cell(card, 0, __CARD_ROWS__, recTxt, text_color = recN == 0 ? cMuted : recR >= 0 ? cGreen : cRed, text_size = szSub, text_halign = text.align_left)
+        // every setup: IFVG + OTE (this chart) + 10 AM (engine); scored at TP1 (success) or the stop
+        nW = recW + hARW + hBRW + hCRW + hDRW + lARW + lBRW + lCRW + lDRW
+        nL = recL + hARL + hBRL + hCRL + hDRL + lARL + lBRL + lCRL + lDRL
+        nX = recX + hARX + hBRX + hCRX + hDRX + lARX + lBRX + lCRX + lDRX
+        nR = recR + hARR + hBRR + hCRR + hDRR + lARR + lBRR + lCRR + lDRR
+        recN = nW + nL + nX
+        recTxt = "NOVA record on this chart: " + (recN == 0 ? "no finished setups yet" : str.tostring(nW) + " ✓   " + str.tostring(nL) + " ✗" + (nX > 0 ? "   " + str.tostring(nX) + " no result" : "") + "  ·  " + str.tostring(math.round(100.0 * nW / math.max(nW + nL, 1))) + "% win  ·  " + (nR >= 0 ? "+" : "") + str.tostring(nR / recN, "#.##") + "R avg")
+        table.cell(card, 0, __CARD_ROWS__, recTxt, text_color = recN == 0 ? cMuted : nR >= 0 ? cGreen : cRed, text_size = szSub, text_halign = text.align_left)
         table.merge_cells(card, 0, __CARD_ROWS__, 3, __CARD_ROWS__)
-        oteN = oteW + oteL + oteX
-        oteTxt = "OTE record: " + (oteN == 0 ? "no finished OTEs yet" : str.tostring(oteW) + " ✓   " + str.tostring(oteL) + " ✗" + (oteX > 0 ? "   " + str.tostring(oteX) + " no result" : "") + "  ·  " + str.tostring(math.round(100.0 * oteW / math.max(oteW + oteL, 1))) + "% win  ·  " + (oteR >= 0 ? "+" : "") + str.tostring(oteR / oteN, "#.##") + "R avg") + "   ·   with 4H + IFVG BE: " + str.tostring(apW) + " ✓  " + str.tostring(apL) + " ✗"
-        table.cell(card, 0, __CARD_ROWS__ + 1, oteTxt, text_color = oteN == 0 ? cMuted : oteR >= 0 ? cGreen : cRed, text_size = szSub, text_halign = text.align_left)
-        table.merge_cells(card, 0, __CARD_ROWS__ + 1, 3, __CARD_ROWS__ + 1)
 
 // ---------- notifications (TradingView alerts; nothing trades) ----------
 alertcondition(newSetup and evCode == 1, "NOVA: 10 AM back across the open", "NOVA heads-up: price is back across the 10:00 open. Watch for the 2nd rejection.")
-alertcondition(newSetup and evCode == 2, "NOVA: new IFVG setup", "NOVA heads-up: a candle closed through a whole FVG in your window.")
-alertcondition(oteNew, "NOVA: new OTE setup", "NOVA heads-up: after a liquidity grab, price rejected from the 0.62-0.79 OTE zone (this chart's timeframe).")
+alertcondition(ifNew, "NOVA: new IFVG setup", "NOVA heads-up: after a sweep, price closed through the leg's main FVG and rejected it on the retrace (1m / 5m).")
+alertcondition(oteNew, "NOVA: new OTE setup", "NOVA heads-up: after a liquidity grab, price rejected from the 0.62-0.79 OTE zone (1m / 5m).")
 alertcondition(biasFlipped, "NOVA: 4H bias flipped", "NOVA heads-up: the 4-hour structure flipped the HTF bias.")
 alertcondition(keySwept, "NOVA: liquidity swept", "NOVA heads-up: a key level or 1H swing was swept and closed back.")
 '''

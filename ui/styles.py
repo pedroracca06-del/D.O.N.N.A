@@ -2488,6 +2488,8 @@ html[data-theme="light"] .mk-note{background:#faf8f5}
   display:flex;flex-direction:column;gap:9px;
 }
 #page-assistant .ni-log:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+/* Answers never shrink to fit the box: the log scrolls instead (Pedro 2026-12-14: NOVA's replies were squashed to their header). */
+#page-assistant .ni-log>*{flex-shrink:0}
 #page-assistant .ni-turn{display:flex;flex-direction:column;gap:9px}
 #page-assistant .ni-q{
   align-self:stretch;max-width:none;background:var(--panel2);border:1px solid var(--line);

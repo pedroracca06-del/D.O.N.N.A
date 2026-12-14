@@ -35,6 +35,7 @@ IMPORT_MODAL_HTML = '''
       <div class="ti-opts">
         <div class="ti-seg" role="group" aria-label="Book">
           <button type="button" class="active" data-tibook="LIVE" aria-pressed="true">Live</button>
+          <button type="button" data-tibook="EVAL" aria-pressed="false">Eval</button>
           <button type="button" data-tibook="PAPER" aria-pressed="false">Paper</button>
         </div>
         <input class="ti-account" id="jImportAccount" type="text" maxlength="120" placeholder="Account (optional, else the file's)" aria-label="Account" />
@@ -126,7 +127,7 @@ IMPORT_JS = '''
   const price = v => (v == null || v === '') ? '&mdash;' : esc(Number(v).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 6}));
 
   function setBook(book) {
-    st.book = book === 'PAPER' ? 'PAPER' : 'LIVE';
+    st.book = (book === 'PAPER' || book === 'EVAL') ? book : 'LIVE';
     document.querySelectorAll('#jImportBackdrop [data-tibook]').forEach(b => {
       const on = b.dataset.tibook === st.book;
       b.classList.toggle('active', on);
@@ -152,7 +153,7 @@ IMPORT_JS = '''
 
   function openImport() {
     reset();
-    setBook(typeof _jnMode !== 'undefined' && _jnMode === 'PAPER' ? 'PAPER' : 'LIVE');
+    setBook(typeof _jnMode !== 'undefined' ? _jnMode : 'LIVE');
     const acct = $('jImportAccount');
     const picked = (typeof _jnAccount !== 'undefined' && _jnAccount !== 'all' && _jnAccount !== 'Unassigned') ? _jnAccount : '';
     acct.value = picked || '';
