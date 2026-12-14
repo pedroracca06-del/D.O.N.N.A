@@ -289,3 +289,9 @@ def test_ifvg_runs_on_the_chart_like_pedros_model():
     assert 'alertcondition(ifNew, "NOVA: new IFVG setup"' in src
     # odds line plural fixed
     assert '(n == 1 ? " trade)" : " trades)")' in src
+
+
+def test_chart_stays_clean_by_default():
+    # Pedro 2026-12-14: "wayy too messy ... I can barely see the chart with all those Fvg"
+    src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
+    assert 'fvgDraw   = input.string("Off", "FVG / iFVG boxes on this chart' in src

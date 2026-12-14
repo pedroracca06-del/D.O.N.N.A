@@ -51,7 +51,7 @@ kzNyAm    = input.session("0930-1100", "New York AM", group = grpK)
 kzNyPm    = input.session("1330-1600", "New York PM", group = grpK)
 oteMin    = input.int(60, "OTE: the 1 takes the low/high of the last N minutes (any chart timeframe)", minval = 5, maxval = 480, group = grpE)
 grpD = "Drawing"
-fvgDraw   = input.string("All (like Nephew Sam)", "FVG / iFVG boxes on this chart", options = ["All (like Nephew Sam)", "Off"], group = grpD)
+fvgDraw   = input.string("Off", "FVG / iFVG boxes on this chart (Pedro 2026-12-14: off -- too messy; the setup still shows its own gap)", options = ["All (like Nephew Sam)", "Off"], group = grpD)
 boxLen    = input.int(20, "Length of boxes (bars)", minval = 3, maxval = 200, group = grpD)
 posLen    = input.int(30, "Length of the setup box (chart bars)", minval = 5, maxval = 300, group = grpD)
 maxBack   = input.int(300, "Max bars back to keep FVGs", minval = 20, maxval = 2000, group = grpD)
