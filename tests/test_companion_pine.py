@@ -213,7 +213,7 @@ def test_nova_keeps_its_own_record_of_every_setup():
     src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
     # Pedro 2026-12-11: stopped setups leave the chart but stay in NOVA's record on the card
     assert 'var int recL = 0' in src and 'recR -= 1.0' in src and 'recR += rRR' in src
-    assert '"NOVA record on this chart: "' in src
+    assert '"NOVA record, all calls (incl. hidden): "' in src
     assert ' + 2, bgcolor' in src   # two extra card rows: NOVA's record and the OTE record
 
 
