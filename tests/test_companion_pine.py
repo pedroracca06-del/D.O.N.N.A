@@ -251,8 +251,9 @@ def test_ote_runs_on_the_chart_timeframe_on_its_own_track():
     assert 'table.cell(card, 0, 5, oTxt' in src and 'CARD_TOP_ROWS' not in src
     assert 'alertcondition(oteNew, "NOVA: new OTE setup"' in src
     # colours: IFVG / 10 AM black and green like Pedro's position tool; OTE light green and red
-    assert 'bgcolor = color.new(#000000, 55))' in src and 'bgcolor = color.new(#0e6b4f, 45))' in src
-    assert 'kind == 1 ? color.new(#000000, 55) : color.new(#f23645, 78)' in src
+    # 2026-12-14 "a bit more noticeable": solid borders, stronger fill
+    assert 'border_width = 2, bgcolor = color.new(#000000, 25))' in src and 'border_width = 2, bgcolor = color.new(#0e6b4f, 15))' in src
+    assert 'kind == 1 ? color.new(#000000, 25) : color.new(#f23645, 78)' in src and 'size = kind == 1 ? szMain : szSub' in src
 
 
 def test_ote_stop_choice_and_aval_filters():

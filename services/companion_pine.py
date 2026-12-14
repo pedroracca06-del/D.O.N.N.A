@@ -581,10 +581,10 @@ if fadeNow
     resTxt = fSt == 1 ? "✗ stopped" : fHits > 0 ? "✓ TP" + str.tostring(fHits) : "no result"
     resCol = fSt == 1 ? #f23645 : fHits > 0 ? #089981 : #5d606b
     // IFVG / 10 AM position colours (Pedro 2026-12-12: "black and green like mine"); OTE keeps light green / red
-    box.set_bgcolor(riskBox, color.new(#000000, fSt == 1 ? 70 : 85))
-    box.set_border_color(riskBox, color.new(#000000, 75))
-    box.set_bgcolor(rewBox, color.new(#0e6b4f, fHits > 0 ? 70 : 85))
-    box.set_border_color(rewBox, color.new(#0e6b4f, 75))
+    box.set_bgcolor(riskBox, color.new(#000000, fSt == 1 ? 50 : 65))
+    box.set_border_color(riskBox, color.new(#000000, 45))
+    box.set_bgcolor(rewBox, color.new(#0e6b4f, fHits > 0 ? 45 : 65))
+    box.set_border_color(rewBox, color.new(#0e6b4f, 45))
     box.set_bgcolor(zoneBox, color.new(#808080, 93))
     box.set_text_color(zoneBox, color.new(#808080, 60))
     line.set_color(entLine, color.new(#d1d4dc, 65))
@@ -629,8 +629,8 @@ if newSetup and showSetup
     x2 = evT + posLen * tfMs
     if not na(evZTop)
         zoneBox := box.new(evT - 2 * engMs, evZTop, x2, evZBot, xloc = xloc.bar_time, border_color = color.new(#000000, 100), bgcolor = evDir == 1 ? cIfvgBull : cIfvgBear, text = "5m iFVG", text_color = evDir == 1 ? color.new(#089981, 0) : color.new(#f23645, 0), text_size = size.small, text_halign = text.align_left, text_valign = text.align_top)
-    riskBox := box.new(x1, evEntry, x2, evStop, xloc = xloc.bar_time, border_color = color.new(#000000, 30), bgcolor = color.new(#000000, 55))
-    rewBox := na(evT1) ? na : box.new(x1, evEntry, x2, evT1, xloc = xloc.bar_time, border_color = color.new(#0e6b4f, 20), bgcolor = color.new(#0e6b4f, 45))
+    riskBox := box.new(x1, evEntry, x2, evStop, xloc = xloc.bar_time, border_color = color.new(#000000, 0), border_width = 2, bgcolor = color.new(#000000, 25))
+    rewBox := na(evT1) ? na : box.new(x1, evEntry, x2, evT1, xloc = xloc.bar_time, border_color = color.new(#0e6b4f, 0), border_width = 2, bgcolor = color.new(#0e6b4f, 15))
     entLine := line.new(x1, evEntry, x2, evEntry, xloc = xloc.bar_time, color = color.new(#d1d4dc, 0), width = 2)
     entLbl := label.new(x2, evEntry, "entry  " + f_fmt(evEntry), xloc = xloc.bar_time, style = label.style_label_left, color = color.new(#1e222d, 0), textcolor = #ffffff, size = szSub)
     stopLbl := label.new(x2, evStop, "stop  " + f_fmt(evStop), xloc = xloc.bar_time, style = label.style_label_left, color = color.new(#f23645, 0), textcolor = color.white, size = szSub)
@@ -971,10 +971,10 @@ f_oteTrade(int kind, int dir, bool sig, float stp, float zTop, float zBot, float
         else
             rX += 1
         res = st == 1 ? "✗ stopped" : hits > 0 ? "✓ TP" + str.tostring(hits) : "no result"
-        box.set_bgcolor(rb, kind == 1 ? color.new(#000000, st == 1 ? 70 : 85) : color.new(#f23645, st == 1 ? 82 : 92))
-        box.set_border_color(rb, kind == 1 ? color.new(#000000, 75) : color.new(#f23645, 80))
-        box.set_bgcolor(wb, kind == 1 ? color.new(#0e6b4f, hits > 0 ? 70 : 85) : color.new(#089981, hits > 0 ? 82 : 92))
-        box.set_border_color(wb, kind == 1 ? color.new(#0e6b4f, 75) : color.new(#089981, 80))
+        box.set_bgcolor(rb, kind == 1 ? color.new(#000000, st == 1 ? 50 : 65) : color.new(#f23645, st == 1 ? 82 : 92))
+        box.set_border_color(rb, kind == 1 ? color.new(#000000, 45) : color.new(#f23645, 80))
+        box.set_bgcolor(wb, kind == 1 ? color.new(#0e6b4f, hits > 0 ? 45 : 65) : color.new(#089981, hits > 0 ? 82 : 92))
+        box.set_border_color(wb, kind == 1 ? color.new(#0e6b4f, 45) : color.new(#089981, 80))
         box.set_bgcolor(zb, color.new(#808080, 93))
         box.set_text_color(zb, color.new(#808080, 60))
         label.delete(el)
@@ -1009,15 +1009,15 @@ f_oteTrade(int kind, int dir, bool sig, float stp, float zTop, float zBot, float
         x1 = time + tfMs
         x2 = time + posLen * tfMs
         zb := box.new(time - 2 * tfMs, zTop, x2, zBot, xloc = xloc.bar_time, border_color = color.new(#000000, 100), bgcolor = dir == 1 ? cIfvgBull : cIfvgBear, text = kind == 1 ? "iFVG" : "OTE 0.62-0.79", text_color = dir == 1 ? color.new(#089981, 0) : color.new(#f23645, 0), text_size = size.small, text_halign = text.align_left, text_valign = text.align_top)
-        rb := box.new(x1, E, x2, S, xloc = xloc.bar_time, border_color = kind == 1 ? color.new(#000000, 30) : color.new(#f23645, 40), bgcolor = kind == 1 ? color.new(#000000, 55) : color.new(#f23645, 78))
-        wb := box.new(x1, E, x2, T1, xloc = xloc.bar_time, border_color = kind == 1 ? color.new(#0e6b4f, 20) : color.new(#089981, 40), bgcolor = kind == 1 ? color.new(#0e6b4f, 45) : color.new(#089981, 78))
+        rb := box.new(x1, E, x2, S, xloc = xloc.bar_time, border_color = kind == 1 ? color.new(#000000, 0) : color.new(#f23645, 40), border_width = kind == 1 ? 2 : 1, bgcolor = kind == 1 ? color.new(#000000, 25) : color.new(#f23645, 78))
+        wb := box.new(x1, E, x2, T1, xloc = xloc.bar_time, border_color = kind == 1 ? color.new(#0e6b4f, 0) : color.new(#089981, 40), border_width = kind == 1 ? 2 : 1, bgcolor = kind == 1 ? color.new(#0e6b4f, 15) : color.new(#089981, 78))
         el := label.new(x2, E, "entry  " + f_fmt(E), xloc = xloc.bar_time, style = label.style_label_left, color = color.new(#1e222d, 0), textcolor = #ffffff, size = szSub)
         sl := label.new(x2, S, "stop  " + f_fmt(S), xloc = xloc.bar_time, style = label.style_label_left, color = color.new(#f23645, 0), textcolor = color.white, size = szSub)
         tl := array.new<label>()
         for [i, v] in array.from(T1, T2, T3)
             if not na(v)
                 tl.push(label.new(x2, v, f_oteTp(v, i + 1, E, S), xloc = xloc.bar_time, style = label.style_label_left, color = color.new(#089981, i == 0 ? 0 : 45), textcolor = color.white, size = szSub))
-        tg := label.new(x1, dir == 1 ? math.min(S, E) : math.max(S, E), (kind == 1 ? "IFVG" : "OTE") + (dir == 1 ? "  long" : "  short") + (w4 ? "  ·  with 4H" : htfB != 0 ? "  ·  against 4H" : "") + (fz ? "  ·  IFVG BE in zone" : ""), xloc = xloc.bar_time, style = dir == 1 ? label.style_label_up : label.style_label_down, color = color.new(#1e222d, 0), textcolor = color.white, size = szSub)
+        tg := label.new(x1, dir == 1 ? math.min(S, E) : math.max(S, E), (kind == 1 ? "IFVG" : "OTE") + (dir == 1 ? "  long" : "  short") + (w4 ? "  ·  with 4H" : htfB != 0 ? "  ·  against 4H" : "") + (fz ? "  ·  IFVG BE in zone" : ""), xloc = xloc.bar_time, style = dir == 1 ? label.style_label_up : label.style_label_down, color = color.new(#1e222d, 0), textcolor = color.white, size = kind == 1 ? szMain : szSub)
     [took, E, S, T1, st, hits, t0, w4, fz, rW, rL, rX, rR, aW, aL]
 
 [olSig, olStp, olTop, olBot, olT1, olT2, olIfz] = f_oteLeg(1)
