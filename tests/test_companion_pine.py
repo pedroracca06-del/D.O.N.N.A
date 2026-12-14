@@ -248,7 +248,7 @@ def test_ote_runs_on_the_chart_timeframe_on_its_own_track():
     # stop never inside the zone; TP1 = the first swing back toward the 0, TP2 = the 0, TP3 = next unswept swing
     assert 'prot = dir == 1 ? math.min(low, l79) : math.max(high, l79)' in src and 'float t2 = B' in src
     # longs and shorts each get their own trade, drawing and record; the card shows the latest
-    assert 'f_trk(1, olSig, olStp, olT1, olT2, olIfz, bL, cL)' in src and 'f_trk(-1, osSig, osStp, osT1, osT2, osIfz, bS, cS)' in src
+    assert 'f_trk(1, olSig, olStp, olA, olB, olC, olIfz, bL, cL)' in src and 'f_trk(-1, osSig, osStp, osA, osB, osC, osIfz, bS, cS)' in src
     assert 'CARD_TOP_ROWS' not in src
     assert 'alertcondition(oteNew, "NOVA: new OTE setup"' in src
     # colours: IFVG / 10 AM black and green like Pedro's position tool; OTE light green and red
@@ -287,7 +287,7 @@ def test_ifvg_runs_on_the_chart_like_pedros_model():
     # TP1 = the first swing that pays at least rrMin x the risk
     assert 'math.abs(v - close) >= rrMin * rk' in src
     # drawn black and green, its own trades, counted in NOVA's record, shown in the setup row
-    assert 'f_trk(1, ilSig, ilStp, ilT1, ilT2, false, bL, cL)' in src and 'f_planLbl(ote ? "OTE" : "IFVG"' in src
+    assert 'f_trk(1, ilSig, ilStp, ilA, ilB, ilC, false, bL, cL)' in src and 'f_planLbl(ote ? "OTE" : "IFVG"' in src
     assert 'cName = cCode == 3 ? "OTE" : cCode == 2 ? "IFVG" : evName' in src
     assert 'alertcondition(ifNew, "NOVA: new IFVG setup"' in src
     # odds line plural fixed
@@ -364,7 +364,7 @@ def test_last_setup_stays_until_a_new_one_and_marks_are_readable():
     # Pedro 2026-12-14: "leave a winning or losing setup on screen till a new one comes" + "i dont see even the x"
     src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
     # nothing live -> the newest setup of any state stays the one on screen
-    assert '// nothing live: the latest setup stays on screen' in src
+    assert '// nothing live: the setup that was ON SCREEN stays' in src
     # when it finishes it is marked once, boxes stop growing
     assert 'if kSt.get(fIdx) == 0' in src and '"✗ stopped" : mH > 0 or mSt == 2 or mSt == 3 ? "✓ TP1" : "no result"' in src
     assert 'if showSetup and not showPast and not evClosed and not na(tagLbl) and not evMarked and evState != 0' in src
@@ -379,9 +379,9 @@ def test_last_setup_stays_until_a_new_one_and_marks_are_readable():
 def test_tp1_tp2_tp3_marks_are_back():
     # Pedro 2026-12-14 (replay): "nova doesnt have the tp1 tp2 and tp3 markings anymore"
     src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
-    assert '[st, hits, t0, E, S, T1, T2, w4, fz, rW, rL, rX, rR]' in src
+    assert '[st, hits, t0, E, S, T1, T2, T3, w4, fz, rW, rL, rX, rR]' in src
     assert 'kT2 = array.from(hAT2, hBT2, hCT2, hDT2, lAT2, lBT2, lCT2, lDT2, na)' in src
-    assert 't2 = na(kT2.get(fIdx)) ? f_beyond(d, tp) : kT2.get(fIdx)' in src and 't3 = f_beyond(d, t2)' in src
+    assert 't2 = na(kT2.get(fIdx)) ? f_beyond(d, tp) : kT2.get(fIdx)' in src and 'r3 = kT3.get(fIdx)' in src
     assert '"TP1 " + f_fmt(tp)' in src and '"TP2 " + f_fmt(t2)' in src and '"TP3 " + f_fmt(t3)' in src
     assert 'line.delete(fL2)' in src and 'label.delete(fG3)' in src
     assert src.count('request.security(') == 7
@@ -395,3 +395,22 @@ def test_setup_on_screen_stays_until_its_stop_or_tp1():
     assert src.index('var int fIdx = -1') < src.index('keepOn = not hiWins')
     # the alert follows what is on screen
     assert 'newOnScreen = keyNow != "" and keyNow != keyNow[1]' in src
+
+
+def test_tp1_is_the_kill_zone_extreme():
+    # Pedro 2026-12-14: "tp1 ... should be nypm session low because it's the low of the actual kill zone,
+    # tp2 should be where it shows tp1 and tp3 is right"
+    src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
+    assert 'f_kzT(int dir, bool sig, float stp, float t1, float t2, float kx) =>' in src
+    assert '[isA, isB, isC] = f_kzT(-1, isSig, isStp, isT1, isT2, kzL)' in src
+    assert '= f_trk(-1, isSig, isStp, isA, isB, isC, false, bS, cS)' in src
+    assert 'math.abs(kx - close) >= rrMin * math.abs(close - stp)' in src
+    assert 'kT3 = array.from(hAT3, hBT3, hCT3, hDT3, lAT3, lBT3, lCT3, lDT3, na)' in src
+    assert src.count('request.security(') == 7
+
+
+def test_after_a_setup_finishes_the_one_shown_stays_not_a_hidden_one():
+    # Pedro 2026-12-14: a hidden 14:38 long appeared after the 14:04 short (the one on screen) hit TP1
+    src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
+    assert 'if fI < 0 and fIdx >= 0 and fIdx < 8 and not na(fT0) and kT.get(fIdx) == fT0' in src
+    assert src.index('if fI < 0 and fIdx >= 0') < src.index('// nothing live: the setup that was ON SCREEN') + 400
