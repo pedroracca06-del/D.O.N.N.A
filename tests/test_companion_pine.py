@@ -70,7 +70,7 @@ def test_indicator_is_display_only_and_has_every_part():
         assert banned not in src
     # two security calls, both non-repainting: the 4H structure and the setup engine
     # 4H bias, the engine, the SMT pair inside the engine, and the 15m ATR for the OTE chop filter
-    assert src.count('request.security(') == 6
+    assert src.count('request.security(') == 7
     assert '"240", f_htf(htfLen), lookahead = barmerge.lookahead_on' in src
     assert 'engTf, f_engine(), lookahead = barmerge.lookahead_on' in src and '[swId[1], swIdx[1]' in src
     for part in ('o10', 'IFVG', 'swept', '4H BULLISH', 'var table card', 'alertcondition('):
@@ -248,13 +248,13 @@ def test_ote_runs_on_the_chart_timeframe_on_its_own_track():
     # stop never inside the zone; TP1 = the first swing back toward the 0, TP2 = the 0, TP3 = next unswept swing
     assert 'prot = dir == 1 ? math.min(low, l79) : math.max(high, l79)' in src and 'float t2 = B' in src
     # longs and shorts each get their own trade, drawing and record; the card shows the latest
-    assert 'f_oteTrade(0, 5, tagHi, 1, f_isNew(hAT)' in src and 'f_oteTrade(0, 1, tagLo, -1, f_isNew(lBT)' in src
+    assert 'f_trk(1, olSig, olStp, olT1, olT2, olIfz, bL, cL)' in src and 'f_trk(-1, osSig, osStp, osT1, osT2, osIfz, bS, cS)' in src
     assert 'CARD_TOP_ROWS' not in src
     assert 'alertcondition(oteNew, "NOVA: new OTE setup"' in src
     # colours: IFVG / 10 AM black and green like Pedro's position tool; OTE light green and red
     # 2026-12-14 "a bit more noticeable": solid borders, stronger fill
     assert 'border_width = 2, bgcolor = color.new(#000000, 25))' in src and 'border_width = 2, bgcolor = color.new(#0e6b4f, 15))' in src
-    assert 'kind == 1 ? color.new(#000000, 25) : color.new(#f23645, 70)' in src and 'color = color.new(dir == 1 ? #089981 : #f23645, 0), textcolor = color.white, size = szSub' in src
+    assert 'bgcolor = ote ? color.new(#f23645, 70) : color.new(#000000, 25)' in src and 'color = color.new(d == 1 ? #089981 : #f23645, 0), textcolor = color.white, size = szSub' in src
 
 
 def test_ote_stop_choice_and_aval_filters():
@@ -263,10 +263,10 @@ def test_ote_stop_choice_and_aval_filters():
     assert 'oteStop   = input.string("Protected spot", "OTE stop", options = ["Protected spot", "Beyond 1 (Aval)"]' in src
     assert 'stp := deep or oteStop == "Beyond 1 (Aval)" ? A - dir * syminfo.mintick' in src
     # IFVG entries inside the leg that sit in the OTE zone (their break-even gets run), and with the 4H
-    assert 'ifv.push(close)' in src and 'ifz := true' in src and 'aZ := olIfz' in src
+    assert 'ifv.push(close)' in src and 'ifz := true' in src and 'fz := ifz' in src
     assert 'w4 := htfB != 0 and htfB == dir' in src
     # its own record row, with the A+ ones (with the 4H + IFVG break-even in the zone) split out
-    assert 'aW += w4 and fz ? 1 : 0' in src
+    assert 'rW += 1' in src
 
 
 def test_ifvg_runs_on_the_chart_like_pedros_model():
@@ -285,7 +285,7 @@ def test_ifvg_runs_on_the_chart_like_pedros_model():
     # TP1 = the first swing that pays at least rrMin x the risk
     assert 'math.abs(v - close) >= rrMin * rk' in src
     # drawn black and green, its own trades, counted in NOVA's record, shown in the setup row
-    assert 'f_oteTrade(1, 5, tagHi, 1, f_isNew(hCT)' in src and 'f_oteTrade(1, 1, tagLo, -1, f_isNew(lDT)' in src and 'f_planLbl(kind == 1 ? "IFVG" : "OTE"' in src
+    assert 'f_trk(1, ilSig, ilStp, ilT1, ilT2, false, bL, cL)' in src and 'f_planLbl(ote ? "OTE" : "IFVG"' in src
     assert 'cName = cCode == 3 ? "OTE" : cCode == 2 ? "IFVG" : evName' in src
     assert 'alertcondition(ifNew, "NOVA: new IFVG setup"' in src
     # odds line plural fixed
@@ -305,26 +305,27 @@ def test_live_setup_labels_sit_at_the_entry_candle():
     # Pedro 2026-12-14 "can't even see the set up": price labels were drawn 30 bars ahead, off the right edge
     src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
     # 2026-12-14 (one setup at a time): one label per setup with entry / stop / TP, at the entry candle
-    assert 'tg := label.new(x1, dir == 1 ? math.min(S, E) : math.max(S, E), f_planLbl(' in src
+    assert 'fTg := label.new(x1, d == 1 ? math.min(sp, e) : math.max(sp, e), f_planLbl(' in src
     # scored the moment TP1 (success) or the stop is hit; the card shows one setup and one record
     assert 'if tp1Now' in src and 'evState == 2 or evState == 3' in src
-    assert 'nW = recW + hOLrW + hOSrW + hILrW + hISrW + lOLrW + lOSrW + lILrW + lISrW' in src and '"OTE record: "' not in src
+    assert 'nW = recW + hARW + hBRW + hCRW + hDRW + lARW + lBRW + lCRW + lDRW' in src and '"OTE record: "' not in src
     assert 'focusT := fI >= 0 ? kT.get(fI) : na' in src
 
 
 def test_one_answer_on_every_chart_and_5m_wins():
     # Pedro 2026-12-14: 3m said OTE short, 1m IFVG long, 5m nothing -> "if 1min tf says short and 5min says long
-    # 5m should win". Setups are read on 1m and 5m whatever chart is open; the 5m one wins.
+    # 5m should win"; then "still see different set ups in 15 30min". Setups are read AND scored on 1m and 5m
+    # candles whatever chart is open; the 5m one wins.
     src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
     assert 'tfLo      = input.timeframe("1"' in src and 'tfHi      = input.timeframe("5"' in src
-    assert 'request.security(syminfo.tickerid, tfHi, f_src(), lookahead = barmerge.lookahead_on)' in src
-    assert 'request.security(syminfo.tickerid, tfLo, f_src(), lookahead = barmerge.lookahead_on)' in src
-    # finished source candles only: the held signal is returned one bar back
-    assert '[aT[1], aE[1], aS[1]' in src
-    # a 1m setup against a live 5m one is skipped; a new 5m setup the other way ends an open 1m one
-    assert 'f_oteTrade(0, 1, tagLo, 1, f_isNew(lAT), lAE, lAS, lA1, lA2, lAZ, live5S, new5S)' in src
+    assert 'request.security(syminfo.tickerid, tfHi, f_core(false, false, false, false), lookahead = barmerge.lookahead_on)' in src
+    assert 'request.security(syminfo.tickerid, tfLo, f_loCore(), lookahead = barmerge.lookahead_on)' in src
+    # the 1m read asks the 5m read what is live / new: blocks and cancels happen on 1m candles
+    assert 'request.security(syminfo.tickerid, tfHi, f_hiSay(), lookahead = barmerge.lookahead_on)' in src
+    assert 'f_core(hLiveS, hLiveL, hNewS, hNewL)' in src
     assert 'if sig and not blocked' in src and '(took or cancel) and not na(E)' in src
-    # the chart shows the newest live 5m setup, else the newest live 1m one
-    assert 'kP.get(i) > kP.get(fI)' in src and 'not (focusP == prio and focusT == t0)' in src
-    # the card says which timeframe it came from
+    # finished source candles only
+    assert '[aSt[1], aH[1], aT0[1]' in src
+    # the chart shows the newest live 5m setup, else the newest live 1m one; one drawing
+    assert 'kP.get(i) > kP.get(fI)' in src and 'if keyNow != fKey' in src
     assert '"  ·  " + cTf' in src
