@@ -1050,7 +1050,8 @@ if keyNow != fKey
         fRb := box.new(x1, e, x2, sp, xloc = xloc.bar_time, border_color = ote ? color.new(#f23645, 40) : color.new(#000000, 0), border_width = ote ? 1 : 2, bgcolor = ote ? color.new(#f23645, 70) : color.new(#000000, 25))
         fWb := box.new(x1, e, x2, tp, xloc = xloc.bar_time, border_color = ote ? color.new(#089981, 40) : color.new(#0e6b4f, 0), border_width = ote ? 1 : 2, bgcolor = ote ? color.new(#089981, 70) : color.new(#0e6b4f, 15))
         fTg := label.new(x1, d == 1 ? math.min(sp, e) : math.max(sp, e), f_planLbl(ote ? "OTE" : "IFVG", d, e, sp, tp, "  ·  " + (kP.get(fIdx) == 5 ? tagHi : tagLo) + (f_vs5(fIdx) ? "  ·  ⚠ against " + tagHi : "") + (kW4.get(fIdx) ? "  ·  with 4H" : htfB != 0 ? "  ·  against 4H" : "")), xloc = xloc.bar_time, style = d == 1 ? label.style_label_up : label.style_label_down, color = color.new(d == 1 ? #089981 : #f23645, 0), textcolor = color.white, size = szSub)
-// a stopped setup leaves a small faded ✗ at its stop; hover (tap) shows which setup it was (Pedro 2026-12-14)
+// a stopped setup leaves a small faded ✗ at its stop, a winner a ✓ at its TP1; hover (tap) shows which setup it was
+// (Pedro 2026-12-14: the 14:04 IFVG short won and vanished, so the chart only ever showed NOVA's losers)
 var array<int> sxSt = array.new<int>(9, -9)
 var array<int> sxT = array.new<int>(9, 0)
 for i = 0 to 8
@@ -1064,6 +1065,11 @@ for i = 0 to 8
             nm = kCode.get(i) == 3 ? "OTE" : kCode.get(i) == 2 ? "IFVG" : evName
             tfx = i == 8 ? engTf + "m" : kP.get(i) == 5 ? tagHi : tagLo
             label.new(time, kS.get(i), "✗", xloc = xloc.bar_time, style = label.style_label_center, color = color.new(#000000, 100), textcolor = color.new(#f23645, 30), size = size.small, tooltip = nm + (kDir.get(i) == 1 ? " long" : " short") + "  ·  " + tfx + "  ·  called " + str.format_time(ti, "HH:mm", tz) + "\nentry " + f_fmt(kE.get(i)) + "   stop " + f_fmt(kS.get(i)) + "   TP1 " + f_fmt(kT1.get(i)) + "\nstopped " + str.format_time(time, "HH:mm", tz))
+        // TP1 can be hit and the trade closed on one candle (2 -> 3), so either state gets the mark, once
+        if (si == 2 or si == 3) and sxSt.get(i) != 2 and sxSt.get(i) != 3 and showSetup
+            nm2 = kCode.get(i) == 3 ? "OTE" : kCode.get(i) == 2 ? "IFVG" : evName
+            tfx2 = i == 8 ? engTf + "m" : kP.get(i) == 5 ? tagHi : tagLo
+            label.new(time, kT1.get(i), "✓", xloc = xloc.bar_time, style = label.style_label_center, color = color.new(#000000, 100), textcolor = color.new(#089981, 20), size = size.small, tooltip = nm2 + (kDir.get(i) == 1 ? " long" : " short") + "  ·  " + tfx2 + "  ·  called " + str.format_time(ti, "HH:mm", tz) + "\nentry " + f_fmt(kE.get(i)) + "   stop " + f_fmt(kS.get(i)) + "   TP1 " + f_fmt(kT1.get(i)) + "\nTP1 hit " + str.format_time(time, "HH:mm", tz))
         sxSt.set(i, si)
 // while it is live the boxes reach the current candle
 if fIdx >= 0 and not na(fRb) and keyNow == fKey

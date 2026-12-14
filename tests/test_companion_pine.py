@@ -351,3 +351,10 @@ def test_hover_tooltips_on_sweeps_and_stopped_setups():
 def test_one_alert_covers_every_setup():
     src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
     assert 'alertcondition(ifNew or oteNew or (newSetup and evCode == 1), "NOVA: any new setup"' in src
+
+
+def test_winners_leave_a_check_mark_too():
+    # Pedro 2026-12-14: the 14:04 IFVG short hit TP1 and vanished; only losers left a mark
+    src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
+    assert 'if (si == 2 or si == 3) and sxSt.get(i) != 2 and sxSt.get(i) != 3 and showSetup' in src
+    assert 'label.new(time, kT1.get(i), "✓"' in src and '"\\nTP1 hit " + str.format_time(time, "HH:mm", tz)' in src
