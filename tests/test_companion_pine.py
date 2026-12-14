@@ -350,7 +350,7 @@ def test_hover_tooltips_on_sweeps_and_stopped_setups():
 
 def test_one_alert_covers_every_setup():
     src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
-    assert 'alertcondition(ifNew or oteNew or (newSetup and evCode == 1), "NOVA: any new setup"' in src
+    assert 'alertcondition(newOnScreen or (newSetup and evCode == 1), "NOVA: any new setup"' in src
 
 
 def test_winners_leave_a_check_mark_too():
@@ -374,3 +374,24 @@ def test_last_setup_stays_until_a_new_one_and_marks_are_readable():
     # same label shape as the sweep marks (whose hover works); details can be written on the mark instead
     assert 'markTxt   = input.string("Hover", "✓ / ✗ marks: details on", options = ["Hover", "The mark itself"]' in src
     assert 'style = kDir.get(i) == 1 ? label.style_label_up : label.style_label_down, color = color.new(#131722, 0)' in src
+
+
+def test_tp1_tp2_tp3_marks_are_back():
+    # Pedro 2026-12-14 (replay): "nova doesnt have the tp1 tp2 and tp3 markings anymore"
+    src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
+    assert '[st, hits, t0, E, S, T1, T2, w4, fz, rW, rL, rX, rR]' in src
+    assert 'kT2 = array.from(hAT2, hBT2, hCT2, hDT2, lAT2, lBT2, lCT2, lDT2, na)' in src
+    assert 't2 = na(kT2.get(fIdx)) ? f_beyond(d, tp) : kT2.get(fIdx)' in src and 't3 = f_beyond(d, t2)' in src
+    assert '"TP1 " + f_fmt(tp)' in src and '"TP2 " + f_fmt(t2)' in src and '"TP3 " + f_fmt(t3)' in src
+    assert 'line.delete(fL2)' in src and 'label.delete(fG3)' in src
+    assert src.count('request.security(') == 7
+
+
+def test_setup_on_screen_stays_until_its_stop_or_tp1():
+    # Pedro 2026-12-14 (replay): the live 14:04 short vanished when the 14:38 long came
+    src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
+    assert 'keepOn = not hiWins and fIdx >= 0 and fIdx < 8 and not na(fT0) and kT.get(fIdx) == fT0 and kSt.get(fIdx) == 0' in src
+    assert 'if not keepOn and not na(ti) and kSt.get(i) == 0' in src
+    assert src.index('var int fIdx = -1') < src.index('keepOn = not hiWins')
+    # the alert follows what is on screen
+    assert 'newOnScreen = keyNow != "" and keyNow != keyNow[1]' in src

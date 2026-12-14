@@ -950,7 +950,7 @@ f_trk(int dir, bool sig, float stp, float t1, float t2, bool ifz, bool blocked, 
         w4 := htfB != 0 and htfB == dir
         fz := ifz
         counted := false
-    [st, hits, t0, E, S, T1, w4, fz, rW, rL, rX, rR]
+    [st, hits, t0, E, S, T1, T2, w4, fz, rW, rL, rX, rR]
 
 // all four (OTE long / short, IFVG long / short) on one timeframe; bL / bS block new longs / shorts,
 // cL / cS end open ones (the higher timeframe's say). Returned one candle back: finished candles only.
@@ -959,15 +959,15 @@ f_core(bool bL, bool bS, bool cL, bool cS) =>
     [osSig, osStp, osTop, osBot, osT1, osT2, osIfz] = f_oteLeg(-1)
     [ilSig, ilStp, ilTop, ilBot, ilT1, ilT2] = f_ifvLeg(1)
     [isSig, isStp, isTop, isBot, isT1, isT2] = f_ifvLeg(-1)
-    [aSt, aH, aT0, aE, aS, aT1, aW4, aFz, aRW, aRL, aRX, aRR] = f_trk(1, olSig, olStp, olT1, olT2, olIfz, bL, cL)
-    [bSt, bH, bT0, bE, bS2, bT1, bW4, bFz, bRW, bRL, bRX, bRR] = f_trk(-1, osSig, osStp, osT1, osT2, osIfz, bS, cS)
-    [cSt, cH, cT0, cE, cS2, cT1, cW4, cFz, cRW, cRL, cRX, cRR] = f_trk(1, ilSig, ilStp, ilT1, ilT2, false, bL, cL)
-    [dSt, dH, dT0, dE, dS, dT1, dW4, dFz, dRW, dRL, dRX, dRR] = f_trk(-1, isSig, isStp, isT1, isT2, false, bS, cS)
-    [aSt[1], aH[1], aT0[1], aE[1], aS[1], aT1[1], aW4[1], aFz[1], aRW[1], aRL[1], aRX[1], aRR[1], bSt[1], bH[1], bT0[1], bE[1], bS2[1], bT1[1], bW4[1], bFz[1], bRW[1], bRL[1], bRX[1], bRR[1], cSt[1], cH[1], cT0[1], cE[1], cS2[1], cT1[1], cW4[1], cFz[1], cRW[1], cRL[1], cRX[1], cRR[1], dSt[1], dH[1], dT0[1], dE[1], dS[1], dT1[1], dW4[1], dFz[1], dRW[1], dRL[1], dRX[1], dRR[1]]
+    [aSt, aH, aT0, aE, aS, aT1, aT2, aW4, aFz, aRW, aRL, aRX, aRR] = f_trk(1, olSig, olStp, olT1, olT2, olIfz, bL, cL)
+    [bSt, bH, bT0, bE, bS2, bT1, bT2, bW4, bFz, bRW, bRL, bRX, bRR] = f_trk(-1, osSig, osStp, osT1, osT2, osIfz, bS, cS)
+    [cSt, cH, cT0, cE, cS2, cT1, cT2, cW4, cFz, cRW, cRL, cRX, cRR] = f_trk(1, ilSig, ilStp, ilT1, ilT2, false, bL, cL)
+    [dSt, dH, dT0, dE, dS, dT1, dT2, dW4, dFz, dRW, dRL, dRX, dRR] = f_trk(-1, isSig, isStp, isT1, isT2, false, bS, cS)
+    [aSt[1], aH[1], aT0[1], aE[1], aS[1], aT1[1], aT2[1], aW4[1], aFz[1], aRW[1], aRL[1], aRX[1], aRR[1], bSt[1], bH[1], bT0[1], bE[1], bS2[1], bT1[1], bT2[1], bW4[1], bFz[1], bRW[1], bRL[1], bRX[1], bRR[1], cSt[1], cH[1], cT0[1], cE[1], cS2[1], cT1[1], cT2[1], cW4[1], cFz[1], cRW[1], cRL[1], cRX[1], cRR[1], dSt[1], dH[1], dT0[1], dE[1], dS[1], dT1[1], dT2[1], dW4[1], dFz[1], dRW[1], dRL[1], dRX[1], dRR[1]]
 
 // the higher timeframe's live / new setups, as the entry timeframe sees them
 f_hiSay() =>
-    [aSt, aH, aT0, aE, aS, aT1, aW4, aFz, aRW, aRL, aRX, aRR, bSt, bH, bT0, bE, bS2, bT1, bW4, bFz, bRW, bRL, bRX, bRR, cSt, cH, cT0, cE, cS2, cT1, cW4, cFz, cRW, cRL, cRX, cRR, dSt, dH, dT0, dE, dS, dT1, dW4, dFz, dRW, dRL, dRX, dRR] = f_core(false, false, false, false)
+    [aSt, aH, aT0, aE, aS, aT1, aT2, aW4, aFz, aRW, aRL, aRX, aRR, bSt, bH, bT0, bE, bS2, bT1, bT2, bW4, bFz, bRW, bRL, bRX, bRR, cSt, cH, cT0, cE, cS2, cT1, cT2, cW4, cFz, cRW, cRL, cRX, cRR, dSt, dH, dT0, dE, dS, dT1, dT2, dW4, dFz, dRW, dRL, dRX, dRR] = f_core(false, false, false, false)
     liveL = aSt == 0 or cSt == 0
     liveS = bSt == 0 or dSt == 0
     newL = (not na(aT0) and aT0 != nz(aT0[1])) or (not na(cT0) and cT0 != nz(cT0[1]))
@@ -984,8 +984,8 @@ f_loCore() =>
 // Pedro 2026-12-14: "if 1min tf says short and 5min says long 5m should win" and "still see different set ups
 // in 15 30min". Both timeframes are read AND scored on their own candles, whatever chart is open, so 1m, 3m, 5m,
 // 15m and 30m all show the same setup with the same result. One setup on the chart: a live 5m one first.
-[hASt, hAH, hAT0, hAE, hAS, hAT1, hAW4, hAFz, hARW, hARL, hARX, hARR, hBSt, hBH, hBT0, hBE, hBS, hBT1, hBW4, hBFz, hBRW, hBRL, hBRX, hBRR, hCSt, hCH, hCT0, hCE, hCS, hCT1, hCW4, hCFz, hCRW, hCRL, hCRX, hCRR, hDSt, hDH, hDT0, hDE, hDS, hDT1, hDW4, hDFz, hDRW, hDRL, hDRX, hDRR] = request.security(syminfo.tickerid, tfHi, f_core(false, false, false, false), lookahead = barmerge.lookahead_on)
-[lASt, lAH, lAT0, lAE, lAS, lAT1, lAW4, lAFz, lARW, lARL, lARX, lARR, lBSt, lBH, lBT0, lBE, lBS, lBT1, lBW4, lBFz, lBRW, lBRL, lBRX, lBRR, lCSt, lCH, lCT0, lCE, lCS, lCT1, lCW4, lCFz, lCRW, lCRL, lCRX, lCRR, lDSt, lDH, lDT0, lDE, lDS, lDT1, lDW4, lDFz, lDRW, lDRL, lDRX, lDRR] = request.security(syminfo.tickerid, tfLo, f_loCore(), lookahead = barmerge.lookahead_on)
+[hASt, hAH, hAT0, hAE, hAS, hAT1, hAT2, hAW4, hAFz, hARW, hARL, hARX, hARR, hBSt, hBH, hBT0, hBE, hBS, hBT1, hBT2, hBW4, hBFz, hBRW, hBRL, hBRX, hBRR, hCSt, hCH, hCT0, hCE, hCS, hCT1, hCT2, hCW4, hCFz, hCRW, hCRL, hCRX, hCRR, hDSt, hDH, hDT0, hDE, hDS, hDT1, hDT2, hDW4, hDFz, hDRW, hDRL, hDRX, hDRR] = request.security(syminfo.tickerid, tfHi, f_core(false, false, false, false), lookahead = barmerge.lookahead_on)
+[lASt, lAH, lAT0, lAE, lAS, lAT1, lAT2, lAW4, lAFz, lARW, lARL, lARX, lARR, lBSt, lBH, lBT0, lBE, lBS, lBT1, lBT2, lBW4, lBFz, lBRW, lBRL, lBRX, lBRR, lCSt, lCH, lCT0, lCE, lCS, lCT1, lCT2, lCW4, lCFz, lCRW, lCRL, lCRX, lCRR, lDSt, lDH, lDT0, lDE, lDS, lDT1, lDT2, lDW4, lDFz, lDRW, lDRL, lDRX, lDRR] = request.security(syminfo.tickerid, tfLo, f_loCore(), lookahead = barmerge.lookahead_on)
 tagHi = tfHi + "m"
 tagLo = tfLo + "m"
 f_isNew(int t) => not na(t) and t != nz(t[1])
@@ -1006,15 +1006,23 @@ kH = array.from(hAH, hBH, hCH, hDH, lAH, lBH, lCH, lDH, evHits)
 kE = array.from(hAE, hBE, hCE, hDE, lAE, lBE, lCE, lDE, evEntry)
 kS = array.from(hAS, hBS, hCS, hDS, lAS, lBS, lCS, lDS, evStop)
 kT1 = array.from(hAT1, hBT1, hCT1, hDT1, lAT1, lBT1, lCT1, lDT1, evT1)
+kT2 = array.from(hAT2, hBT2, hCT2, hDT2, lAT2, lBT2, lCT2, lDT2, na)
 kW4 = array.from(hAW4, hBW4, hCW4, hDW4, lAW4, lBW4, lCW4, lDW4, evWith)
 kDir = array.from(1, -1, 1, -1, 1, -1, 1, -1, evDir)
 kCode = array.from(3, 3, 2, 2, 3, 3, 2, 2, evCode)
 kP = array.from(5, 5, 5, 5, 1, 1, 1, 1, 5)
 // the one on the chart: the newest LIVE higher-timeframe setup, else the newest live entry-timeframe one
+var int fIdx = -1
+var int fT0 = na
 int fI = -1
+// Pedro 2026-12-14 (replay): "why the set up disappear when it didnt get sl ... and it just shifted to long" --
+// the setup on screen stays until its stop or TP1; a newer one (often the other way) waits, but is still scored
+keepOn = not hiWins and fIdx >= 0 and fIdx < 8 and not na(fT0) and kT.get(fIdx) == fT0 and kSt.get(fIdx) == 0
+if keepOn
+    fI := fIdx
 for i = 0 to 8
     ti = kT.get(i)
-    if not na(ti) and kSt.get(i) == 0
+    if not keepOn and not na(ti) and kSt.get(i) == 0
         if fI < 0 or (hiWins and kP.get(i) > kP.get(fI)) or ((not hiWins or kP.get(i) == kP.get(fI)) and ti > kT.get(fI))
             fI := i
 // nothing live: the latest setup stays on screen (marked stopped / TP1) until a new one comes (Pedro 2026-12-14)
@@ -1033,8 +1041,24 @@ var box fRb = na
 var box fWb = na
 var label fTg = na
 var string fKey = ""
-var int fIdx = -1
-var int fT0 = na
+// TP2 / TP3 marks (Pedro 2026-12-14: "nova doesnt have the tp1 tp2 and tp3 markings anymore"): TP2 = the setup's own
+// second target (OTE: the 0 / IFVG: where the leg started), else the next unswept swing past TP1; TP3 = the next one
+var line fL2 = na
+var line fL3 = na
+var label fG1 = na
+var label fG2 = na
+var label fG3 = na
+f_beyond(int d, float ref) =>
+    float best = na
+    lv = d == 1 ? oHs : oLs
+    if not na(ref) and lv.size() > 0
+        for j = 0 to lv.size() - 1
+            v = lv.get(j)
+            if (d == 1 ? v > ref : v < ref) and (na(best) or (d == 1 ? v < best : v > best))
+                best := v
+    best
+f_tpLbl(int x, float y, string t) =>
+    label.new(x, y, t, xloc = xloc.bar_time, style = label.style_label_left, color = color.new(#000000, 100), textcolor = color.new(#089981, 0), size = size.small)
 keyNow = fI >= 0 and fI < 8 ? str.tostring(fI) + "|" + str.tostring(kT.get(fI)) : ""
 if keyNow != fKey
     if not na(fTg)
@@ -1050,9 +1074,19 @@ if keyNow != fKey
             box.delete(fRb)
             box.delete(fWb)
             label.delete(fTg)
+            line.delete(fL2)
+            line.delete(fL3)
+            label.delete(fG1)
+            label.delete(fG2)
+            label.delete(fG3)
         fRb := na
         fWb := na
         fTg := na
+        fL2 := na
+        fL3 := na
+        fG1 := na
+        fG2 := na
+        fG3 := na
     fKey := keyNow
     fIdx := fI >= 0 and fI < 8 ? fI : -1
     fT0 := fIdx >= 0 ? kT.get(fIdx) : na
@@ -1069,6 +1103,15 @@ if keyNow != fKey
         fRb := box.new(x1, e, x2, sp, xloc = xloc.bar_time, border_color = ote ? color.new(#f23645, 40) : color.new(#000000, 0), border_width = ote ? 1 : 2, bgcolor = ote ? color.new(#f23645, 70) : color.new(#000000, 25))
         fWb := box.new(x1, e, x2, tp, xloc = xloc.bar_time, border_color = ote ? color.new(#089981, 40) : color.new(#0e6b4f, 0), border_width = ote ? 1 : 2, bgcolor = ote ? color.new(#089981, 70) : color.new(#0e6b4f, 15))
         fTg := label.new(x1, d == 1 ? math.min(sp, e) : math.max(sp, e), f_planLbl(ote ? "OTE" : "IFVG", d, e, sp, tp, "  ·  " + (kP.get(fIdx) == 5 ? tagHi : tagLo) + (f_vs5(fIdx) ? "  ·  ⚠ against " + tagHi : "") + (kW4.get(fIdx) ? "  ·  with 4H" : htfB != 0 ? "  ·  against 4H" : "")), xloc = xloc.bar_time, style = d == 1 ? label.style_label_up : label.style_label_down, color = color.new(d == 1 ? #089981 : #f23645, 0), textcolor = color.white, size = szSub)
+        t2 = na(kT2.get(fIdx)) ? f_beyond(d, tp) : kT2.get(fIdx)
+        t3 = f_beyond(d, t2)
+        fG1 := f_tpLbl(x2, tp, "TP1 " + f_fmt(tp))
+        if not na(t2)
+            fL2 := line.new(x1, t2, x2, t2, xloc = xloc.bar_time, color = color.new(#089981, 30), style = line.style_dashed, width = 1)
+            fG2 := f_tpLbl(x2, t2, "TP2 " + f_fmt(t2))
+        if not na(t3)
+            fL3 := line.new(x1, t3, x2, t3, xloc = xloc.bar_time, color = color.new(#089981, 50), style = line.style_dotted, width = 1)
+            fG3 := f_tpLbl(x2, t3, "TP3 " + f_fmt(t3))
 // short detail written on the mark when markTxt = "The mark itself" (for when hover does not show, Pedro 2026-12-14)
 f_markTxt(string sym, string nm, int d, string tfx, int ti) =>
     markTxt == "The mark itself" ? sym + " " + nm + (d == 1 ? " L " : " S ") + tfx + " " + str.format_time(ti, "HH:mm", tz) : sym
@@ -1101,6 +1144,17 @@ if fIdx >= 0 and not na(fRb) and keyNow == fKey
     if kSt.get(fIdx) == 0
         box.set_right(fRb, math.max(box.get_right(fRb), time + 5 * tfMs))
         box.set_right(fWb, math.max(box.get_right(fWb), time + 5 * tfMs))
+        xr = box.get_right(fRb)
+        if not na(fL2)
+            line.set_x2(fL2, xr)
+        if not na(fL3)
+            line.set_x2(fL3, xr)
+        if not na(fG1)
+            label.set_x(fG1, xr)
+        if not na(fG2)
+            label.set_x(fG2, xr)
+        if not na(fG3)
+            label.set_x(fG3, xr)
     else if not fMarked
         mSt = kSt.get(fIdx)
         mH = kH.get(fIdx)
@@ -1206,7 +1260,8 @@ alertcondition(newSetup and evCode == 1, "NOVA: 10 AM back across the open", "NO
 alertcondition(ifNew, "NOVA: new IFVG setup", "NOVA heads-up: after a sweep, price closed through the leg's main FVG and rejected it on the retrace (1m / 5m).")
 alertcondition(oteNew, "NOVA: new OTE setup", "NOVA heads-up: after a liquidity grab, price rejected from the 0.62-0.79 OTE zone (1m / 5m).")
 // one alert for everything NOVA calls (Pedro 2026-12-14: "the companion said nothing")
-alertcondition(ifNew or oteNew or (newSetup and evCode == 1), "NOVA: any new setup", "NOVA heads-up: a new setup on your chart (IFVG / OTE / 10 AM). The card has entry, stop and TP1.")
+newOnScreen = keyNow != "" and keyNow != keyNow[1] and fI >= 0 and fI < 8 and kSt.get(fI) == 0
+alertcondition(newOnScreen or (newSetup and evCode == 1), "NOVA: any new setup", "NOVA heads-up: a new setup on your chart (IFVG / OTE / 10 AM). The card has entry, stop and TP1.")
 alertcondition(biasFlipped, "NOVA: 4H bias flipped", "NOVA heads-up: the 4-hour structure flipped the HTF bias.")
 alertcondition(keySwept, "NOVA: liquidity swept", "NOVA heads-up: a key level or 1H swing was swept and closed back.")
 '''
