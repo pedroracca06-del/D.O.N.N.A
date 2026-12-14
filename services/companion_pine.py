@@ -50,6 +50,10 @@ hiWins    = input.bool(false, "5m wins: skip 1m setups against a live 5m setup",
 ifvOn     = input.bool(true, "IFVG setups on this chart (sweep, the leg's main FVG closed through, retrace into it)", group = grpE)
 ifvAway   = input.float(2.0, "IFVG: before the retrace, price must move this many gap sizes away", minval = 0, step = 0.5, group = grpE)
 ifvAwayMx = input.float(0.5, "IFVG: ... but never more than this many 15m ATRs (big gaps)", minval = 0, step = 0.1, group = grpE)
+// Pedro 2026-12-14: "biggest" sat on gaps 110-250 pts away and missed his 09:53 short and two NY PM continuations.
+// Nearest vs biggest on 2 weeks of MNQ: a wash on results (~0R a trade either way), nearest shows his kind of trades.
+// Research: NOVA-Work-Progress/research/H-NG1_ifvg_nearest_gap. Next 2 weeks live decide; "Biggest" brings the old rule back.
+ifvGap    = input.string("Nearest", "IFVG: which gap of the move to watch", options = ["Nearest", "Biggest"], group = grpE)
 ifvBuf    = input.float(0.15, "IFVG: stop this many 15m ATRs beyond the retrace low / high", minval = 0, step = 0.05, group = grpE)
 grpK = "Kill zones (Pedro 2026-12-12: no setups outside them)"
 kzAsia    = input.session("2000-0000", "Asia", group = grpK)
@@ -740,7 +744,8 @@ f_oteLeg(int dir) =>
 
 // ---------- IFVG on this chart's timeframe (Pedro 2026-12-13, his screenshots + DodgysDD's inversion model) ----------
 // 1. a sweep: a candle takes the low (high) of the last oteMin minutes;
-// 2. the leg into that sweep (from the last 5-each-side swing) has its main FVG -- the largest one still open;
+// 2. the leg into that sweep (from the last 5-each-side swing) has its main FVG -- the open one nearest the sweep
+//    (ifvGap "Nearest", default since 2026-12-14) or the largest one ("Biggest");
 // 3. a candle body closes back through that FVG (the inversion);
 // 4. price moves away (ifvAway x the gap), comes back into the gap and a candle rejects it (closes back out, in the
 //    trade's direction) -- that close is the entry. Stop: beyond the retrace's low (high). TP1: the first swing that
@@ -850,10 +855,16 @@ f_ifvLeg(int dir) =>
         float best = 0.0
         if gT.size() > 0
             for j = 0 to gT.size() - 1
-                if gI.get(j) >= startBar and (dir == 1 ? gB.get(j) > A : gT.get(j) < A) and gT.get(j) - gB.get(j) > best
-                    best := gT.get(j) - gB.get(j)
-                    dT := gT.get(j)
-                    dB := gB.get(j)
+                if gI.get(j) >= startBar and (dir == 1 ? gB.get(j) > A : gT.get(j) < A)
+                    // nearest: the gap closest to the sweep (long: lowest bearish gap above the low; short: highest bullish gap below the high)
+                    if ifvGap == "Biggest"
+                        if gT.get(j) - gB.get(j) > best
+                            best := gT.get(j) - gB.get(j)
+                            dT := gT.get(j)
+                            dB := gB.get(j)
+                    else if na(dT) or (dir == 1 ? gB.get(j) < dB : gT.get(j) > dT)
+                        dT := gT.get(j)
+                        dB := gB.get(j)
     if not na(A) and not na(p2) and bar_index - 2 >= aBar + 2
         sw.push(p2)
     [sig, stp, zT, zB, t1, t2]

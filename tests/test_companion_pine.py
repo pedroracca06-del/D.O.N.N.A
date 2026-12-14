@@ -275,8 +275,10 @@ def test_ifvg_runs_on_the_chart_like_pedros_model():
     src = companion_pine({'as_of': '2026-12-13', 'book': 'PAPER'})
     assert 'f_ifvLeg(1)' in src and 'f_ifvLeg(-1)' in src
     assert 'ifvOn     = input.bool(true' in src and 'ifvAway   = input.float(2.0' in src
-    # the main FVG of the leg into the sweep = the largest one still open since the last swing
-    assert 'gT.get(j) - gB.get(j) > best' in src and 'startBar = usePv ? pvBar : bar_index - oteBars' in src
+    # the main FVG of the leg into the sweep: the open one nearest the sweep by default, the largest with "Biggest"
+    assert 'ifvGap    = input.string("Nearest"' in src and 'options = ["Nearest", "Biggest"]' in src
+    assert 'if gT.get(j) - gB.get(j) > best' in src and 'else if na(dT) or (dir == 1 ? gB.get(j) < dB : gT.get(j) > dT)' in src
+    assert 'startBar = usePv ? pvBar : bar_index - oteBars' in src
     # inversion = a body close through it; then away, touch, reject
     assert 'if bar_index > aBar and (dir == 1 ? close > dT : close < dB)' in src
     assert 'awayD = math.min(ifvAway * (dT - dB), ifvAwayMx * nz(atr15, 1e9))' in src
