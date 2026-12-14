@@ -322,12 +322,14 @@ def test_one_answer_on_every_chart_and_5m_wins():
     assert 'request.security(syminfo.tickerid, tfLo, f_loCore(), lookahead = barmerge.lookahead_on)' in src
     # the 1m read asks the 5m read what is live / new: blocks and cancels happen on 1m candles
     assert 'request.security(syminfo.tickerid, tfHi, f_hiSay(), lookahead = barmerge.lookahead_on)' in src
-    assert 'f_core(hLiveS, hLiveL, hNewS, hNewL)' in src
+    assert 'f_core(hiWins and hLiveS, hiWins and hLiveL, hiWins and hNewS, hiWins and hNewL)' in src
+    # 2026-12-14 check: blocking hid his best London OTE longs -> off by default, tagged instead
+    assert 'hiWins    = input.bool(false' in src and '⚠ against ' in src
     assert 'if sig and not blocked' in src and '(took or cancel) and not na(E)' in src
     # finished source candles only
     assert '[aSt[1], aH[1], aT0[1]' in src
     # the chart shows the newest live 5m setup, else the newest live 1m one; one drawing
-    assert 'kP.get(i) > kP.get(fI)' in src and 'if keyNow != fKey' in src
+    assert '(hiWins and kP.get(i) > kP.get(fI))' in src and 'if keyNow != fKey' in src
     assert '"  ·  " + cTf' in src
 
 

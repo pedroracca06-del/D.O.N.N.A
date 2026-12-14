@@ -43,7 +43,10 @@ oteOn     = input.bool(true, "OTE setups (a liquidity grab, then a pullback into
 oteStop   = input.string("Protected spot", "OTE stop", options = ["Protected spot", "Beyond 1 (Aval)"], group = grpE)
 oteDisp   = input.float(1.5, "OTE: the leg must be at least this many 15m ATRs and break the last swing (a clear move, not chop)", minval = 0, step = 0.25, group = grpE)
 tfLo      = input.timeframe("1", "Setups are read on (entry timeframe)", group = grpE)
-tfHi      = input.timeframe("5", "... and on (this one wins when they disagree)", group = grpE)
+tfHi      = input.timeframe("5", "... and on", group = grpE)
+// 2026-12-14 check: with "5m wins" on, a live 5m OTE short hid Thursday's 04:09 and Friday's 03:58 London OTE
+// longs (both 5m shorts lost). Off by default: the newest live setup shows, tagged when it is against a live 5m one.
+hiWins    = input.bool(false, "5m wins: skip 1m setups against a live 5m setup", group = grpE)
 ifvOn     = input.bool(true, "IFVG setups on this chart (sweep, the leg's main FVG closed through, retrace into it)", group = grpE)
 ifvAway   = input.float(2.0, "IFVG: before the retrace, price must move this many gap sizes away", minval = 0, step = 0.5, group = grpE)
 grpK = "Kill zones (Pedro 2026-12-12: no setups outside them)"
@@ -945,7 +948,7 @@ f_hiSay() =>
 // a new higher-timeframe setup the other way ends an open one
 f_loCore() =>
     [hLiveL, hLiveS, hNewL, hNewS] = request.security(syminfo.tickerid, tfHi, f_hiSay(), lookahead = barmerge.lookahead_on)
-    f_core(hLiveS, hLiveL, hNewS, hNewL)
+    f_core(hiWins and hLiveS, hiWins and hLiveL, hiWins and hNewS, hiWins and hNewL)
 
 // ---------- one answer on every chart: setups read on tfLo (1m) and tfHi (5m); the higher one wins ----------
 // Pedro 2026-12-14: "if 1min tf says short and 5min says long 5m should win" and "still see different set ups
@@ -982,8 +985,11 @@ int fI = -1
 for i = 0 to 8
     ti = kT.get(i)
     if not na(ti) and kSt.get(i) == 0
-        if fI < 0 or kP.get(i) > kP.get(fI) or (kP.get(i) == kP.get(fI) and ti > kT.get(fI))
+        if fI < 0 or (hiWins and kP.get(i) > kP.get(fI)) or ((not hiWins or kP.get(i) == kP.get(fI)) and ti > kT.get(fI))
             fI := i
+live5L = hASt == 0 or hCSt == 0 or (evCode != 0 and evState == 0 and evDir == 1)
+live5S = hBSt == 0 or hDSt == 0 or (evCode != 0 and evState == 0 and evDir == -1)
+f_vs5(int i) => i >= 4 and i < 8 and (kDir.get(i) == 1 ? live5S : live5L)
 focusP := fI >= 0 ? kP.get(fI) : na
 focusT := fI >= 0 ? kT.get(fI) : na
 // its drawing (the 10 AM draws itself above): two boxes and one label; a new focus replaces it
@@ -1026,7 +1032,7 @@ if keyNow != fKey
         x2 = math.max(x1 + posLen * tfMs, time + 5 * tfMs)
         fRb := box.new(x1, e, x2, sp, xloc = xloc.bar_time, border_color = ote ? color.new(#f23645, 40) : color.new(#000000, 0), border_width = ote ? 1 : 2, bgcolor = ote ? color.new(#f23645, 70) : color.new(#000000, 25))
         fWb := box.new(x1, e, x2, tp, xloc = xloc.bar_time, border_color = ote ? color.new(#089981, 40) : color.new(#0e6b4f, 0), border_width = ote ? 1 : 2, bgcolor = ote ? color.new(#089981, 70) : color.new(#0e6b4f, 15))
-        fTg := label.new(x1, d == 1 ? math.min(sp, e) : math.max(sp, e), f_planLbl(ote ? "OTE" : "IFVG", d, e, sp, tp, "  ·  " + (kP.get(fIdx) == 5 ? tagHi : tagLo) + (kW4.get(fIdx) ? "  ·  with 4H" : htfB != 0 ? "  ·  against 4H" : "")), xloc = xloc.bar_time, style = d == 1 ? label.style_label_up : label.style_label_down, color = color.new(d == 1 ? #089981 : #f23645, 0), textcolor = color.white, size = szSub)
+        fTg := label.new(x1, d == 1 ? math.min(sp, e) : math.max(sp, e), f_planLbl(ote ? "OTE" : "IFVG", d, e, sp, tp, "  ·  " + (kP.get(fIdx) == 5 ? tagHi : tagLo) + (f_vs5(fIdx) ? "  ·  ⚠ against " + tagHi : "") + (kW4.get(fIdx) ? "  ·  with 4H" : htfB != 0 ? "  ·  against 4H" : "")), xloc = xloc.bar_time, style = d == 1 ? label.style_label_up : label.style_label_down, color = color.new(d == 1 ? #089981 : #f23645, 0), textcolor = color.white, size = szSub)
 // while it is live the boxes reach the current candle
 if fIdx >= 0 and not na(fRb) and keyNow == fKey
     box.set_right(fRb, math.max(box.get_right(fRb), time + 5 * tfMs))
@@ -1074,7 +1080,7 @@ if barstate.islast and showCard
         cBrk = isEng ? evBrk : false
         cSwept = isEng ? evSwept : true
         cName = cCode == 3 ? "OTE" : cCode == 2 ? "IFVG" : evName
-        cTf = kP.get(cI) == 5 ? tagHi : tagLo
+        cTf = (kP.get(cI) == 5 ? tagHi : tagLo) + (f_vs5(cI) ? "  ·  ⚠ against " + tagHi : "")
         cShowT = isEng ? entT : selT
         stTxt = cSt == 0 ? "LIVE" : cSt == 1 ? "stopped" : cSt == 4 ? "no result" : "hit TP" + str.tostring(math.max(cHits, 1)) + (cSt == 3 ? " · done" : "")
         setTxt = cName + (cDir == 1 ? " long" : " short") + (cSmt ? " SMT" : "") + "  ·  " + str.format_time(cShowT, "HH:mm", tz) + "  ·  " + stTxt + "  ·  " + cTf + (cAgainst ? "  ·  against 4H" : "")
