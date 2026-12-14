@@ -253,7 +253,7 @@ def test_ote_runs_on_the_chart_timeframe_on_its_own_track():
     # colours: IFVG / 10 AM black and green like Pedro's position tool; OTE light green and red
     # 2026-12-14 "a bit more noticeable": solid borders, stronger fill
     assert 'border_width = 2, bgcolor = color.new(#000000, 25))' in src and 'border_width = 2, bgcolor = color.new(#0e6b4f, 15))' in src
-    assert 'kind == 1 ? color.new(#000000, 25) : color.new(#f23645, 78)' in src and 'size = kind == 1 ? szMain : szSub' in src
+    assert 'kind == 1 ? color.new(#000000, 25) : color.new(#f23645, 78)' in src and 'color = color.new(dir == 1 ? #089981 : #f23645, 0), textcolor = color.white, size = szMain' in src
 
 
 def test_ote_stop_choice_and_aval_filters():
@@ -294,4 +294,14 @@ def test_ifvg_runs_on_the_chart_like_pedros_model():
 def test_chart_stays_clean_by_default():
     # Pedro 2026-12-14: "wayy too messy ... I can barely see the chart with all those Fvg"
     src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
-    assert 'fvgDraw   = input.string("Off", "FVG / iFVG boxes on this chart' in src
+    # ... "it's not about turning off Fvg ... it's us figuring out a solution to see better": gaps stay, lighter;
+    # the card moves out of the newest candles (where setups print) and drops the stats block by default
+    assert 'fvgDraw   = input.string("All (like Nephew Sam)"' in src and 'color.new(#089981, 88)' in src
+    assert 'cardPos    = input.string("Bottom left"' in src and 'showStats  = input.bool(false' in src
+
+
+def test_live_setup_labels_sit_at_the_entry_candle():
+    # Pedro 2026-12-14 "can't even see the set up": price labels were drawn 30 bars ahead, off the right edge
+    src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
+    assert 'entLbl := label.new(x1, evEntry' in src and 'el := label.new(x1, E' in src
+    assert 'tl.push(label.new(x1, v' in src and 'style = label.style_label_right' in src
