@@ -3201,7 +3201,8 @@ def _journal_workspace_record(section: str, body: dict) -> dict:
             value = []
         record[key] = value
     if section in ('plans', 'studies'):
-        record['book'] = 'PAPER' if str(record.get('book', '')).upper() == 'PAPER' else 'LIVE'
+        book = str(record.get('book', '')).upper()
+        record['book'] = book if book in ('PAPER', 'EVAL') else 'LIVE'
     return record
 
 
@@ -3313,6 +3314,41 @@ async def _journal_system_update(request: Request):
     return {'status': 'ok', 'system': workspace['system']}
 
 
+@app.post('/journal/account-book')
+async def journal_account_book(request: Request):
+    """Which book an account's trades go to: LIVE, EVAL or PAPER (Pedro, 2026-12-14).
+
+    Body {"account": "Tradovate D123", "book": "EVAL", "move_existing": false}. Auto-logged fills
+    from that account land in that book from now on. move_existing also moves the account's trades
+    already in the journal (e.g. to fix the book of today's trades); without it, history stays where
+    it is -- an eval that turns funded keeps its eval history in EVAL.
+    """
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail='Send {"account": "...", "book": "EVAL"}')
+    account = str(body.get('account') or '').strip()[:120]
+    book = str(body.get('book') or '').strip().upper()
+    if not account:
+        raise HTTPException(status_code=400, detail='account is required')
+    if book not in ('LIVE', 'EVAL', 'PAPER'):
+        raise HTTPException(status_code=400, detail='book must be LIVE, EVAL or PAPER')
+    workspace = load_journal_workspace()
+    books = dict(workspace['system'].get('account_books') or {})
+    books[account] = book
+    workspace['system'] = {**workspace['system'], 'account_books': books}
+    save_journal_workspace(workspace)
+    moved = 0
+    if body.get('move_existing') is True:
+        trades = load_journal()
+        for i, t in enumerate(trades):
+            if isinstance(t, dict) and str(t.get('account') or '').strip() == account and str(t.get('trade_mode') or 'LIVE').upper() != book:
+                trades[i] = {**t, 'trade_mode': book, 'updated_at': utc_now_iso()}
+                moved += 1
+        if moved:
+            save_journal(trades)
+    return {'status': 'ok', 'account': account, 'book': book, 'moved': moved, 'account_books': books}
+
+
 @app.post('/journal/trade/update')
 async def journal_trade_update(request: Request):
     body = await request.json()
@@ -3343,8 +3379,8 @@ async def journal_trade_update(request: Request):
         else:
             updated[key] = value
     mode = str(updated.get('trade_mode', 'LIVE')).upper()
-    if mode not in ('LIVE', 'PAPER'):
-        raise HTTPException(status_code=400, detail='trade_mode must be LIVE or PAPER')
+    if mode not in ('LIVE', 'EVAL', 'PAPER'):
+        raise HTTPException(status_code=400, detail='trade_mode must be LIVE, EVAL or PAPER')
     updated['trade_mode'] = mode
     if 'realized_pnl' in body:
         try:
@@ -3363,7 +3399,7 @@ async def journal_trade_update(request: Request):
         updated['pnl'] = pnl
         updated['outcome'] = 'WIN' if pnl > 0 else ('LOSS' if pnl < 0 else 'BREAKEVEN')
     setup = str(updated.get('setup_type', '')).upper().strip()
-    if mode == 'LIVE' and setup and setup not in LIVE_MODELS:
+    if mode in ('LIVE', 'EVAL') and setup and setup not in LIVE_MODELS:
         raise HTTPException(status_code=400, detail=LIVE_MODEL_ERROR)
     updated['setup_type'] = setup
     if 'trade_date' in body:
@@ -3478,8 +3514,8 @@ def build_journal_trade(body: dict, context: tuple[dict, dict] | None = None) ->
         raise HTTPException(status_code=400, detail='direction must be LONG or SHORT')
 
     trade_mode = str(body.get('trade_mode', 'LIVE')).upper().strip()
-    if trade_mode not in ('LIVE', 'PAPER'):
-        raise HTTPException(status_code=400, detail='trade_mode must be LIVE or PAPER')
+    if trade_mode not in ('LIVE', 'EVAL', 'PAPER'):
+        raise HTTPException(status_code=400, detail='trade_mode must be LIVE, EVAL or PAPER')
 
     # realized_pnl takes priority; entry/exit/size are optional when it's provided
     realized_pnl_raw = None
@@ -3548,7 +3584,7 @@ def build_journal_trade(body: dict, context: tuple[dict, dict] | None = None) ->
     # Session: use provided value if given, else auto-detect
     session_val = str(body.get('session', '')).strip() or session_label()
     setup_type = str(body.get('setup_type', '')).strip().upper()
-    if trade_mode == 'LIVE' and setup_type and setup_type not in LIVE_MODELS:
+    if trade_mode in ('LIVE', 'EVAL') and setup_type and setup_type not in LIVE_MODELS:
         raise HTTPException(status_code=400, detail=LIVE_MODEL_ERROR)
     from services.journal_stats import news_day_for, tag_fields as _stats_tag_fields
     try:

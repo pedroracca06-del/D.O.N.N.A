@@ -367,8 +367,10 @@ async function refreshToday() {
     else { dt.hidden = true; }
   }
   if (jr && Array.isArray(jr.personal_trades)) {
-    window._tdAllTrades = jr.personal_trades.filter(t => String(t.trade_mode || 'LIVE').toUpperCase() === 'LIVE' && ['WIN', 'LOSS', 'BREAKEVEN', 'EOD_CLOSE'].indexOf(t.outcome) >= 0);
-    window._tdTodayTrades = jr.personal_trades.filter(t => String(t.trade_mode || 'LIVE').toUpperCase() === 'LIVE'
+    // real-risk books: Live and Eval (prop-firm evaluation rules are real); Paper stays out (2026-12-14)
+    const tdRisk = t => ['LIVE', 'EVAL'].indexOf(String(t.trade_mode || 'LIVE').toUpperCase()) >= 0;
+    window._tdAllTrades = jr.personal_trades.filter(t => tdRisk(t) && ['WIN', 'LOSS', 'BREAKEVEN', 'EOD_CLOSE'].indexOf(t.outcome) >= 0);
+    window._tdTodayTrades = jr.personal_trades.filter(t => tdRisk(t)
       && String(t.trade_date || '').slice(0, 10) === n.date && ['WIN', 'LOSS', 'BREAKEVEN', 'EOD_CLOSE'].indexOf(t.outcome) >= 0);
     tdGuardRender(window._tdTodayTrades);
   } else {

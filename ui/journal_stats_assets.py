@@ -357,7 +357,7 @@ function jstMetaText(d) {
   let when = '';
   try { when = new Date(d.as_of).toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York'}) + ' ET'; }
   catch (e) { when = String(d.as_of || ''); }
-  return (d.book === 'PAPER' ? 'Paper' : 'Live') + ' book · ' + Number(d.n_closed || 0) + ' closed trades · '
+  return ({PAPER: 'Paper', EVAL: 'Eval'}[d.book] || 'Live') + ' book · ' + Number(d.n_closed || 0) + ' closed trades · '
     + 'a setup needs ' + Number(d.min_n || 20) + ' trades for a verdict · as of ' + when;
 }
 
@@ -366,7 +366,7 @@ function jstRenderHTML(d) {
     return '<div class="jst-error">Stats could not be read.</div>';
   }
   if (!Number(d.n_closed || 0)) {
-    return '<div class="jst-empty"><b>No closed ' + (d.book === 'PAPER' ? 'paper' : 'live') + ' trades yet.</b>'
+    return '<div class="jst-empty"><b>No closed ' + ({PAPER: 'paper', EVAL: 'eval'}[d.book] || 'live') + ' trades yet.</b>'
       + 'Log trades with a setup tag to fill this in.</div>';
   }
   const tagged = (d.setups || []).reduce((a, c) => a + _jstN(c), 0);
@@ -460,7 +460,8 @@ async function jstSendToChart() {
   if (tv) tv.addEventListener('click', jstSendToChart);
   document.querySelectorAll('[data-stats-book]').forEach(b => {
     b.addEventListener('click', () => {
-      _jstBook = b.getAttribute('data-stats-book') === 'PAPER' ? 'PAPER' : 'LIVE';
+      const want = b.getAttribute('data-stats-book');
+      _jstBook = (want === 'PAPER' || want === 'EVAL') ? want : 'LIVE';
       document.querySelectorAll('[data-stats-book]').forEach(x => {
         const on = x === b;
         x.classList.toggle('active', on);

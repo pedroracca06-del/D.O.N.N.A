@@ -1,6 +1,6 @@
 """ui/import_api.py -- save trades from a broker CSV into the journal.
 
-POST /journal/import/commit {csv, account?, book: 'LIVE'|'PAPER'}
+POST /journal/import/commit {csv, account?, book: 'LIVE'|'EVAL'|'PAPER'}
     -> {added, skipped_duplicates, rejected: [{row, reason}], format, ...}
 
 Tradovate gives no API access to prop/evaluation accounts, so Pedro exports a
@@ -71,8 +71,8 @@ async def journal_import_commit(request: Request) -> dict:
     if len(text.encode('utf-8', errors='ignore')) > MAX_BYTES:
         raise HTTPException(status_code=413, detail='The file is too large (2 MB at most).')
     book = str(body.get('book') or 'LIVE').strip().upper()
-    if book not in ('LIVE', 'PAPER'):
-        raise HTTPException(status_code=400, detail='book must be LIVE or PAPER')
+    if book not in ('LIVE', 'EVAL', 'PAPER'):
+        raise HTTPException(status_code=400, detail='book must be LIVE, EVAL or PAPER')
     account = str(body.get('account') or '').strip()[:120]
 
     parsed = parse_trades_csv(text)

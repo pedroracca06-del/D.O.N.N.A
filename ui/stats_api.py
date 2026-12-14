@@ -1,7 +1,7 @@
 """ui/stats_api.py -- read-only routes behind the Journal "Stats" tab.
 
-GET /journal/stats?book=LIVE|PAPER       -> services.journal_stats.compute_journal_stats
-GET /journal/stats/pine?book=LIVE|PAPER  -> Pine v6 source of the "NOVA Stats" table
+GET /journal/stats?book=LIVE|EVAL|PAPER       -> services.journal_stats.compute_journal_stats
+GET /journal/stats/pine?book=LIVE|EVAL|PAPER  -> Pine v6 source of the "NOVA Stats" table
 
 Both only read the journal file. Nothing here writes, trades or calls the network.
 """
@@ -20,7 +20,7 @@ router = APIRouter()
 def _book(book: str) -> str:
     value = str(book or 'LIVE').strip().upper()
     if value not in BOOKS:
-        raise HTTPException(status_code=400, detail='book must be LIVE or PAPER')
+        raise HTTPException(status_code=400, detail='book must be LIVE, EVAL or PAPER')
     return value
 
 

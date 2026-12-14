@@ -106,7 +106,7 @@ def test_journal_add_rejects_unknown_trade_mode(monkeypatch):
         'realized_pnl': 50, 'trade_mode': 'SIM-ish',
     })
     assert response.status_code == 400
-    assert response.json()['detail'] == 'trade_mode must be LIVE or PAPER'
+    assert response.json()['detail'] == 'trade_mode must be LIVE, EVAL or PAPER'
 
 
 def test_journal_delete_removes_the_exact_selected_record(monkeypatch):

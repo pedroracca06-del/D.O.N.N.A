@@ -3776,15 +3776,23 @@ function setOutcome(o) {
   document.getElementById('jOutLoss').className = 'toggle-btn' + (o === 'LOSS'      ? ' active-loss' : '');
   document.getElementById('jOutBE').className   = 'toggle-btn' + (o === 'BREAKEVEN' ? ' active-be'   : '');
 }
+// Books (2026-12-14): LIVE (funded / real money), EVAL (prop-firm evaluations), PAPER (studies).
+function _jnBook(v) {
+  const b = String(v || 'LIVE').toUpperCase();
+  return (b === 'PAPER' || b === 'EVAL') ? b : 'LIVE';
+}
+const _JN_BOOK_WORD = {LIVE: 'live', EVAL: 'eval', PAPER: 'paper'};
 function setTradeMode(mode) {
-  _jTradeMode = mode === 'PAPER' ? 'PAPER' : 'LIVE';
+  _jTradeMode = _jnBook(mode);
   document.getElementById('jModeLive').className = 'toggle-btn' + (_jTradeMode === 'LIVE' ? ' active-live' : '');
+  const evalBtn = document.getElementById('jModeEval');
+  if (evalBtn) evalBtn.className = 'toggle-btn' + (_jTradeMode === 'EVAL' ? ' active-live' : '');
   document.getElementById('jModePaper').className = 'toggle-btn' + (_jTradeMode === 'PAPER' ? ' active-paper' : '');
   const setup = document.getElementById('jSetup');
   if (setup) {
     const experimental = Array.from(setup.options).find(o => o.value === 'EXPERIMENTAL');
-    if (experimental) experimental.disabled = _jTradeMode === 'LIVE';
-    if (_jTradeMode === 'LIVE' && setup.value === 'EXPERIMENTAL') setup.value = '';
+    if (experimental) experimental.disabled = _jTradeMode !== 'PAPER';
+    if (_jTradeMode !== 'PAPER' && setup.value === 'EXPERIMENTAL') setup.value = '';
   }
   syncSetupChips();
 }
@@ -3866,7 +3874,7 @@ document.getElementById('jOpenModal').addEventListener('click', () => {
   setText('jModalTitle','LOG TRADE'); setText('jSubmitBtn','LOG TRADE');
   // Log into whatever the journal is filtered to: the selected book (Live/Paper)
   // and, when one account is selected, that account.
-  if (typeof _jnMode !== 'undefined') setTradeMode(_jnMode === 'PAPER' ? 'PAPER' : 'LIVE');
+  if (typeof _jnMode !== 'undefined') setTradeMode(_jnBook(_jnMode));
   const chipBox = document.getElementById('jSetupChips');
   if (chipBox) chipBox.setAttribute('data-picked', '0');
   const more = document.getElementById('jMoreDetails');
@@ -4061,7 +4069,9 @@ function _jnDir(t) {
 }
 
 function _jnTradeMode(t) {
-  return String(t.trade_mode || 'LIVE').toUpperCase() === 'PAPER' ? 'PAPER' : 'LIVE';
+  // self-contained on purpose (the journal render harness lifts this function alone)
+  const b = String(t.trade_mode || 'LIVE').toUpperCase();
+  return (b === 'PAPER' || b === 'EVAL') ? b : 'LIVE';
 }
 
 function _jnEsc(s) {
@@ -4370,7 +4380,7 @@ function _jnRenderReview(row) {
       </div>
     </div>
     <div class="jn-rv-actions">
-      <span>This permanently removes the selected ${_jnTradeMode(t) === 'PAPER' ? 'paper study' : 'live trade'} record.</span>
+      <span>This permanently removes the selected ${_jnTradeMode(t) === 'PAPER' ? 'paper study' : _jnTradeMode(t) === 'EVAL' ? 'eval trade' : 'live trade'} record.</span>
       <div class="jn-record-actions"><button type="button" onclick="editTrade(${Number(t._journal_index)})">Edit Trade</button><button class="jn-delete-btn" type="button" onclick="deleteTrade(${Number(t._journal_index)})">Delete Trade</button></div>
     </div>`;
 }
@@ -4952,19 +4962,45 @@ function _jnRenderDecisions() {
   }).join('');
 }
 
+// Put every trade of one account (and its future auto-logged trades) in a book: Live, Eval or Paper.
+async function _jnSetAccountBook(account, book) {
+  const status = document.getElementById('jnAcctBookStatus');
+  if (status) status.textContent = 'Saving…';
+  try {
+    const res = await fetch('/journal/account-book', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({account: account, book: _jnBook(book), move_existing: true})});
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(out.detail || ('HTTP ' + res.status));
+    _jnMode = _jnBook(book);
+    _jnAccount = account;
+    _jnSelectedKey = null;
+    await refreshJournal();
+  } catch (e) {
+    if (status) status.textContent = 'Could not save: ' + (e && e.message ? e.message : e);
+  }
+}
 function _jnRenderDashboard(rows, allTrades, accounts) {
   const controls = document.getElementById('jDashboardControls');
   if (controls) {
     const bookCounts = {
       LIVE: allTrades.filter(t => _jnTradeMode(t) === 'LIVE').length,
+      EVAL: allTrades.filter(t => _jnTradeMode(t) === 'EVAL').length,
       PAPER: allTrades.filter(t => _jnTradeMode(t) === 'PAPER').length,
     };
+    // One account picked: say which book its trades belong in (an eval account -> Eval).
+    const acctBook = (_jnAccount !== 'all' && _jnAccount !== 'Unassigned')
+      ? '<div class="jn-dash-controls"><span class="jn-dash-label">' + _jnEsc(_jnAccount) + ' is</span>' +
+        ['LIVE', 'EVAL', 'PAPER'].map(k => '<button class="jn-chip' + (_jnMode === k ? ' active' : '') + '" data-jdash="acctbook" data-value="' + k + '" type="button">' +
+          {LIVE: 'Live (funded)', EVAL: 'Eval', PAPER: 'Paper'}[k] + '</button>').join('') +
+        '<span class="jn-reset-status" id="jnAcctBookStatus" role="status" aria-live="polite"></span></div>'
+      : '';
     const accountOptions = ['<button class="jn-chip' + (_jnAccount === 'all' ? ' active' : '') + '" data-jdash="account" data-value="all" type="button">All accounts</button>']
       .concat(accounts.map(a => '<button class="jn-chip' + (_jnAccount === a ? ' active' : '') + '" data-jdash="account" data-value="' + _jnEsc(a) + '" type="button">' + _jnEsc(a) + '</button>')).join('');
     controls.innerHTML = '<div class="jn-dash-controls"><span class="jn-dash-label">Book</span>' +
       '<button class="jn-chip' + (_jnMode === 'LIVE' ? ' active' : '') + '" data-jdash="mode" data-value="LIVE" type="button">Live · ' + bookCounts.LIVE + '</button>' +
+      '<button class="jn-chip' + (_jnMode === 'EVAL' ? ' active' : '') + '" data-jdash="mode" data-value="EVAL" type="button">Eval · ' + bookCounts.EVAL + '</button>' +
       '<button class="jn-chip' + (_jnMode === 'PAPER' ? ' active' : '') + '" data-jdash="mode" data-value="PAPER" type="button">Paper · ' + bookCounts.PAPER + '</button>' +
-      '<span class="jn-dash-sep"></span><span class="jn-dash-label">Account</span>' + accountOptions + '</div>' +
+      '<span class="jn-dash-sep"></span><span class="jn-dash-label">Account</span>' + accountOptions + '</div>' + acctBook +
       '<div class="jn-dash-controls"><span class="jn-dash-label">Period</span>' +
       Object.keys(_JN_PERIODS).map(k => '<button class="jn-chip' + (_jnPeriod === k ? ' active' : '') + '" data-jdash="period" data-value="' + k + '" type="button">' + _JN_PERIODS[k] + '</button>').join('') + '</div>' +
       '<div class="jn-reset-wrap"><button class="jn-reset-trades" type="button" onclick="resetJournalTrades()"' +
@@ -4975,7 +5011,8 @@ function _jnRenderDashboard(rows, allTrades, accounts) {
       controls.addEventListener('click', e => {
         const b = e.target.closest ? e.target.closest('[data-jdash]') : null;
         if (!b) return;
-        if (b.dataset.jdash === 'mode') { _jnMode = b.dataset.value === 'PAPER' ? 'PAPER' : 'LIVE'; _jnAccount = 'all'; }
+        if (b.dataset.jdash === 'acctbook') { _jnSetAccountBook(_jnAccount, b.dataset.value); return; }
+        if (b.dataset.jdash === 'mode') { _jnMode = _jnBook(b.dataset.value); _jnAccount = 'all'; }
         else if (b.dataset.jdash === 'account') _jnAccount = b.dataset.value;
         else if (b.dataset.jdash === 'period') _jnPeriod = b.dataset.value;
         _jnSelectedKey = null;
@@ -5221,6 +5258,7 @@ function renderJournal(data) {
     }, scope, '') : '';
     const modeOpts = {
       LIVE: 'Live trades (' + trades.filter(t => _jnTradeMode(t) === 'LIVE').length + ')',
+      EVAL: 'Eval trades (' + trades.filter(t => _jnTradeMode(t) === 'EVAL').length + ')',
       PAPER: 'Paper studies (' + trades.filter(t => _jnTradeMode(t) === 'PAPER').length + ')',
     };
     const accountOpts = {all: 'All accounts'};
@@ -5244,7 +5282,7 @@ function renderJournal(data) {
           _journalData._activeScope = val;
           _jnSelectedKey = null;
         } else if (dim === 'mode') {
-          _jnMode = val === 'PAPER' ? 'PAPER' : 'LIVE';
+          _jnMode = _jnBook(val);
           _jnAccount = 'all';
           _jnSelectedKey = null;
         } else if (dim === 'account') {

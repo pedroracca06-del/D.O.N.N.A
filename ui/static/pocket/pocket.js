@@ -317,7 +317,8 @@ const TARGETS = [['STOP', 'Stopped'], ['T1', 'T1'], ['T2', 'T2'], ['T3', 'T3'], 
 const confName = c => (CONF.find(x => x[0] === c) || [c, c])[1];
 const setupName = c => c === 'POWELL_10AM' ? '10 AM' : (c || '');
 const pct = v => v == null ? '—' : Math.round(v * 100) + '%';
-const bookOf = t => String(t.trade_mode || 'LIVE').toUpperCase();
+const bookOf = t => { const b = String(t.trade_mode || 'LIVE').toUpperCase(); return (b === 'PAPER' || b === 'EVAL') ? b : 'LIVE'; };
+const bookWord = b => ({PAPER: 'paper', EVAL: 'eval'}[b] || 'live');
 async function loadBook() {
   ensureBook();
   try { S.bookStats[S.book] = await api('/journal/stats?book=' + S.book); } catch (e) { /* keep the last numbers */ }
@@ -342,7 +343,7 @@ function renderTodayMore() {
   $('wkBars').innerHTML = days.map((dd, k) => `<div class="col"><div class="amt ${cls(sums[k])}">${counts[k] ? compact(sums[k]) : '—'}</div><div class="b ${sums[k] > 0 ? 'g' : sums[k] < 0 ? 'r' : ''}" data-f="${counts[k] ? Math.abs(sums[k]) / mx : 0}" style="height:${counts[k] ? Math.max(6, Math.abs(sums[k]) / mx * 82) : 4}px"></div><div class="d ${dd === today ? 'on' : ''}">${['MON', 'TUE', 'WED', 'THU', 'FRI'][k]}</div></div>`).join('');
   ensureBook();
   const o = (S.bookStats[S.book] || {}).overall;
-  $('tStatsLbl').textContent = 'Your stats · ' + (S.book === 'PAPER' ? 'paper' : 'live');
+  $('tStatsLbl').textContent = 'Your stats · ' + bookWord(S.book);
   $('tStats').innerHTML = o ? `<div class="mini"><div class="lbl">Win rate</div><div class="v">${pct(o.win_rate)}</div><div class="s">${o.wins}W · ${o.losses}L</div></div>
    <div class="mini"><div class="lbl">Net</div><div class="v ${cls(o.net)}">${Math.abs(o.net) >= 1000 ? (o.net < 0 ? '−' : '+') + '$' + (Math.abs(o.net) / 1000).toFixed(1) + 'k' : signed(o.net, 0)}</div><div class="s">after commission</div></div>
    <div class="mini"><div class="lbl">Avg</div><div class="v ${cls(o.avg)}">${o.avg == null ? '—' : signed(o.avg, 0)}</div><div class="s">per trade</div></div>
@@ -379,7 +380,7 @@ function renderBook(mine) {
   if (o) {
     $('jStats').innerHTML = `<div class="mini"><div class="lbl">Win rate</div><div class="v">${pct(o.win_rate)}</div><div class="s">${o.wins}W · ${o.losses}L${o.be ? ' · ' + o.be + ' BE' : ''}</div></div>
      <div class="mini"><div class="lbl">Net P&amp;L</div><div class="v ${cls(o.net)}">${Math.abs(o.net) >= 1000 ? (o.net < 0 ? '−' : '+') + '$' + (Math.abs(o.net) / 1000).toFixed(1) + 'k' : signed(o.net, 0)}</div><div class="s">after commission</div></div>
-     <div class="mini"><div class="lbl">Avg / trade</div><div class="v ${cls(o.avg)}">${o.avg == null ? '—' : signed(o.avg, 0)}</div><div class="s">${S.book === 'PAPER' ? 'paper book' : 'live book'}</div></div>
+     <div class="mini"><div class="lbl">Avg / trade</div><div class="v ${cls(o.avg)}">${o.avg == null ? '—' : signed(o.avg, 0)}</div><div class="s">${bookWord(S.book)} book</div></div>
      <div class="mini"><div class="lbl">Trades</div><div class="v">${o.n}</div><div class="s">closed</div></div>`;
     const rows = [...(st.setups || []), st.untagged].filter(x => x && x.n);
     $('jSetups').innerHTML = `<div class="line"><span class="lbl">Setup</span><span class="lbl">n · win · avg</span></div>` + (rows.length ? rows.map(x => `<div class="line"><span>${esc(x.label)}</span><span><span class="mut">${x.n} · </span>${pct(x.win_rate)} · <b class="${cls(x.avg)}">${x.avg == null ? '—' : signed(x.avg, 0)}</b></span></div>`).join('') : '<div class="empty">No closed trades in this book yet.</div>');
@@ -390,7 +391,7 @@ function renderBook(mine) {
     const d = new Date(t.trade_date + 'T12:00:00Z').toLocaleString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
     const tags = [setupName(t.setup_type), ...(t.confluence_tags || []).map(confName), t.target_reached ? (TARGETS.find(x => x[0] === t.target_reached) || [, ''])[1] : ''].filter(Boolean);
     return `<button class="line tline" data-ix="${t._journal_index}"><span>${d} · ${esc(t.ticker || '')} ${esc(String(t.direction || '').toLowerCase())}${S.jAcct === 'ALL' && t.account ? ` <span class="mut">· ${esc(t.account)}</span>` : ''}<span class="tags">${tags.length ? esc(tags.join(' · ')) : 'not tagged yet — tap to tag'}</span></span><b class="${cls(t.realized_pnl)}">${signed(t.realized_pnl)}</b></button>`;
-  }).join('') : `<div class="empty">No ${S.book === 'PAPER' ? 'paper' : 'live'} trades for this account yet.</div>`;
+  }).join('') : `<div class="empty">No ${bookWord(S.book)} trades for this account yet.</div>`;
   $('jRecent').querySelectorAll('[data-ix]').forEach(b => b.addEventListener('click', () => openTags(+b.dataset.ix)));
   fitSoon();
 }

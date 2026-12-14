@@ -819,6 +819,8 @@ def test_every_critical_dom_identifier_present():
 # ═══════════════════════════════════════════════════════════════════════
 
 _ACTIVE_FETCH_TARGETS = (
+    # Eval book (2026-12-14): the Journal puts one account's trades in Live / Eval / Paper.
+    '/journal/account-book',
     '/state-engine', '/major-indexes', '/futures-macro-pulse', '/btc-vix',
     '/trending-movers', '/calendar', '/dashboard-data', '/check-env', '/system-health',
     # Packet G: the global mic transcribes in-memory audio, then sends only

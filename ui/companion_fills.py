@@ -12,7 +12,8 @@ from TradingView's order history and posts them here:
 The fills are paired into round trips with the same FIFO matcher as the Tradovate Orders CSV
 import (scale-ins, scale-outs, reversals). Only finished trades are logged; an open position waits
 for its exit. A trade already in the journal (same trade_key) is skipped, so the companion can send
-the whole visible history every time. Paper fills go to the PAPER book, Tradovate fills to LIVE.
+the whole visible history every time. Paper fills go to the PAPER book, Tradovate fills to LIVE,
+unless the account was put in another book from the Journal (POST /journal/account-book: EVAL for an eval).
 Each new trade is built by main.build_journal_trade (the /journal/add rules), source
 'auto:tradingview-paper' / 'auto:tradingview-tradovate'. Nothing here trades.
 
@@ -199,7 +200,9 @@ async def companion_fills(request: Request, x_nova_companion_token: str | None =
     if len(orders) > MAX_ORDERS:
         raise HTTPException(status_code=413, detail=f'at most {MAX_ORDERS} orders per call')
     account = str(body.get('account') or ('TradingView Paper' if broker == 'paper' else 'Tradovate')).strip()[:120]
-    book = BOOKS[broker]
+    # an account can be put in another book from the Journal (e.g. a prop-firm eval -> EVAL)
+    chosen = ((main.load_journal_workspace().get('system') or {}).get('account_books') or {}).get(account)
+    book = chosen if chosen in ('LIVE', 'EVAL', 'PAPER') else BOOKS[broker]
 
     fills, rejected = to_fills(body['fills'], account)
     rows, still_open = match_fills(fills)
