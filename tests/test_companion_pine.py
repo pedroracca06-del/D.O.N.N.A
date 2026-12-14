@@ -202,8 +202,8 @@ def test_under_one_r_setups_hidden_and_stopped_setups_leave():
     # Pedro 2026-12-11: "dont show trade that produce less than a 1/1"
     assert 'rrMin     = input.float(1.0' in src
     assert 'if tg.size() == 0 or math.abs(tg.get(0) - ePx) < rrMin * math.abs(ePx - evStop)' in src
-    # "remove the trades after a while like if they get sl": stopped setups go 30 minutes after the stop
-    assert 'hideEng = not showPast and (newSetup or evState != 0 or not (focusP == 5 and focusT == evT))' in src
+    # 2026-12-14: a finished setup stays (marked) until a newer one takes the screen
+    assert 'hideEng = not showPast and (newSetup or not (focusP == 5 and focusT == evT))' in src
     assert 'focusT' in src
     # the SMT filter is for the shadow bot, off on the chart
     assert 'smtOn     = input.bool(false, "SMT filter (for the shadow bot' in src
@@ -358,3 +358,16 @@ def test_winners_leave_a_check_mark_too():
     src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
     assert 'if (si == 2 or si == 3) and sxSt.get(i) != 2 and sxSt.get(i) != 3 and showSetup' in src
     assert 'label.new(time, kT1.get(i), "✓"' in src and '"\\nTP1 hit " + str.format_time(time, "HH:mm", tz)' in src
+
+
+def test_last_setup_stays_until_a_new_one_and_marks_are_readable():
+    # Pedro 2026-12-14: "leave a winning or losing setup on screen till a new one comes" + "i dont see even the x"
+    src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
+    # nothing live -> the newest setup of any state stays the one on screen
+    assert '// nothing live: the latest setup stays on screen' in src
+    # when it finishes it is marked once, boxes stop growing
+    assert 'if kSt.get(fIdx) == 0' in src and '"✗ stopped" : mH > 0 or mSt == 2 or mSt == 3 ? "✓ TP1" : "no result"' in src
+    assert 'if showSetup and not showPast and not evClosed and not na(tagLbl) and not evMarked and evState != 0' in src
+    # the marks sit on a solid dark chip, full colour
+    assert 'color = color.new(#131722, 0), textcolor = color.new(#f23645, 0)' in src
+    assert 'color = color.new(#131722, 0), textcolor = color.new(#22c55e, 0)' in src

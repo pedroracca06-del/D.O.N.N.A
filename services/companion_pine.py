@@ -72,7 +72,7 @@ cIfvgBull = input.color(color.new(#0b4f44, 75), "iFVG colors (bull / bear)", inl
 cIfvgBear = input.color(color.new(#6e1a24, 75), "", inline = "ifvg", group = grpD)
 showSweep = input.bool(true, "Mark liquidity sweeps", group = grpD)
 showSetup = input.bool(true, "Draw the setup (entry / stop / TP1-TP3, like a position tool)", group = grpD)
-showPast  = input.bool(false, "Keep finished setups on the chart (off = one setup at a time, gone at its stop or TP1)", group = grpD)
+showPast  = input.bool(false, "Keep ALL finished setups on the chart (off = one setup at a time: the latest stays, marked, until a new one comes)", group = grpD)
 // the newest setup on the chart, any kind (one setup at a time, Pedro 2026-12-14); updated at the end of each bar
 var int focusT = na
 var int focusP = na
@@ -579,7 +579,9 @@ var bool evClosed = true
 f_planLbl(string nm, int d, float e, float s, float t, string extra) =>
     nm + (d == 1 ? " long" : " short") + extra + "\nentry " + f_fmt(e) + "   stop " + f_fmt(s) + (na(t) ? "" : "   TP " + f_fmt(t))
 finEng = newSetup or evState == 1 or evState == 3 or evState == 4
-hideEng = not showPast and (newSetup or evState != 0 or not (focusP == 5 and focusT == evT))
+// Pedro 2026-12-14: "leave a winning or losing setup on screen till a new one comes" -- a finished 10 AM stays
+// while it is still the latest setup (marked with its result below) and goes when a newer one takes the screen
+hideEng = not showPast and (newSetup or not (focusP == 5 and focusT == evT))
 if showSetup and not evClosed and not na(riskBox) and (hideEng or (showPast and finEng))
     if showPast
         fSt = newSetup ? nz(evState[1]) : evState
@@ -605,6 +607,16 @@ if newSetup and showSetup
     rewBox := na(evT1) ? na : box.new(x1, evEntry, x2, evT1, xloc = xloc.bar_time, border_color = color.new(#0e6b4f, 0), border_width = 2, bgcolor = color.new(#0e6b4f, 15))
     tagLbl := label.new(x1, evDir == 1 ? math.min(evStop, evEntry) : math.max(evStop, evEntry), f_planLbl(evName, evDir, evEntry, evStop, evT1, (evAgainst ? "  ·  against 4H" : "") + (evSmt ? "  ·  SMT" : "") + (evBrk ? "  ·  ⚠ " + brkName + " broke" : "")), xloc = xloc.bar_time, style = evDir == 1 ? label.style_label_up : label.style_label_down, color = color.new(evDir == 1 ? #089981 : #f23645, 0), textcolor = color.white, size = szSub)
     evClosed := false
+var bool evMarked = false
+if newSetup
+    evMarked := false
+if showSetup and not showPast and not evClosed and not na(tagLbl) and not evMarked and evState != 0
+    label.set_text(tagLbl, label.get_text(tagLbl) + "\n" + (evState == 1 ? "✗ stopped" : evHits > 0 ? "✓ TP" + str.tostring(evHits) : "no result"))
+    label.set_color(tagLbl, color.new(evState == 1 ? #f23645 : evHits > 0 ? #089981 : #5d606b, 35))
+    box.set_bgcolor(riskBox, color.new(#000000, 65))
+    if not na(rewBox)
+        box.set_bgcolor(rewBox, color.new(#0e6b4f, evHits > 0 ? 45 : 70))
+    evMarked := true
 
 // ---------- OTE on this chart's timeframe (Pedro 2026-12-12: "ote works on all time frames ... 1 m - 15min") ----------
 // A candle takes the low (for longs) of the last oteMin minutes: that low is the 1, the high since is the 0. No minimum
@@ -1004,6 +1016,12 @@ for i = 0 to 8
     if not na(ti) and kSt.get(i) == 0
         if fI < 0 or (hiWins and kP.get(i) > kP.get(fI)) or ((not hiWins or kP.get(i) == kP.get(fI)) and ti > kT.get(fI))
             fI := i
+// nothing live: the latest setup stays on screen (marked stopped / TP1) until a new one comes (Pedro 2026-12-14)
+if fI < 0
+    for i = 0 to 8
+        ti = kT.get(i)
+        if not na(ti) and (fI < 0 or ti > kT.get(fI))
+            fI := i
 live5L = hASt == 0 or hCSt == 0 or (evCode != 0 and evState == 0 and evDir == 1)
 live5S = hBSt == 0 or hDSt == 0 or (evCode != 0 and evState == 0 and evDir == -1)
 f_vs5(int i) => i >= 4 and i < 8 and (kDir.get(i) == 1 ? live5S : live5L)
@@ -1064,17 +1082,29 @@ for i = 0 to 8
         if si == 1 and sxSt.get(i) != 1 and showSetup
             nm = kCode.get(i) == 3 ? "OTE" : kCode.get(i) == 2 ? "IFVG" : evName
             tfx = i == 8 ? engTf + "m" : kP.get(i) == 5 ? tagHi : tagLo
-            label.new(time, kS.get(i), "✗", xloc = xloc.bar_time, style = label.style_label_center, color = color.new(#000000, 100), textcolor = color.new(#f23645, 30), size = size.small, tooltip = nm + (kDir.get(i) == 1 ? " long" : " short") + "  ·  " + tfx + "  ·  called " + str.format_time(ti, "HH:mm", tz) + "\nentry " + f_fmt(kE.get(i)) + "   stop " + f_fmt(kS.get(i)) + "   TP1 " + f_fmt(kT1.get(i)) + "\nstopped " + str.format_time(time, "HH:mm", tz))
+            label.new(time, kS.get(i), "✗", xloc = xloc.bar_time, style = label.style_label_center, color = color.new(#131722, 0), textcolor = color.new(#f23645, 0), size = size.small, tooltip = nm + (kDir.get(i) == 1 ? " long" : " short") + "  ·  " + tfx + "  ·  called " + str.format_time(ti, "HH:mm", tz) + "\nentry " + f_fmt(kE.get(i)) + "   stop " + f_fmt(kS.get(i)) + "   TP1 " + f_fmt(kT1.get(i)) + "\nstopped " + str.format_time(time, "HH:mm", tz))
         // TP1 can be hit and the trade closed on one candle (2 -> 3), so either state gets the mark, once
         if (si == 2 or si == 3) and sxSt.get(i) != 2 and sxSt.get(i) != 3 and showSetup
             nm2 = kCode.get(i) == 3 ? "OTE" : kCode.get(i) == 2 ? "IFVG" : evName
             tfx2 = i == 8 ? engTf + "m" : kP.get(i) == 5 ? tagHi : tagLo
-            label.new(time, kT1.get(i), "✓", xloc = xloc.bar_time, style = label.style_label_center, color = color.new(#000000, 100), textcolor = color.new(#089981, 20), size = size.small, tooltip = nm2 + (kDir.get(i) == 1 ? " long" : " short") + "  ·  " + tfx2 + "  ·  called " + str.format_time(ti, "HH:mm", tz) + "\nentry " + f_fmt(kE.get(i)) + "   stop " + f_fmt(kS.get(i)) + "   TP1 " + f_fmt(kT1.get(i)) + "\nTP1 hit " + str.format_time(time, "HH:mm", tz))
+            label.new(time, kT1.get(i), "✓", xloc = xloc.bar_time, style = label.style_label_center, color = color.new(#131722, 0), textcolor = color.new(#22c55e, 0), size = size.small, tooltip = nm2 + (kDir.get(i) == 1 ? " long" : " short") + "  ·  " + tfx2 + "  ·  called " + str.format_time(ti, "HH:mm", tz) + "\nentry " + f_fmt(kE.get(i)) + "   stop " + f_fmt(kS.get(i)) + "   TP1 " + f_fmt(kT1.get(i)) + "\nTP1 hit " + str.format_time(time, "HH:mm", tz))
         sxSt.set(i, si)
-// while it is live the boxes reach the current candle
+// while it is live the boxes reach the current candle; when it finishes it stays, faded, with its result
+var bool fMarked = false
+if keyNow != fKey[1]
+    fMarked := false
 if fIdx >= 0 and not na(fRb) and keyNow == fKey
-    box.set_right(fRb, math.max(box.get_right(fRb), time + 5 * tfMs))
-    box.set_right(fWb, math.max(box.get_right(fWb), time + 5 * tfMs))
+    if kSt.get(fIdx) == 0
+        box.set_right(fRb, math.max(box.get_right(fRb), time + 5 * tfMs))
+        box.set_right(fWb, math.max(box.get_right(fWb), time + 5 * tfMs))
+    else if not fMarked
+        mSt = kSt.get(fIdx)
+        mH = kH.get(fIdx)
+        label.set_text(fTg, label.get_text(fTg) + "\n" + (mSt == 1 ? "✗ stopped" : mH > 0 or mSt == 2 or mSt == 3 ? "✓ TP1" : "no result"))
+        label.set_color(fTg, color.new(mSt == 1 ? #f23645 : mH > 0 or mSt == 2 or mSt == 3 ? #089981 : #5d606b, 35))
+        box.set_bgcolor(fRb, color.new(#000000, 65))
+        box.set_bgcolor(fWb, color.new(#0e6b4f, mSt == 1 or mSt == 4 ? 75 : 45))
+        fMarked := true
 // the card: that one, or (nothing live) the most recent setup of any kind
 int cI = fI
 if cI < 0
