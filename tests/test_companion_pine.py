@@ -279,9 +279,9 @@ def test_ifvg_runs_on_the_chart_like_pedros_model():
     assert 'gT.get(j) - gB.get(j) > best' in src and 'startBar = usePv ? pvBar : bar_index - oteBars' in src
     # inversion = a body close through it; then away, touch, reject
     assert 'if bar_index > aBar and (dir == 1 ? close > dT : close < dB)' in src
-    assert 'away = dir == 1 ? far >= dT + ifvAway * (dT - dB)' in src
+    assert 'awayD = math.min(ifvAway * (dT - dB), ifvAwayMx * nz(atr15, 1e9))' in src
     assert 'rej = dir == 1 ? close >= dB and close > open : close <= dT and close < open' in src
-    assert 'if ifvOn and touch and rej and oteWin' in src and 'stp := ext - dir * syminfo.mintick' in src
+    assert 'if ifvOn and touch and rej and oteWin' in src and 'stp := ext - dir * (syminfo.mintick + ifvBuf * nz(atr15))' in src
     # TP1 = the first swing that pays at least rrMin x the risk
     assert 'math.abs(v - close) >= rrMin * rk' in src
     # drawn black and green, its own trades, counted in NOVA's record, shown in the setup row

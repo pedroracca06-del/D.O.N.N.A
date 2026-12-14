@@ -49,6 +49,8 @@ tfHi      = input.timeframe("5", "... and on", group = grpE)
 hiWins    = input.bool(false, "5m wins: skip 1m setups against a live 5m setup", group = grpE)
 ifvOn     = input.bool(true, "IFVG setups on this chart (sweep, the leg's main FVG closed through, retrace into it)", group = grpE)
 ifvAway   = input.float(2.0, "IFVG: before the retrace, price must move this many gap sizes away", minval = 0, step = 0.5, group = grpE)
+ifvAwayMx = input.float(0.5, "IFVG: ... but never more than this many 15m ATRs (big gaps)", minval = 0, step = 0.1, group = grpE)
+ifvBuf    = input.float(0.15, "IFVG: stop this many 15m ATRs beyond the retrace low / high", minval = 0, step = 0.05, group = grpE)
 grpK = "Kill zones (Pedro 2026-12-12: no setups outside them)"
 kzAsia    = input.session("2000-0000", "Asia", group = grpK)
 kzLon     = input.session("0200-0500", "London", group = grpK)
@@ -813,11 +815,14 @@ f_ifvLeg(int dir) =>
                 ext := dir == 1 ? low : high
         else
             ext := dir == 1 ? math.min(ext, low) : math.max(ext, high)
-            away = dir == 1 ? far >= dT + ifvAway * (dT - dB) : far <= dB - ifvAway * (dT - dB)
+            // big gaps: 2 x a 110-pt gap is never reached, so "away" is capped at ifvAwayMx x the 15m ATR (2026-12-14)
+            awayD = math.min(ifvAway * (dT - dB), ifvAwayMx * nz(atr15, 1e9))
+            away = dir == 1 ? far >= dT + awayD : far <= dB - awayD
             touch = away and (dir == 1 ? low <= dT : high >= dB)
             rej = dir == 1 ? close >= dB and close > open : close <= dT and close < open
             if ifvOn and touch and rej and oteWin
-                stp := ext - dir * syminfo.mintick
+                // a little room under the retrace low, like Pedro's stops (Asia 21:07: his 25,730 vs 25,741.75)
+                stp := ext - dir * (syminfo.mintick + ifvBuf * nz(atr15))
                 rk = math.abs(close - stp)
                 for v in sw
                     if (dir == 1 ? v > close : v < close) and math.abs(v - close) >= rrMin * rk and (na(t1) or (dir == 1 ? v < t1 : v > t1))
