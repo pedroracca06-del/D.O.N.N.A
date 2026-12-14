@@ -1020,11 +1020,17 @@ if keyNow != fKey
         sp = kS.get(fIdx)
         tp = kT1.get(fIdx)
         ote = kCode.get(fIdx) == 3
-        x1 = time
-        x2 = time + posLen * tfMs
+        // anchored at the setup's own entry candle (its timeframe's close), not where the chart noticed it
+        srcMs = (kP.get(fIdx) == 5 ? timeframe.in_seconds(tfHi) : timeframe.in_seconds(tfLo)) * 1000
+        x1 = kT.get(fIdx) + srcMs
+        x2 = math.max(x1 + posLen * tfMs, time + 5 * tfMs)
         fRb := box.new(x1, e, x2, sp, xloc = xloc.bar_time, border_color = ote ? color.new(#f23645, 40) : color.new(#000000, 0), border_width = ote ? 1 : 2, bgcolor = ote ? color.new(#f23645, 70) : color.new(#000000, 25))
         fWb := box.new(x1, e, x2, tp, xloc = xloc.bar_time, border_color = ote ? color.new(#089981, 40) : color.new(#0e6b4f, 0), border_width = ote ? 1 : 2, bgcolor = ote ? color.new(#089981, 70) : color.new(#0e6b4f, 15))
         fTg := label.new(x1, d == 1 ? math.min(sp, e) : math.max(sp, e), f_planLbl(ote ? "OTE" : "IFVG", d, e, sp, tp, "  ·  " + (kP.get(fIdx) == 5 ? tagHi : tagLo) + (kW4.get(fIdx) ? "  ·  with 4H" : htfB != 0 ? "  ·  against 4H" : "")), xloc = xloc.bar_time, style = d == 1 ? label.style_label_up : label.style_label_down, color = color.new(d == 1 ? #089981 : #f23645, 0), textcolor = color.white, size = szSub)
+// while it is live the boxes reach the current candle
+if fIdx >= 0 and not na(fRb) and keyNow == fKey
+    box.set_right(fRb, math.max(box.get_right(fRb), time + 5 * tfMs))
+    box.set_right(fWb, math.max(box.get_right(fWb), time + 5 * tfMs))
 // the card: that one, or (nothing live) the most recent setup of any kind
 int cI = fI
 if cI < 0
