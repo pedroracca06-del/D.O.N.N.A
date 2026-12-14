@@ -1165,6 +1165,8 @@ __CARD_STATS__
 alertcondition(newSetup and evCode == 1, "NOVA: 10 AM back across the open", "NOVA heads-up: price is back across the 10:00 open. Watch for the 2nd rejection.")
 alertcondition(ifNew, "NOVA: new IFVG setup", "NOVA heads-up: after a sweep, price closed through the leg's main FVG and rejected it on the retrace (1m / 5m).")
 alertcondition(oteNew, "NOVA: new OTE setup", "NOVA heads-up: after a liquidity grab, price rejected from the 0.62-0.79 OTE zone (1m / 5m).")
+// one alert for everything NOVA calls (Pedro 2026-12-14: "the companion said nothing")
+alertcondition(ifNew or oteNew or (newSetup and evCode == 1), "NOVA: any new setup", "NOVA heads-up: a new setup on your chart (IFVG / OTE / 10 AM). The card has entry, stop and TP1.")
 alertcondition(biasFlipped, "NOVA: 4H bias flipped", "NOVA heads-up: the 4-hour structure flipped the HTF bias.")
 alertcondition(keySwept, "NOVA: liquidity swept", "NOVA heads-up: a key level or 1H swing was swept and closed back.")
 '''

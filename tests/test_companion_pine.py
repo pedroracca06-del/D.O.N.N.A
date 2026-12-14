@@ -346,3 +346,8 @@ def test_hover_tooltips_on_sweeps_and_stopped_setups():
     src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
     assert 'tooltip = swName + " swept  ·  "' in src
     assert 'label.new(time, kS.get(i), "✗"' in src and '"\\nstopped " + str.format_time(time, "HH:mm", tz)' in src
+
+
+def test_one_alert_covers_every_setup():
+    src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
+    assert 'alertcondition(ifNew or oteNew or (newSetup and evCode == 1), "NOVA: any new setup"' in src
