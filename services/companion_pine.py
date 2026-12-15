@@ -1541,6 +1541,19 @@ alertcondition(oteNew, "NOVA: new OTE setup", "NOVA heads-up: after a liquidity 
 // shows it on its "also live" line
 anyNew = ifNew or oteNew or (newSetup and evCode == 1 and engOwn)
 alertcondition(anyNew, "NOVA: any new setup", "NOVA heads-up: a new setup (IFVG / OTE / 10 AM). The card has entry, stop and TP1.")
+// the same setups as one readable line each, for ONE TradingView alert: "NOVA Companion" -> "Any alert() function
+// call", with NOVA's webhook so it also reaches NOVA Pocket and the PC's browser (Pedro 2026-12-15)
+var array<int> alT = array.new<int>(9, 0)
+string alMsg = ""
+for i = 0 to 8
+    ti = kT.get(i)
+    if not na(ti) and ti != alT.get(i)
+        alT.set(i, ti)
+        if kSt.get(i) == 0 and not f_hid(i)
+            rk = math.abs(kE.get(i) - kS.get(i))
+            alMsg += (alMsg == "" ? "" : "\n") + "NOVA · " + f_nm(i) + (kDir.get(i) == 1 ? " long " : " short ") + f_tagOf(i) + " " + str.format_time(ti + f_srcMs(i), "HH:mm", tz) + " · entry " + f_fmt(kE.get(i)) + " · stop " + f_fmt(kS.get(i)) + " · TP1 " + f_fmt(kT1.get(i)) + (rk > 0 ? " (" + str.tostring(math.abs(kT1.get(i) - kE.get(i)) / rk, "#.#") + "R)" : "") + (kW4.get(i) == -1 ? " · against 4H" : "") + " · " + syminfo.ticker
+if alMsg != ""
+    alert(alMsg, alert.freq_once_per_bar)
 alertcondition(biasFlipped, "NOVA: 4H bias flipped", "NOVA heads-up: the 4-hour structure flipped the HTF bias.")
 alertcondition(keySwept, "NOVA: liquidity swept", "NOVA heads-up: a key level or 1H swing was swept and closed back.")
 '''

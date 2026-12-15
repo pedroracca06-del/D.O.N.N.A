@@ -355,6 +355,12 @@ def on_heartbeat(card: dict | None, *, background: bool | None = None) -> bool:
     """Called with each companion heartbeat. Returns True when an alert was started."""
     if not card:
         return False
+    try:  # TradingView's own alerts are flowing (services/tv_alerts.py): they send, so no double pings
+        from services import tv_alerts
+        if tv_alerts.active():
+            return False
+    except Exception:
+        pass
     parsed = parse_card(card.get('rows'), card.get('labels'))
     sent = False
     for kind in ('setup', 'ote'):

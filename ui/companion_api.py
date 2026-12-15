@@ -1,6 +1,7 @@
 """ui/companion_api.py -- /companion/* routes for the TradingView companion (2026-12-10).
 
-Two callers:
+Three callers:
+  * TradingView's alert webhook (2026-12-15), with ?key=...:  POST /companion/tv-alert (services/tv_alerts.py)
   * the PC agent (packet C2), with header X-Nova-Companion-Token:
       POST /companion/heartbeat, POST /companion/jobs/{id}/result
   * the dashboard (no token, same as the rest of the dashboard):
@@ -89,6 +90,26 @@ async def companion_job_result(job_id: str, request: Request,
     except companion.CompanionError as exc:
         raise _fail(exc)
     return {'status': 'ok', 'id': job['id'], 'job_status': job['status']}
+
+
+# ── TradingView alert webhook (key in the URL) ────────────────────────────
+
+@router.post('/companion/tv-alert')
+async def companion_tv_alert(request: Request, key: str | None = None):
+    """TradingView sends the NOVA Companion alert text here; NOVA Pocket devices get it as a push."""
+    from services import tv_alerts
+    if not tv_alerts.key_ok(key):
+        raise HTTPException(status_code=401, detail='unauthorized')
+    raw = await request.body()
+    if len(raw) > tv_alerts.MAX_BYTES:
+        raise HTTPException(status_code=413, detail='request body too large')
+    return tv_alerts.receive(raw.decode('utf-8', errors='replace'))
+
+
+@router.get('/companion/tv-alerts')
+async def companion_tv_alerts():
+    from services import tv_alerts
+    return {'alerts': tv_alerts.list_alerts()}
 
 
 # ── dashboard (no token) ──────────────────────────────────────────────────

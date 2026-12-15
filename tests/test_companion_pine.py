@@ -536,3 +536,11 @@ def test_sweep_leftovers_fixed():
     assert 'gNew = barstate.isconfirmed' in src and 'else if not g.inverted and gNew' in src   # L1
     assert 'if hisL.size() > 380' in src and 'f_hisL(label.new(xm, kS.get(i)' in src          # L4
     assert 'oteNowM' not in src and 'recOpen' not in src                     # L3
+
+
+def test_one_readable_alert_per_new_setup_for_the_webhook():
+    # Pedro 2026-12-15: the same ping on the phone, in NOVA Pocket and on the PC -- one TradingView alert
+    src = companion_pine({'as_of': '2026-12-15', 'book': 'LIVE_EVAL'})
+    assert 'alert(alMsg, alert.freq_once_per_bar)' in src
+    assert '"NOVA · " + f_nm(i)' in src and '" · entry " + f_fmt(kE.get(i))' in src
+    assert 'if kSt.get(i) == 0 and not f_hid(i)' in src
