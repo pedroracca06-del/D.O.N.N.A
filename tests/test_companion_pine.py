@@ -367,7 +367,7 @@ def test_last_setup_stays_until_a_new_one_and_marks_are_readable():
     assert '// nothing live: the setup that was ON SCREEN stays' in src
     # when it finishes it is marked once, boxes stop growing
     assert 'if mSt == 0 or mSt == 2' in src and '✓ TP1  ·  closed at entry' in src
-    assert 'if showSetup and not showPast and not evClosed and not na(tagLbl) and not evMarked and evState != 0' in src
+    assert 'if barstate.isconfirmed and showSetup and not showPast and not evClosed and not na(tagLbl) and not evMarked and evState != 0' in src
     # the marks sit on a solid dark chip, full colour
     assert 'color = color.new(#131722, 0), textcolor = color.new(#f23645, 0)' in src
     assert 'color = color.new(#131722, 0), textcolor = color.new(#22c55e, 0)' in src
@@ -477,3 +477,13 @@ def test_trade_keeps_the_screen_until_it_is_really_done():
     assert '(kSt.get(fIdx) == 0 or kSt.get(fIdx) == 2)' in src
     assert 'TP1 hit  ·  stop now at entry, running to TP2' in src and '✓ TP3  ·  full target' in src and '✓ TP1  ·  closed at entry' in src
     assert 'and not fDone' in src and 'fT3v := t3' in src
+
+
+def test_drawings_change_only_on_a_closed_candle():
+    # Pedro 2026-12-15 live: three setups drawn at once and "✓ TP1 ✓ TP1" -- per-tick re-runs on the live candle
+    src = companion_pine({'as_of': '2026-12-15', 'book': 'LIVE_EVAL'})
+    assert 'if keyNow != fKey and barstate.isconfirmed' in src
+    assert 'if fIdx >= 0 and not na(fRb) and keyNow == fKey and barstate.isconfirmed' in src
+    assert 'if barstate.isconfirmed and not na(ti) and not f_hid(i)' in src
+    assert 'if newSetup and showSetup and engOwn and barstate.isconfirmed' in src
+    assert 'fTxt0 := label.get_text(fTg)' in src and 'label.get_text(fTg) + "\\n✓ TP1 hit' not in src

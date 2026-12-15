@@ -589,7 +589,7 @@ finEng = newSetup or evState == 1 or evState == 3 or evState == 4
 // Pedro 2026-12-14: "leave a winning or losing setup on screen till a new one comes" -- a finished 10 AM stays
 // while it is still the latest setup (marked with its result below) and goes when a newer one takes the screen
 hideEng = not showPast and (newSetup or not (focusP == 5 and focusT == evT))
-if showSetup and not evClosed and not na(riskBox) and (hideEng or (showPast and finEng))
+if barstate.isconfirmed and showSetup and not evClosed and not na(riskBox) and (hideEng or (showPast and finEng))
     if showPast
         fSt = newSetup ? nz(evState[1]) : evState
         fHits = newSetup ? nz(evHits[1]) : evHits
@@ -605,7 +605,7 @@ if showSetup and not evClosed and not na(riskBox) and (hideEng or (showPast and 
         box.delete(rewBox)
         label.delete(tagLbl)
     evClosed := true
-if newSetup and showSetup and engOwn
+if newSetup and showSetup and engOwn and barstate.isconfirmed
     // starts at the real entry: the open of the bar after the setup candle closed (Pedro 2026-12-11)
     x1 = entT
     // fixed width in chart bars, like a position tool: 30 bars is 30 min on 1m, 2.5 h on 5m
@@ -617,7 +617,7 @@ if newSetup and showSetup and engOwn
 var bool evMarked = false
 if newSetup
     evMarked := false
-if showSetup and not showPast and not evClosed and not na(tagLbl) and not evMarked and evState != 0
+if barstate.isconfirmed and showSetup and not showPast and not evClosed and not na(tagLbl) and not evMarked and evState != 0
     label.set_text(tagLbl, label.get_text(tagLbl) + "\n" + (evState == 1 ? "✗ stopped" : evHits > 0 ? "✓ TP" + str.tostring(evHits) : "no result"))
     label.set_color(tagLbl, color.new(evState == 1 ? #f23645 : evHits > 0 ? #089981 : #5d606b, 35))
     box.set_bgcolor(riskBox, color.new(#000000, 65))
@@ -1067,6 +1067,12 @@ kP = array.from(5, 5, 5, 5, 1, 1, 1, 1, 5)
 var int fIdx = -1
 var int fT0 = na
 var bool fDone = false
+// Pedro 2026-12-15 (live chart: three setups drawn at once, "✓ TP1 ✓ TP1"): on a live candle TradingView re-runs the
+// script on every tick, so drawings were deleted / redrawn / appended to several times per candle. Every drawing change
+// now happens only when a candle closes (barstate.isconfirmed -- always true on history), and label texts are rebuilt,
+// never appended, so live, replay and history draw the same thing.
+var int fMk = 0      // 0 = nothing noted yet, 2 = "TP1 hit, running" noted, 9 = final result noted
+var string fTxt0 = ""
 int fI = -1
 // hidden: the 5m setups on a 1m / 3m chart (they only warn), and the 5m 10 AM engine on a chart that is not 5m
 f_hid(int i) => (i < 4 and hideHi) or (i == 8 and not engOwn)
@@ -1121,7 +1127,9 @@ f_beyond(int d, float ref) =>
 f_tpLbl(int x, float y, string t) =>
     label.new(x, y, t, xloc = xloc.bar_time, style = label.style_label_left, color = color.new(#000000, 100), textcolor = color.new(#089981, 0), size = size.small)
 keyNow = fI >= 0 and fI < 8 ? str.tostring(fI) + "|" + str.tostring(kT.get(fI)) : ""
-if keyNow != fKey
+if keyNow != fKey and barstate.isconfirmed
+    fMk := 0
+    fDone := false
     if not na(fTg)
         if showPast and fIdx >= 0 and kT.get(fIdx) == fT0
             pSt = kSt.get(fIdx)
@@ -1164,6 +1172,7 @@ if keyNow != fKey
         fRb := box.new(x1, e, x2, sp, xloc = xloc.bar_time, border_color = ote ? color.new(#f23645, 40) : color.new(#000000, 0), border_width = ote ? 1 : 2, bgcolor = ote ? color.new(#f23645, 70) : color.new(#000000, 25))
         fWb := box.new(x1, e, x2, tp, xloc = xloc.bar_time, border_color = ote ? color.new(#089981, 40) : color.new(#0e6b4f, 0), border_width = ote ? 1 : 2, bgcolor = ote ? color.new(#089981, 70) : color.new(#0e6b4f, 15))
         fTg := label.new(x1, d == 1 ? math.min(sp, e) : math.max(sp, e), f_planLbl(ote ? "OTE" : "IFVG", d, e, sp, tp, "  ·  " + (kP.get(fIdx) == 5 ? tagHi : tagLo) + (f_vs5(fIdx) ? "  ·  ⚠ against " + tagHi : "") + (kW4.get(fIdx) ? "  ·  with 4H" : htfB != 0 ? "  ·  against 4H" : "")), xloc = xloc.bar_time, style = d == 1 ? label.style_label_up : label.style_label_down, color = color.new(d == 1 ? #089981 : #f23645, 0), textcolor = color.white, size = szSub)
+        fTxt0 := label.get_text(fTg)
         t2 = na(kT2.get(fIdx)) ? f_beyond(d, tp) : kT2.get(fIdx)
         r3 = kT3.get(fIdx)
         t3 = na(r3) ? f_beyond(d, t2) : r3 == t2 ? f_beyond(d, f_beyond(d, t2)) : f_beyond(d, r3)
@@ -1185,7 +1194,7 @@ var array<int> sxT = array.new<int>(9, 0)
 for i = 0 to 8
     ti = kT.get(i)
     si = kSt.get(i)
-    if not na(ti) and not f_hid(i)
+    if barstate.isconfirmed and not na(ti) and not f_hid(i)
         if ti != sxT.get(i)
             sxT.set(i, ti)
             sxSt.set(i, -9)
@@ -1200,11 +1209,7 @@ for i = 0 to 8
             label.new(time, kT1.get(i), f_markTxt("✓", nm2, kDir.get(i), tfx2, ti), xloc = xloc.bar_time, style = kDir.get(i) == 1 ? label.style_label_down : label.style_label_up, color = color.new(#131722, 0), textcolor = color.new(#22c55e, 0), size = size.small, tooltip = nm2 + (kDir.get(i) == 1 ? " long" : " short") + "  ·  " + tfx2 + "  ·  called " + str.format_time(ti, "HH:mm", tz) + "\nentry " + f_fmt(kE.get(i)) + "   stop " + f_fmt(kS.get(i)) + "   TP1 " + f_fmt(kT1.get(i)) + "\nTP1 hit " + str.format_time(time, "HH:mm", tz))
         sxSt.set(i, si)
 // while it is live the boxes reach the current candle; when it finishes it stays, faded, with its result
-var int fMk = 0      // 0 = nothing noted yet, 2 = "TP1 hit, running" noted, 9 = final result noted
-if keyNow != fKey[1]
-    fMk := 0
-    fDone := false
-if fIdx >= 0 and not na(fRb) and keyNow == fKey
+if fIdx >= 0 and not na(fRb) and keyNow == fKey and barstate.isconfirmed
     mSt = kSt.get(fIdx)
     if mSt == 0 or mSt == 2
         box.set_right(fRb, math.max(box.get_right(fRb), time + 5 * tfMs))
@@ -1221,14 +1226,14 @@ if fIdx >= 0 and not na(fRb) and keyNow == fKey
         if not na(fG3)
             label.set_x(fG3, xr)
     if mSt == 2 and fMk == 0
-        label.set_text(fTg, label.get_text(fTg) + "\n✓ TP1 hit  ·  stop now at entry, running to TP2")
+        label.set_text(fTg, fTxt0 + "\n✓ TP1 hit  ·  stop now at entry, running to TP2")
         label.set_color(fTg, color.new(#089981, 0))
         fMk := 2
     hitT3 = mSt == 2 and not na(fT3v) and (kDir.get(fIdx) == 1 ? high >= fT3v : low <= fT3v)
     if (mSt == 1 or mSt == 3 or mSt == 4 or hitT3) and fMk != 9
         mH = kH.get(fIdx)
         res = hitT3 ? "✓ TP3  ·  full target" : mSt == 1 ? "✗ stopped" : mSt == 4 ? "no result" : mH >= 2 ? "✓ TP2  ·  then back to entry" : "✓ TP1  ·  closed at entry"
-        label.set_text(fTg, label.get_text(fTg) + "\n" + res)
+        label.set_text(fTg, fTxt0 + (fMk == 2 ? "\n✓ TP1 hit" : "") + "\n" + res)
         label.set_color(fTg, color.new(mSt == 1 ? #f23645 : mSt == 3 or hitT3 ? #089981 : #5d606b, 35))
         box.set_bgcolor(fRb, color.new(#000000, 65))
         box.set_bgcolor(fWb, color.new(#0e6b4f, mSt == 1 or mSt == 4 ? 75 : 45))
@@ -1353,7 +1358,7 @@ if cxNew and cxLb.size() > 0
 f_cxLbl(int j) =>
     b = cxTb.get(j)
     cxTn.get(j) + "  " + (cxTh.get(j) ? "✓ hit" : (cxM >= 570 and cxM < 660 ? str.tostring(f_cxP(b, true)) + "% by 11  ·  " : "") + str.tostring(f_cxP(b, false)) + "% by 4 PM")
-if showCtx and showCtxLv and cxLb.size() == 0 and cxTv.size() > 0
+if barstate.isconfirmed and showCtx and showCtxLv and cxLb.size() == 0 and cxTv.size() > 0
     for j = 0 to cxTv.size() - 1
         cxLb.push(label.new(time, cxTv.get(j), "", xloc = xloc.bar_time, style = label.style_label_left, color = color.new(#000000, 100), size = size.small, tooltip = "Chance price touches " + cxTn.get(j) + " " + f_fmt(cxTv.get(j)) + ", by how far it was from the 9:30 open\n(7.5 years of MNQ, confirmed on 2025-26)"))
 if cxLb.size() > 0
