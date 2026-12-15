@@ -83,9 +83,6 @@ markTxt   = input.string("Hover", "✓ / ✗ marks: details on", options = ["Hov
 // means the opposite, so a saved tick gives one setup at a time; untick it to keep every finished setup, faded.
 oneAtATime = input.bool(true, "One setup at a time (the latest stays, marked, until a new one comes; off = keep every finished setup)", group = grpD)
 showPast  = not oneAtATime
-// the newest setup on the chart, any kind (one setup at a time, Pedro 2026-12-14); updated at the end of each bar
-var int focusT = na
-var int focusP = na
 textSize  = input.string("Normal", "Text size", options = ["Small", "Normal", "Large"], group = grpD)
 grpP = "NOVA card"
 showCard   = input.bool(true, "NOVA card", group = grpP)
@@ -189,7 +186,6 @@ f_engine() =>
     newSess = ta.change(time("D")) != 0
     // setup windows: NY morning 08:00-11:30, and Asia 20:00-02:00 (Pedro trades Asia too, 2026-12-11)
     // setup windows = the kill zones (Pedro 2026-12-12: "not trading outside the kill zones")
-    inWin = f_inKz()
     // previous trading day (futures day starts at 18:00)
     var float dH = na
     var float dL = na
@@ -269,8 +265,13 @@ f_engine() =>
     var array<int> kTakenT = array.new<int>(10, 0)
     var array<float> kExt = array.new<float>(10, na)
     var array<bool> kDone = array.new<bool>(10, false)
-    if newDay
-        for i = 0 to 7
+    // each level's sweep is re-armed when the level itself is replaced (2026-12-15 sweep M5: it was midnight, while
+    // the futures day -- and so PDH / PDL -- changes at 18:00)
+    asiaStart = inAsia and not inAsia[1]
+    lonStart = inLon and not inLon[1]
+    pmStart = inPm and not inPm[1]
+    for i = 0 to 7
+        if i < 2 ? newSess : i < 4 ? asiaStart : i < 6 ? lonStart : pmStart
             kTaken.set(i, -1)
             kDone.set(i, false)
     if not na(h1H)
@@ -293,6 +294,12 @@ f_engine() =>
     var int brkDir = 0
     var int brkT = na
     var int brkIdx = -1
+    // two levels swept on one candle (PDH and London high, say): both are kept (2026-12-15 sweep M6)
+    int sw2Idx = -1
+    float sw2Lvl = na
+    float sw2Ext = na
+    int sw2FromT = na
+    bool swNow = false
     for i = 0 to 9
         isHi = i % 2 == 0
         lvl = i == 0 ? pdH : i == 1 ? pdL : i == 2 ? aH : i == 3 ? aL : i == 4 ? lH : i == 5 ? lL : i == 6 ? pmH : i == 7 ? pmL : i == 8 ? sw1H : sw1L
@@ -311,6 +318,12 @@ f_engine() =>
             if kTaken.get(i) >= 0
                 if isHi ? close < px : close > px
                     kDone.set(i, true)
+                    if swNow
+                        sw2Idx := swIdx
+                        sw2Lvl := swLvl
+                        sw2Ext := swExt
+                        sw2FromT := swFromT
+                    swNow := true
                     swId += 1
                     swIdx := i
                     swLvl := px
@@ -341,19 +354,12 @@ f_engine() =>
         gBot.push(high)
         gBull.push(false)
         gBorn.push(bar_index)
-    int ifDir = 0
-    float ifTop = na
-    float ifBot = na
     if gTop.size() > 0
         for j = gTop.size() - 1 to 0
             // gaps are remembered ~3.5 days as targets; only gaps under 300 bars old can become a setup
             age = bar_index - gBorn.get(j)
             gone = age > 1000
             flipped = gBull.get(j) ? close < gBot.get(j) : close > gTop.get(j)
-            if flipped and age <= 300 and ifDir == 0
-                ifDir := gBull.get(j) ? -1 : 1
-                ifTop := gTop.get(j)
-                ifBot := gBot.get(j)
             if flipped or gone
                 gTop.remove(j)
                 gBot.remove(j)
@@ -396,6 +402,7 @@ f_engine() =>
     var int evBrkIdx = -1
     var bool evSmt = false
     bool fresh = false
+    bool tp1Bar = false
     float ePx = close
     sCode = evCode
     sDir = evDir
@@ -468,6 +475,7 @@ f_engine() =>
         else if not na(evT1) and (evDir == 1 ? high >= evT1 : low <= evT1)
             evState := 2
             evHits := 1
+            tp1Bar := true
         else if newSess or time - evT >= 21600000
             // never reached the stop or TP1 within 6 hours (or the 18:00 session change): no result
             evState := 4
@@ -482,14 +490,16 @@ f_engine() =>
         if evHits == 3
             evState := 5
             evEndT := time
-        else if evDir == 1 ? close < evEntry : close > evEntry
+        // the stop is at entry after TP1: a touch ends it; on the TP1 candle itself only a close beyond it (2026-12-15
+        // sweep M8: a wick back to entry used to be ignored)
+        else if tp1Bar ? (evDir == 1 ? close < evEntry : close > evEntry) : (evDir == 1 ? low <= evEntry : high >= evEntry)
             evState := 3
             evEndT := time
         else if newSess or time - evT >= 21600000
             evState := 6
             evEndT := time
-    [swId[1], swIdx[1], swLvl[1], swExt[1], swFromT[1], swT[1], evCode[1], evDir[1], evT[1], evEntry[1], evStop[1], evT1[1], evT2[1], evT3[1], evZTop[1], evZBot[1], evState[1], evHits[1], evEndT[1], evSwept[1], evBrk[1], evBrkIdx[1], evSmt[1]]
-[swId, swIdx, swLvl, swExt, swFromT, swT, evCode, evDir, evT, evEntry, evStop, evT1, evT2, evT3, evZTop, evZBot, evState, evHits, evEndT, evSwept, evBrk, evBrkIdx, evSmt] = request.security(syminfo.tickerid, engEff, f_engine(), lookahead = barmerge.lookahead_on)
+    [swId[1], swIdx[1], swLvl[1], swExt[1], swFromT[1], swT[1], sw2Idx[1], sw2Lvl[1], sw2Ext[1], sw2FromT[1], evCode[1], evDir[1], evT[1], evEntry[1], evStop[1], evT1[1], evT2[1], evT3[1], evZTop[1], evZBot[1], evState[1], evHits[1], evEndT[1], evSwept[1], evBrk[1], evBrkIdx[1], evSmt[1]]
+[swId, swIdx, swLvl, swExt, swFromT, swT, sw2Idx, sw2Lvl, sw2Ext, sw2FromT, evCode, evDir, evT, evEntry, evStop, evT1, evT2, evT3, evZTop, evZBot, evState, evHits, evEndT, evSwept, evBrk, evBrkIdx, evSmt] = request.security(syminfo.tickerid, engEff, f_engine(), lookahead = barmerge.lookahead_on)
 evName = evCode == 1 ? "10 AM reversal" : evCode == 2 ? "IFVG" : "none yet"
 newSetup = not na(evT) and evT != nz(evT[1])
 newSweep = swId != nz(swId[1]) and swId > 0
@@ -507,15 +517,32 @@ engMs = timeframe.in_seconds(engEff) * 1000
 entT = na(evT) ? na : evT + engMs
 
 // ---------- liquidity sweeps (from the engine, so every timeframe shows the same ones) ----------
-swName = swIdx == 0 ? "PDH" : swIdx == 1 ? "PDL" : swIdx == 2 ? "Asia high" : swIdx == 3 ? "Asia low" : swIdx == 4 ? "London high" : swIdx == 5 ? "London low" : swIdx == 6 ? "NY PM high" : swIdx == 7 ? "NY PM low" : swIdx == 8 ? "1H high" : "1H low"
-if newSweep and showSweep
-    sc = swIdx % 2 == 0 ? #f23645 : #089981
-    x1 = swFromT - 12 * engMs
+f_swName(int k) => k == 0 ? "PDH" : k == 1 ? "PDL" : k == 2 ? "Asia high" : k == 3 ? "Asia low" : k == 4 ? "London high" : k == 5 ? "London low" : k == 6 ? "NY PM high" : k == 7 ? "NY PM low" : k == 8 ? "1H high" : "1H low"
+// old sweeps and ✓ / ✗ marks are kept in a capped list, oldest out first, so TradingView's 500-object limit never
+// removes the setup on screen (2026-12-15 sweep L4)
+var array<label> hisL = array.new<label>()
+var array<line> hisN = array.new<line>()
+f_hisL(label lb) =>
+    hisL.push(lb)
+    if hisL.size() > 380
+        label.delete(hisL.shift())
+f_hisN(line ln) =>
+    hisN.push(ln)
+    if hisN.size() > 300
+        line.delete(hisN.shift())
+f_swDraw(int k, float lvl, float ext, int fromT) =>
+    sc = k % 2 == 0 ? #f23645 : #089981
+    nm = f_swName(k)
+    x1 = fromT - 12 * engMs
     x2 = swT + 6 * engMs
-    line.new(x1, swLvl, x2, swLvl, xloc = xloc.bar_time, color = color.new(sc, 10), width = 2, style = line.style_dashed)
-    label.new(x2, swLvl, swName + " swept", xloc = xloc.bar_time, style = label.style_label_left, color = color.new(sc, 15), textcolor = color.white, size = szSub)
+    f_hisN(line.new(x1, lvl, x2, lvl, xloc = xloc.bar_time, color = color.new(sc, 10), width = 2, style = line.style_dashed))
+    f_hisL(label.new(x2, lvl, nm + " swept", xloc = xloc.bar_time, style = label.style_label_left, color = color.new(sc, 15), textcolor = color.white, size = szSub))
     // hover (tap on iPad / phone): which level was taken, where and when (Pedro 2026-12-14)
-    label.new(swFromT, swExt, "✕", xloc = xloc.bar_time, style = swIdx % 2 == 0 ? label.style_label_down : label.style_label_up, color = color.new(#000000, 100), textcolor = sc, size = szSub, tooltip = swName + " swept  ·  " + f_fmt(swLvl) + "  ·  " + str.format_time(swFromT, "HH:mm", tz) + (swIdx % 2 == 0 ? "\nprice went above it and closed back below" : "\nprice went below it and closed back above"))
+    f_hisL(label.new(fromT, ext, "✕", xloc = xloc.bar_time, style = k % 2 == 0 ? label.style_label_down : label.style_label_up, color = color.new(#000000, 100), textcolor = sc, size = szSub, tooltip = nm + " swept  ·  " + f_fmt(lvl) + "  ·  " + str.format_time(fromT, "HH:mm", tz) + (k % 2 == 0 ? "\nprice went above it and closed back below" : "\nprice went below it and closed back above")))
+if newSweep and showSweep
+    f_swDraw(swIdx, swLvl, swExt, swFromT)
+    if sw2Idx >= 0
+        f_swDraw(sw2Idx, sw2Lvl, sw2Ext, sw2FromT)
 keySwept = newSweep
 
 // ---------- FVG and inverse FVG boxes on this chart (Nephew_Sam_ rules) ----------
@@ -533,19 +560,20 @@ type Gap
 f_gapBox(int left, float top, float bot, color bg, string txt, color tc) =>
     box.new(left, top, left + boxLen, bot, border_color = color.new(#000000, 100), bgcolor = bg, text = txt, text_color = tc, text_size = size.small, text_halign = text.align_right, text_valign = text.align_center)
 var gaps = array.new<Gap>()
-if bar_index > 2 and low > high[2] and low - high[2] >= fvgMin
+gNew = barstate.isconfirmed    // 2026-12-15 sweep L1: a live candle could invert a gap and undo it before closing
+if gNew and bar_index > 2 and low > high[2] and low - high[2] >= fvgMin
     gaps.push(Gap.new(drawAll ? f_gapBox(bar_index - 1, low, high[2], cFvgBull, "FVG", color.new(#089981, 0)) : na, low, high[2], true, false, false, bar_index))
-if bar_index > 2 and high < low[2] and low[2] - high >= fvgMin
+if gNew and bar_index > 2 and high < low[2] and low[2] - high >= fvgMin
     gaps.push(Gap.new(drawAll ? f_gapBox(bar_index - 1, low[2], high, cFvgBear, "FVG", color.new(#f23645, 0)) : na, low[2], high, false, false, false, bar_index))
 for g in gaps
     if bar_index - g.born > maxBack
         g.dead := true
-    else if not g.inverted
+    else if not g.inverted and gNew
         if (g.bull and close < g.bot) or (not g.bull and close > g.top)
             g.inverted := true
             box.delete(g.b)
             g.b := drawAll ? f_gapBox(bar_index, g.top, g.bot, g.bull ? cIfvgBear : cIfvgBull, "iFVG", g.bull ? color.new(#f23645, 0) : color.new(#089981, 0)) : na
-    else if (g.bull and close > g.top) or (not g.bull and close < g.bot)
+    else if gNew and ((g.bull and close > g.top) or (not g.bull and close < g.bot))
         g.dead := true
 if gaps.size() > 0
     for k = gaps.size() - 1 to 0
@@ -561,32 +589,6 @@ while gaps.size() > 60
 f_pick(int k, float a, float b, float c) => k == 0 ? a : k == 2 ? c : b
 __ODDS__
 
-// ---------- the setup, drawn like a position tool ----------
-// The live setup is bright; finished setups stay on the chart, faded, with their result
-// (✓ TP / ✗ stopped / no result), so past days can be scrolled and judged.
-// ---------- NOVA's own record: every finished setup, stopped ones included (Pedro 2026-12-11) ----------
-// Scored like the shadow book: TP1 hit = +R to TP1, stopped = -1R, neither within 6 hours = no result.
-var int recW = 0
-var int recL = 0
-var int recX = 0
-var float recR = 0.0
-var bool recOpen = false
-if recOpen and (newSetup or evState != 0)
-    rS = newSetup ? nz(evState[1]) : evState
-    rH = newSetup ? nz(evHits[1]) : evHits
-    rRR = newSetup ? nz(evRR[1]) : nz(evRR)
-    if rS == 1
-        recL += 1
-        recR -= 1.0
-    else if rH > 0
-        recW += 1
-        recR += rRR
-    else
-        recX += 1
-    recOpen := false
-if newSetup
-    recOpen := true
-
 // The setup drawing is ONE place for every kind (IFVG, OTE and the 10 AM): see "the one on the chart" below.
 // (2026-12-15 sweep: the 10 AM drew itself next to a running setup, then vanished while still live.)
 f_planLbl(string nm, int d, float e, float s, float t, string extra) =>
@@ -601,7 +603,6 @@ f_planLbl(string nm, int d, float e, float s, float t, string extra) =>
 // separately: they never block each other or NOVA's IFVG / 10 AM setups (Pedro picks the direction).
 // Only inside the kill zones, and only off a clear move (the leg >= oteDisp x the 15m ATR), not chop.
 oteBars = math.max(2, math.round(oteMin * 60 / timeframe.in_seconds()))
-oteNowM = hour(time, tz) * 60 + minute(time, tz)
 oteWin = f_inKz()
 // a clear move, not chop: the leg must be at least oteDisp x the 15-minute ATR (finished 15m candles only)
 // never below the chart (2026-12-15): on charts above 15m the chart's own ATR is used
@@ -935,7 +936,7 @@ f_trk(int dir, bool sig, float stp, float t1, float t2, float t3, bool ifz, bool
             if hits == 3
                 st := 5
                 fin := true
-            else if dir == 1 ? close < E : close > E
+            else if tp1Now ? (dir == 1 ? close < E : close > E) : (dir == 1 ? low <= E : high >= E)
                 st := 3
                 fin := true
             else if oteNewSess or time - t0 >= 21600000
@@ -1122,8 +1123,6 @@ if fI < 0
 live5L = hASt == 0 or hCSt == 0 or (evCode != 0 and evState == 0 and evDir == 1)
 live5S = hBSt == 0 or hDSt == 0 or (evCode != 0 and evState == 0 and evDir == -1)
 f_vs5(int i) => i >= 4 and i < 8 and (kDir.get(i) == 1 ? live5S : live5L)
-focusP := fI >= 0 ? kP.get(fI) : na
-focusT := fI >= 0 ? kT.get(fI) : na
 // its drawing (any kind, the 10 AM too): two boxes, one label, TP lines; a new focus replaces it
 var box fRb = na
 var box fWb = na
@@ -1247,10 +1246,10 @@ for i = 0 to 8
         tfx = f_tagOf(i)
         tipA = nm + (kDir.get(i) == 1 ? " long" : " short") + "  ·  " + tfx + "  ·  called " + str.format_time(ti, "HH:mm", tz) + "\nentry " + f_fmt(kE.get(i)) + "   stop " + f_fmt(kS.get(i)) + "   TP1 " + f_fmt(kT1.get(i))
         if si == 1 and sxSt.get(i) != 1 and showSetup
-            label.new(xm, kS.get(i), f_markTxt("✗", nm, kDir.get(i), tfx, ti), xloc = xloc.bar_time, style = kDir.get(i) == 1 ? label.style_label_up : label.style_label_down, color = color.new(#131722, 0), textcolor = color.new(#f23645, 0), size = size.small, tooltip = tipA + "\nstopped " + str.format_time(xm, "HH:mm", tz))
+            f_hisL(label.new(xm, kS.get(i), f_markTxt("✗", nm, kDir.get(i), tfx, ti), xloc = xloc.bar_time, style = kDir.get(i) == 1 ? label.style_label_up : label.style_label_down, color = color.new(#131722, 0), textcolor = color.new(#f23645, 0), size = size.small, tooltip = tipA + "\nstopped " + str.format_time(xm, "HH:mm", tz)))
         // TP1 can be hit and the trade closed on one candle (2 -> 3 / 5 / 6), so any of them gets the mark, once
         if f_won(si) and not f_won(sxSt.get(i)) and showSetup
-            label.new(xm, kT1.get(i), f_markTxt("✓", nm, kDir.get(i), tfx, ti), xloc = xloc.bar_time, style = kDir.get(i) == 1 ? label.style_label_down : label.style_label_up, color = color.new(#131722, 0), textcolor = color.new(#22c55e, 0), size = size.small, tooltip = tipA + "\nTP1 hit " + str.format_time(xm, "HH:mm", tz))
+            f_hisL(label.new(xm, kT1.get(i), f_markTxt("✓", nm, kDir.get(i), tfx, ti), xloc = xloc.bar_time, style = kDir.get(i) == 1 ? label.style_label_down : label.style_label_up, color = color.new(#131722, 0), textcolor = color.new(#22c55e, 0), size = size.small, tooltip = tipA + "\nTP1 hit " + str.format_time(xm, "HH:mm", tz)))
         sxSt.set(i, si)
 // while it is live the boxes reach the current candle; when it finishes it stays, faded, with its result
 if fIdx >= 0 and not na(fRb) and keyNow == fKey
@@ -1353,7 +1352,7 @@ if cxM >= 570 and cxM < 960
         // the targets are fixed at the 9:30 open: distance in units of a usual day's NY range (median of the last 20)
         if cxRng.size() >= 5
             ur = cxRng.median()
-            nms = array.from("PDH", "PDL", "Asia H", "Asia L", "London H", "London L")
+            nms = array.from("RTH PDH", "RTH PDL", "Asia H", "Asia L", "London H", "London L")
             lvs = array.from(cxPH, cxPL, cxAH, cxAL, cxLH, cxLL)
             for j = 0 to 5
                 v = lvs.get(j)
@@ -1515,11 +1514,6 @@ __CARD_STATS__
 
     if barstate.islast and showCard
         // every setup: IFVG + OTE (this chart) + 10 AM (engine); scored at TP1 (success) or the stop
-        nW = recW + hARW + hBRW + hCRW + hDRW + lARW + lBRW + lCRW + lDRW
-        nL = recL + hARL + hBRL + hCRL + hDRL + lARL + lBRL + lCRL + lDRL
-        nX = recX + hARX + hBRX + hCRX + hDRX + lARX + lBRX + lCRX + lDRX
-        nR = recR + hARR + hBRR + hCRR + hDRR + lARR + lBRR + lCRR + lDRR
-        recN = nW + nL + nX
         // the honest long-run figure, not this chart's short history (Pedro 2026-12-15; research H-NV1: 34,000 setups,
         // May 2019 - Nov 2026, scored like this tracker, after $2.50 a round trip -- every year negative)
         recTxt = "NOVA setups over 7.5 yrs of MNQ: ~37% win, -0.12R a trade after costs  ·  heads-ups, not signals"

@@ -106,7 +106,7 @@ def test_sweeps_cover_key_levels_and_1h_swings():
     for name in ('"PDH"', '"PDL"', '"Asia high"', '"Asia low"', '"London high"', '"London low"',
                  '"NY PM high"', '"NY PM low"', '"1H high"', '"1H low"'):
         assert name in src, name
-    assert 'swName + " swept"' in src and 'ta.pivothigh(high, 12, 12)' in src
+    assert 'nm + " swept"' in src and 'f_swDraw(sw2Idx, sw2Lvl, sw2Ext, sw2FromT)' in src and 'ta.pivothigh(high, 12, 12)' in src
 
 
 def test_position_tool_setup_with_tp1_to_tp3():
@@ -116,7 +116,7 @@ def test_position_tool_setup_with_tp1_to_tp3():
     assert 'riskBox' not in src and 'kT2 = array.from(hAT2, hBT2, hCT2, hDT2, lAT2, lBT2, lCT2, lDT2, evT2)' in src
     assert 'evStop := tenUp ? o10 - dnAway : o10 + upAway' in src
     # setups only in the 08:00-11:30 window; only today's shows on the card
-    assert 'inWin = f_inKz()' in src and 'engToday = evCode != 0 and (evDay == etDay or time - evT < 43200000)' in src
+    assert 'inWin' not in src and 'engToday = evCode != 0 and (evDay == etDay or time - evT < 43200000)' in src
     # one card, bigger text by default, adjustable
     assert src.count('table.new(') == 1 and 'input.string("Normal", "Text size"' in src
 
@@ -140,7 +140,7 @@ def test_targets_are_structure_not_a_fixed_r():
     # Pedro: "my trading is not a mandatory 2/1 RR, it's based off structure"
     assert 'tg.unshift(close + evDir * 2 * riskE)' not in src and '2 * riskE' not in src
     assert 'if evDir == 1 and not gBull.get(j)' in src and 'pool.push(gBot.get(j))' in src
-    assert 'gone = age > 1000' in src and 'if flipped and age <= 300 and ifDir == 0' in src
+    assert 'gone = age > 1000' in src and 'ifDir' not in src
 
 
 def test_setup_box_width_follows_the_chart_timeframe():
@@ -204,7 +204,7 @@ def test_under_one_r_setups_hidden_and_stopped_setups_leave():
     assert 'if tg.size() == 0 or math.abs(tg.get(0) - ePx) < rrMin * math.abs(ePx - evStop)' in src
     # 2026-12-14: a finished setup stays (marked) until a newer one takes the screen
     assert 'hideEng' not in src and 'keyNow = fI >= 0 ? str.tostring(fI)' in src
-    assert 'focusT' in src
+    assert 'focusT' not in src
     # the SMT filter is for the shadow bot, off on the chart
     assert 'smtOn     = input.bool(false, "SMT filter (for the shadow bot' in src
 
@@ -212,7 +212,7 @@ def test_under_one_r_setups_hidden_and_stopped_setups_leave():
 def test_nova_keeps_its_own_record_of_every_setup():
     src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
     # Pedro 2026-12-11: stopped setups leave the chart but stay in NOVA's record on the card
-    assert 'var int recL = 0' in src and 'recR -= 1.0' in src and 'recR += rRR' in src
+    assert 'rL += 1' in src and 'rR -= 1.0' in src and 'rR += rr1' in src   # each tracker still scores itself
     assert 'NOVA setups over 7.5 yrs of MNQ: ~37% win, -0.12R a trade after costs' in src
     assert ' + 2, bgcolor' in src   # two extra card rows: NOVA's record and the OTE record
 
@@ -309,9 +309,8 @@ def test_live_setup_labels_sit_at_the_entry_candle():
     # 2026-12-14 (one setup at a time): one label per setup with entry / stop / TP, at the entry candle
     assert 'fTg := label.new(x1, d == 1 ? math.min(sp, e) : math.max(sp, e), f_planLbl(' in src
     # scored the moment TP1 (success) or the stop is hit; the card shows one setup and one record
-    assert 'if tp1Now' in src and 'if recOpen and (newSetup or evState != 0)' in src
-    assert 'nW = recW + hARW + hBRW + hCRW + hDRW + lARW + lBRW + lCRW + lDRW' in src and '"OTE record: "' not in src
-    assert 'focusT := fI >= 0 ? kT.get(fI) : na' in src
+    assert 'if tp1Now' in src and 'recOpen' not in src
+    assert 'recW' not in src and '"OTE record: "' not in src
 
 
 def test_one_answer_on_every_chart_and_5m_wins():
@@ -344,7 +343,7 @@ def test_focus_drawing_sits_at_the_setups_own_candle():
 def test_hover_tooltips_on_sweeps_and_stopped_setups():
     # Pedro 2026-12-14: "if i hover over it see what set up got sl"
     src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
-    assert 'tooltip = swName + " swept  ·  "' in src
+    assert 'tooltip = nm + " swept  ·  "' in src
     assert 'label.new(xm, kS.get(i), f_markTxt("✗"' in src and '"\\nstopped " + str.format_time(xm, "HH:mm", tz)' in src
 
 
@@ -524,3 +523,16 @@ def test_one_trade_record_for_screen_card_and_marks():
     assert 'cAgainst = kW4.get(cI) == -1' in src
     # the card never shows a hidden setup
     assert 'if not na(ti) and not f_hid(i) and (cI < 0 or ti > kT.get(cI))' in src
+
+
+def test_sweep_leftovers_fixed():
+    # 2026-12-15 sweep M4-M8, L1-L4
+    src = companion_pine({'as_of': '2026-12-15', 'book': 'LIVE_EVAL'})
+    assert '"RTH PDH", "RTH PDL"' in src                                     # M4: the research's PDH = 9:30-16:00
+    assert 'if i < 2 ? newSess : i < 4 ? asiaStart : i < 6 ? lonStart : pmStart' in src   # M5: re-armed with the level
+    assert 'sw2Idx := swIdx' in src and 'if sw2Idx >= 0' in src             # M6: two sweeps on one candle
+    assert 'else if tp1Now ? (dir == 1 ? close < E : close > E) : (dir == 1 ? low <= E : high >= E)' in src   # M8
+    assert 'tp1Bar ? (evDir == 1 ? close < evEntry : close > evEntry) : (evDir == 1 ? low <= evEntry : high >= evEntry)' in src
+    assert 'gNew = barstate.isconfirmed' in src and 'else if not g.inverted and gNew' in src   # L1
+    assert 'if hisL.size() > 380' in src and 'f_hisL(label.new(xm, kS.get(i)' in src          # L4
+    assert 'oteNowM' not in src and 'recOpen' not in src                     # L3
