@@ -1347,9 +1347,12 @@ if cxLb.size() > 0
     for j = 0 to cxLb.size() - 1
         lb = cxLb.get(j)
         p4 = f_cxP(cxTb.get(j), false)
+        // a level that was hit, or the session is over: the tag goes (Pedro 2026-12-15: the "✓ hit" tags were clutter)
+        done = cxTh.get(j) or cxM >= 960 or cxM < 570
         label.set_x(lb, time + 3 * tfMs)
-        label.set_text(lb, f_cxLbl(j))
-        label.set_textcolor(lb, cxTh.get(j) ? cMuted : p4 >= 75 ? cGreen : p4 >= 40 ? cGold : cMuted)
+        label.set_text(lb, done ? "" : f_cxLbl(j))
+        label.set_textcolor(lb, p4 >= 75 ? cGreen : p4 >= 40 ? cGold : cMuted)
+        label.set_tooltip(lb, done ? "" : "Chance price touches " + cxTn.get(j) + " " + f_fmt(cxTv.get(j)) + ", by how far it was from the 9:30 open\n(7.5 years of MNQ, confirmed on 2025-26)")
 
 // ---------- the NOVA card (one place: bias, setup, odds, OTE, your stats) ----------
 cardAt = cardPos == "Bottom right" ? position.bottom_right : cardPos == "Top left" ? position.top_left : cardPos == "Bottom left" ? position.bottom_left : position.top_right
