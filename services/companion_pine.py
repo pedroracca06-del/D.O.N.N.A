@@ -1538,8 +1538,9 @@ alertcondition(ifNew, "NOVA: new IFVG setup", "NOVA heads-up: after a sweep, pri
 alertcondition(oteNew, "NOVA: new OTE setup", "NOVA heads-up: after a liquidity grab, price rejected from the 0.62-0.79 OTE zone (1m / 5m).")
 // one alert for everything NOVA calls (Pedro 2026-12-14: "the companion said nothing")
 // every new setup, also one that waits while a trade after TP1 keeps the screen (2026-12-15 sweep H1): the card
-// shows it on its "also live" line
-anyNew = ifNew or oteNew or (newSetup and evCode == 1 and engOwn)
+// shows it on its "also live" line. Pedro 2026-12-15 ("why only 1 min?"): the alerts also carry the 5m setups and the
+// 10 AM when the chart is below 5m -- one alert on the 1m chart covers everything; the chart still draws only its own
+anyNew = nHC or nHD or nLC or nLD or nHA or nHB or nLA or nLB or (newSetup and evCode == 1)
 alertcondition(anyNew, "NOVA: any new setup", "NOVA heads-up: a new setup (IFVG / OTE / 10 AM). The card has entry, stop and TP1.")
 // the same setups as one readable line each, for ONE TradingView alert: "NOVA Companion" -> "Any alert() function
 // call", with NOVA's webhook so it also reaches NOVA Pocket and the PC's browser (Pedro 2026-12-15)
@@ -1549,7 +1550,8 @@ for i = 0 to 8
     ti = kT.get(i)
     if not na(ti) and ti != alT.get(i)
         alT.set(i, ti)
-        if kSt.get(i) == 0 and not f_hid(i)
+        // every timeframe NOVA reads (this chart's, 5m, the 10 AM): the line says which one
+        if kSt.get(i) == 0
             rk = math.abs(kE.get(i) - kS.get(i))
             alMsg += (alMsg == "" ? "" : "\n") + "NOVA · " + f_nm(i) + (kDir.get(i) == 1 ? " long " : " short ") + f_tagOf(i) + " " + str.format_time(ti + f_srcMs(i), "HH:mm", tz) + " · entry " + f_fmt(kE.get(i)) + " · stop " + f_fmt(kS.get(i)) + " · TP1 " + f_fmt(kT1.get(i)) + (rk > 0 ? " (" + str.tostring(math.abs(kT1.get(i) - kE.get(i)) / rk, "#.#") + "R)" : "") + (kW4.get(i) == -1 ? " · against 4H" : "") + " · " + syminfo.ticker
 if alMsg != ""

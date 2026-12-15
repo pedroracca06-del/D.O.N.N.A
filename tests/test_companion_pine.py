@@ -349,7 +349,7 @@ def test_hover_tooltips_on_sweeps_and_stopped_setups():
 
 def test_one_alert_covers_every_setup():
     src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
-    assert 'anyNew = ifNew or oteNew or (newSetup and evCode == 1 and engOwn)' in src and 'alertcondition(anyNew, "NOVA: any new setup"' in src
+    assert 'alertcondition(anyNew, "NOVA: any new setup"' in src
 
 
 def test_winners_leave_a_check_mark_too():
@@ -543,4 +543,5 @@ def test_one_readable_alert_per_new_setup_for_the_webhook():
     src = companion_pine({'as_of': '2026-12-15', 'book': 'LIVE_EVAL'})
     assert 'alert(alMsg, alert.freq_once_per_bar)' in src
     assert '"NOVA · " + f_nm(i)' in src and '" · entry " + f_fmt(kE.get(i))' in src
-    assert 'if kSt.get(i) == 0 and not f_hid(i)' in src
+    assert 'if kSt.get(i) == 0 and not f_hid(i)' not in src   # 5m and the 10 AM ping on a 1m chart too
+    assert 'anyNew = nHC or nHD or nLC or nLD or nHA or nHB or nLA or nLB or (newSetup and evCode == 1)' in src
