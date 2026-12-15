@@ -300,7 +300,7 @@ def test_chart_stays_clean_by_default():
     # ... "it's not about turning off Fvg ... it's us figuring out a solution to see better": gaps stay, lighter;
     # the card moves out of the newest candles (where setups print) and drops the stats block by default
     assert 'fvgDraw   = input.string("All (like Nephew Sam)"' in src and 'color.new(#089981, 88)' in src
-    assert 'cardPos    = input.string("Bottom left"' in src and 'showStats  = input.bool(true' in src  # on since 2026-12-15 (Pedro: put the stats board on)
+    assert 'cardPos    = input.string("Top right"' in src  # Pedro 2026-12-15: back to the top right and 'showStats  = input.bool(true' in src  # on since 2026-12-15 (Pedro: put the stats board on)
 
 
 def test_live_setup_labels_sit_at_the_entry_candle():

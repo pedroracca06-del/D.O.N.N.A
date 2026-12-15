@@ -82,7 +82,7 @@ var int focusP = na
 textSize  = input.string("Normal", "Text size", options = ["Small", "Normal", "Large"], group = grpD)
 grpP = "NOVA card"
 showCard   = input.bool(true, "NOVA card", group = grpP)
-cardPos    = input.string("Bottom left", "Card position", options = ["Top right", "Bottom right", "Top left", "Bottom left"], group = grpP)
+cardPos    = input.string("Top right", "Card position", options = ["Top right", "Bottom right", "Top left", "Bottom left"], group = grpP)
 htfLen     = input.int(3, "4H swing strength (bars each side)", minval = 2, maxval = 10, group = grpP)
 showOdds   = input.bool(true, "Your odds (from your journal)", group = grpP)
 showStats  = input.bool(true, "Your stats (Live + Eval, also in NOVA Pocket)", group = grpP)
