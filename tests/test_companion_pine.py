@@ -162,7 +162,7 @@ def test_live_setup_waits_and_finished_setups_stay_faded():
     assert 'evState := 4' in src and 'cSt == 4 ? "no result"' in src
     # finished setups are not deleted: they fade and carry their result, so past days can be judged
     # 2026-12-14: one setup at a time -- gone at the stop / TP1 unless "Keep finished setups" is on
-    assert 'box.delete(riskBox)' in src and 'label.delete(tagLbl)' in src and 'showPast  = input.bool(false' in src
+    assert 'box.delete(riskBox)' in src and 'label.delete(tagLbl)' in src and 'oneAtATime = input.bool(true' in src
     assert '"✗ stopped" : fHits > 0 ? "✓ TP" + str.tostring(fHits) : "no result"' in src
     assert 'max_labels_count = 500' in src
 
@@ -391,7 +391,7 @@ def test_setup_on_screen_stays_until_its_stop_or_tp1():
     # Pedro 2026-12-14 (replay): the live 14:04 short vanished when the 14:38 long came
     src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
     assert 'keepOn = not hiWins and fIdx >= 0 and fIdx < 8 and not na(fT0) and kT.get(fIdx) == fT0 and (kSt.get(fIdx) == 0 or kSt.get(fIdx) == 2) and not fDone' in src
-    assert 'if not keepOn and not na(ti) and (kSt.get(i) == 0 or kSt.get(i) == 2)' in src
+    assert 'if not keepOn and not na(ti) and kSt.get(i) == 0' in src
     assert src.index('var int fIdx = -1') < src.index('keepOn = not hiWins')
     # the alert follows what is on screen
     assert 'newOnScreen = keyNow != "" and keyNow != keyNow[1]' in src
@@ -457,7 +457,7 @@ def test_each_chart_shows_only_its_own_timeframe():
     src = companion_pine({'as_of': '2026-12-15', 'book': 'LIVE_EVAL'})
     assert 'showAllTf = input.bool(false, "Also draw 5m setups on 1m / 3m charts' in src
     assert 'f_hid(int i) => (i < 4 and hideHi) or (i == 8 and not engOwn)' in src
-    assert 'if not keepOn and not na(ti) and (kSt.get(i) == 0 or kSt.get(i) == 2) and not f_hid(i)' in src
+    assert 'if not keepOn and not na(ti) and kSt.get(i) == 0 and not f_hid(i) and (fIdx < 0 or na(fT0) or ti > fT0)' in src
     assert 'if newSetup and showSetup and engOwn' in src
     assert 'ifNew = (not hideHi and (nHC or nHD)) or nLC or nLD' in src
     assert 'f_vs5(int i)' in src and '⚠ against ' in src
@@ -487,3 +487,14 @@ def test_drawings_change_only_on_a_closed_candle():
     assert 'if barstate.isconfirmed and not na(ti) and not f_hid(i)' in src
     assert 'if newSetup and showSetup and engOwn and barstate.isconfirmed' in src
     assert 'fTxt0 := label.get_text(fTg)' in src and 'label.get_text(fTg) + "\\n✓ TP1 hit' not in src
+
+
+def test_screen_only_moves_forward_and_leaves_nothing_behind():
+    # Pedro 2026-12-15 live: the finished 02:31 short came back after the 04:03 long stopped, and his chart had the
+    # old "keep all finished setups" box ticked (504 NOVA labels). The box now means one-at-a-time, so a saved tick is safe.
+    src = companion_pine({'as_of': '2026-12-15', 'book': 'LIVE_EVAL'})
+    assert 'oneAtATime = input.bool(true' in src and 'showPast  = not oneAtATime' in src
+    assert 'and kSt.get(i) == 0 and not f_hid(i) and (fIdx < 0 or na(fT0) or ti > fT0)' in src
+    assert 'holdKey = fI < 0 and fIdx >= 0' in src and 'if keyNow != fKey and barstate.isconfirmed and not holdKey' in src
+    assert 'var array<box> nvB = array.new<box>()' in src and 'for b in nvB' in src and 'nvB.push(fRb)' in src
+    assert 'nvL.push(fG1)' in src and 'nvN.push(fL2)' in src and 'nvN.push(fL3)' in src

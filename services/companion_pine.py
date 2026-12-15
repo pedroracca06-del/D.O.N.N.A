@@ -79,7 +79,10 @@ cIfvgBear = input.color(color.new(#6e1a24, 75), "", inline = "ifvg", group = grp
 showSweep = input.bool(true, "Mark liquidity sweeps", group = grpD)
 showSetup = input.bool(true, "Draw the setup (entry / stop / TP1-TP3, like a position tool)", group = grpD)
 markTxt   = input.string("Hover", "✓ / ✗ marks: details on", options = ["Hover", "The mark itself"], group = grpD)
-showPast  = input.bool(false, "Keep ALL finished setups on the chart (off = one setup at a time: the latest stays, marked, until a new one comes)", group = grpD)
+// Pedro 2026-12-15: his chart had the old "keep all" box ticked (504 labels, every old setup still drawn). The box now
+// means the opposite, so a saved tick gives one setup at a time; untick it to keep every finished setup, faded.
+oneAtATime = input.bool(true, "One setup at a time (the latest stays, marked, until a new one comes; off = keep every finished setup)", group = grpD)
+showPast  = not oneAtATime
 // the newest setup on the chart, any kind (one setup at a time, Pedro 2026-12-14); updated at the end of each bar
 var int focusT = na
 var int focusP = na
@@ -1083,9 +1086,11 @@ f_hid(int i) => (i < 4 and hideHi) or (i == 8 and not engOwn)
 keepOn = not hiWins and fIdx >= 0 and fIdx < 8 and not na(fT0) and kT.get(fIdx) == fT0 and (kSt.get(fIdx) == 0 or kSt.get(fIdx) == 2) and not fDone
 if keepOn
     fI := fIdx
+// Pedro 2026-12-15 (live): after the 04:03 long stopped, the 02:31 short (already done, TP3) came back and was drawn
+// again. The screen only moves FORWARD: a new setup must be live and newer than the one on screen.
 for i = 0 to 8
     ti = kT.get(i)
-    if not keepOn and not na(ti) and (kSt.get(i) == 0 or kSt.get(i) == 2) and not f_hid(i)
+    if not keepOn and not na(ti) and kSt.get(i) == 0 and not f_hid(i) and (fIdx < 0 or na(fT0) or ti > fT0)
         if fI < 0 or (hiWins and kP.get(i) > kP.get(fI)) or ((not hiWins or kP.get(i) == kP.get(fI)) and ti > kT.get(fI))
             fI := i
 // nothing live: the setup that was ON SCREEN stays (marked stopped / TP1) until a new one comes (Pedro 2026-12-14);
@@ -1095,7 +1100,7 @@ if fI < 0 and fIdx >= 0 and fIdx < 8 and not na(fT0) and kT.get(fIdx) == fT0
 if fI < 0
     for i = 0 to 8
         ti = kT.get(i)
-        if not na(ti) and not f_hid(i) and (fI < 0 or ti > kT.get(fI))
+        if not na(ti) and not f_hid(i) and (fIdx < 0 or na(fT0) or ti > fT0) and (fI < 0 or ti > kT.get(fI))
             fI := i
 live5L = hASt == 0 or hCSt == 0 or (evCode != 0 and evState == 0 and evDir == 1)
 live5S = hBSt == 0 or hDSt == 0 or (evCode != 0 and evState == 0 and evDir == -1)
@@ -1127,9 +1132,24 @@ f_beyond(int d, float ref) =>
 f_tpLbl(int x, float y, string t) =>
     label.new(x, y, t, xloc = xloc.bar_time, style = label.style_label_left, color = color.new(#000000, 100), textcolor = color.new(#089981, 0), size = size.small)
 keyNow = fI >= 0 and fI < 8 ? str.tostring(fI) + "|" + str.tostring(kT.get(fI)) : ""
-if keyNow != fKey and barstate.isconfirmed
+// every object of the setup drawing is listed here, and (one at a time) ALL of them go before the next one is drawn
+var array<box> nvB = array.new<box>()
+var array<label> nvL = array.new<label>()
+var array<line> nvN = array.new<line>()
+holdKey = fI < 0 and fIdx >= 0    // nothing new: what is on screen stays as it is
+if keyNow != fKey and barstate.isconfirmed and not holdKey
     fMk := 0
     fDone := false
+    if not showPast
+        for b in nvB
+            box.delete(b)
+        for l in nvL
+            label.delete(l)
+        for n in nvN
+            line.delete(n)
+        nvB.clear()
+        nvL.clear()
+        nvN.clear()
     if not na(fTg)
         if showPast and fIdx >= 0 and kT.get(fIdx) == fT0
             pSt = kSt.get(fIdx)
@@ -1173,17 +1193,25 @@ if keyNow != fKey and barstate.isconfirmed
         fWb := box.new(x1, e, x2, tp, xloc = xloc.bar_time, border_color = ote ? color.new(#089981, 40) : color.new(#0e6b4f, 0), border_width = ote ? 1 : 2, bgcolor = ote ? color.new(#089981, 70) : color.new(#0e6b4f, 15))
         fTg := label.new(x1, d == 1 ? math.min(sp, e) : math.max(sp, e), f_planLbl(ote ? "OTE" : "IFVG", d, e, sp, tp, "  ·  " + (kP.get(fIdx) == 5 ? tagHi : tagLo) + (f_vs5(fIdx) ? "  ·  ⚠ against " + tagHi : "") + (kW4.get(fIdx) ? "  ·  with 4H" : htfB != 0 ? "  ·  against 4H" : "")), xloc = xloc.bar_time, style = d == 1 ? label.style_label_up : label.style_label_down, color = color.new(d == 1 ? #089981 : #f23645, 0), textcolor = color.white, size = szSub)
         fTxt0 := label.get_text(fTg)
+        nvB.push(fRb)
+        nvB.push(fWb)
+        nvL.push(fTg)
         t2 = na(kT2.get(fIdx)) ? f_beyond(d, tp) : kT2.get(fIdx)
         r3 = kT3.get(fIdx)
         t3 = na(r3) ? f_beyond(d, t2) : r3 == t2 ? f_beyond(d, f_beyond(d, t2)) : f_beyond(d, r3)
         fT3v := t3
         fG1 := f_tpLbl(x2, tp, "TP1 " + f_fmt(tp))
+        nvL.push(fG1)
         if not na(t2)
             fL2 := line.new(x1, t2, x2, t2, xloc = xloc.bar_time, color = color.new(#089981, 30), style = line.style_dashed, width = 1)
             fG2 := f_tpLbl(x2, t2, "TP2 " + f_fmt(t2))
+            nvN.push(fL2)
+            nvL.push(fG2)
         if not na(t3)
             fL3 := line.new(x1, t3, x2, t3, xloc = xloc.bar_time, color = color.new(#089981, 50), style = line.style_dotted, width = 1)
             fG3 := f_tpLbl(x2, t3, "TP3 " + f_fmt(t3))
+            nvN.push(fL3)
+            nvL.push(fG3)
 // short detail written on the mark when markTxt = "The mark itself" (for when hover does not show, Pedro 2026-12-14)
 f_markTxt(string sym, string nm, int d, string tfx, int ti) =>
     markTxt == "The mark itself" ? sym + " " + nm + (d == 1 ? " L " : " S ") + tfx + " " + str.format_time(ti, "HH:mm", tz) : sym
