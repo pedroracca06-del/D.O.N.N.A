@@ -65,3 +65,19 @@ def test_key_in_the_path_works_too(monkeypatch, data_dir):
     client = TestClient(main.app)
     assert client.post("/companion/tv-alert/wrong", content=MSG.encode("utf-8")).status_code == 401
     assert client.post("/companion/tv-alert/k3y", content=MSG.encode("utf-8")).json()["status"] == "ok"
+
+
+def test_old_webhook_address_takes_nova_alert_text(monkeypatch, data_dir):
+    # TradingView kept Pedro's saved /webhook address on the NOVA alert: NOVA's text goes to Pocket from there too,
+    # and never into the bot-signal path
+    sent = []
+    monkeypatch.setattr(pocket_setup, "SENDER", lambda sub, payload: sent.append(json.loads(payload)) or 201)
+    monkeypatch.setattr(pocket_setup, "BACKGROUND", False)
+    pocket_setup.add_subscription({"endpoint": "https://web.push.apple.com/abc", "keys": {"p256dh": "BKx", "auth": "q1"}})
+    called = []
+    monkeypatch.setattr(main, "process_signal", lambda payload: called.append(payload) or {"status": "ok", "data": {}})
+    r = TestClient(main.app).post("/webhook", content=MSG.encode("utf-8"), headers={"Content-Type": "text/plain"})
+    assert r.status_code == 200 and r.json()["status"] == "ok"
+    assert sent and sent[0]["title"] == "NOVA · IFVG long 1m 10:27" and called == []
+    # anything else that is not JSON is still refused, as before
+    assert TestClient(main.app).post("/webhook", content=b"hello").status_code == 400

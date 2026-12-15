@@ -2594,6 +2594,12 @@ async def webhook(request: Request):
     text = body.decode('utf-8', errors='ignore').strip()
     if not text:
         raise HTTPException(status_code=400, detail='Empty body')
+    # NOVA Companion's TradingView alert text ('NOVA · IFVG long 1m ...'), not a bot signal: it goes to NOVA
+    # Pocket as a notification and never reaches the signal / execution path below (2026-12-15: TradingView kept
+    # this saved webhook address on Pedro's alert).
+    if text.startswith('NOVA'):
+        from services import tv_alerts
+        return tv_alerts.receive(text[:tv_alerts.MAX_BYTES])
     try:
         payload = json.loads(text)
     except Exception:
