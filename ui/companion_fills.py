@@ -246,7 +246,8 @@ async def companion_fills(request: Request, x_nova_companion_token: str | None =
         'status': 'ok', 'book': book, 'added': len(added), 'skipped_duplicates': skipped,
         'open_positions': [{'contract': p['contract'], 'qty': p['qty']} for p in still_open],
         'rejected': rejected,
-        'trades': [{k: t.get(k) for k in ('trade_date', 'ticker', 'direction', 'entry_time', 'exit_time',
-                                          'entry_price', 'exit_price', 'size', 'realized_pnl', 'stop', 'tp1',
-                                          'setup_type', 'planned_rr', 'result_r', 'commission', 'gross_pnl')} for t in added],
+        'trades': [{**{k: t.get(k) for k in ('trade_date', 'ticker', 'direction', 'entry_time', 'exit_time',
+                                             'entry_price', 'exit_price', 'size', 'realized_pnl', 'stop', 'tp1',
+                                             'setup_type', 'planned_rr', 'result_r', 'commission', 'gross_pnl')},
+                    'index': len(existing) + i} for i, t in enumerate(added)],
     }

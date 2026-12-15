@@ -89,8 +89,9 @@ def signature(payload: dict[str, Any]) -> str:
 
 
 class FillSync:
-    def __init__(self, nova, logger, state_dir: Path, reader=read_executions):
+    def __init__(self, nova, logger, state_dir: Path, reader=read_executions, on_added=None):
         self.nova, self.logger, self.reader = nova, logger, reader
+        self.on_added = on_added   # called with the journal indexes of new trades (chart screenshot, 2026-12-15)
         self.sig_file = Path(state_dir) / "fills.sig"
         self.since_file = Path(state_dir) / "fills.since"
         self.cycle = 0
@@ -126,4 +127,10 @@ class FillSync:
         self.sig_file.write_text(sig + "\n", encoding="ascii")
         if result.get("added"):
             self.logger.info("Logged %s new %s trade(s) in NOVA", result.get("added"), result.get("book", ""))
+            indexes = [t.get("index") for t in result.get("trades") or [] if isinstance(t, dict) and isinstance(t.get("index"), int)]
+            if indexes and self.on_added is not None:
+                try:
+                    self.on_added(indexes)
+                except Exception as exc:   # a screenshot must never cost the log
+                    self.logger.info("Trade screenshot skipped: %s", exc)
         return result

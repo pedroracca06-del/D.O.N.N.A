@@ -54,6 +54,14 @@ class CompanionError(RuntimeError):
     """A safe, user-facing companion failure."""
 
 
+# TradingView is READ-ONLY for the companion (2026-12-15): it may read the chart, NOVA's drawings, prices, alerts and
+# take screenshots, never draw, create alerts, run replay or change / save Pine. Pedro does those himself.
+WRITE_CAPABILITIES = frozenset({
+    "draw_shape", "draw_remove", "alert_create", "alert_delete", "replay_start", "replay_step", "replay_stop",
+    "replay_autoplay", "pine_compile", "pine_new", "pine_save", "pine_set_source",
+})
+
+
 class TvRunner:
     def __init__(self, cli_path: str | Path | None = None, *, node_path: str = "node",
                  timeout: int = DEFAULT_TIMEOUT_SECONDS, redactions: tuple[str, ...] = ()):
@@ -73,6 +81,8 @@ class TvRunner:
         prefix = ALLOWED_COMMANDS.get(capability)
         if prefix is None:
             raise CompanionError(f"tv capability is not allowlisted: {capability}")
+        if capability in WRITE_CAPABILITIES:
+            raise CompanionError("TradingView is read-only for NOVA's assistant: Pedro does this himself")
         string_args = tuple(str(arg) for arg in args)
         if capability == "alert_delete":
             raise CompanionError("individual NOVA alert deletion is not supported by this tv CLI")

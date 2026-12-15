@@ -15,8 +15,18 @@ const READ_EXECUTIONS = `(async function () {
   if (!b) return {error: 'no broker is connected in TradingView'};
   var mi = b.metainfo() || {};
   var account = null; try { account = await b.currentAccount(); } catch (e) {}
+  try { var am = await b.accountsMetainfo(); (am || []).forEach(function (a) { if (String(a.id) === String(account) && a.name) account = a.name; }); } catch (e) {}
   var ex = await b.allExecutions();
   var hist = []; try { hist = (await b.ordersHistory()) || []; } catch (e) {}
+  // Tradovate (2026-12-15): allExecutions() and ordersHistory() come back empty; the day's orders and each symbol's
+  // executions are there
+  if (!hist.length) { try { hist = (await b.orders()) || []; } catch (e) {} }
+  if (!ex || !ex.length) {
+    ex = [];
+    var syms = {}; hist.forEach(function (o) { if (o && o.symbol) syms[String(o.symbol)] = 1; });
+    var names = Object.keys(syms);
+    for (var i = 0; i < names.length; i++) { try { ex = ex.concat((await b.executions(names[i])) || []); } catch (e) {} }
+  }
   return {
     broker_id: String(mi.id || ''), broker_title: String(mi.title || ''), account: account == null ? '' : String(account),
     executions: (ex || []).map(function (e) {

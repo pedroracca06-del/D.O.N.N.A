@@ -15,6 +15,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
+from companion.daily import DailyReport
 from companion.fills import FillSync
 from companion.jobs import JobHandlers, _bar_datetime, _items, _number
 from companion.tv import CompanionError, TvRunner
@@ -211,10 +212,12 @@ def _card_labels(result: dict) -> list[dict]:
 
 class CompanionAgent:
     def __init__(self, tv: TvRunner, nova: NovaClient, handlers: JobHandlers,
-                 logger: logging.Logger, watch: SetupWatch | None = None, fills: FillSync | None = None):
+                 logger: logging.Logger, watch: SetupWatch | None = None, fills: FillSync | None = None,
+                 daily: DailyReport | None = None):
         self.tv, self.nova, self.handlers, self.logger = tv, nova, handlers, logger
         self.watch = watch or SetupWatch()
         self.fills = fills
+        self.daily = daily
         self.stopping = False
 
     def run_once(self) -> int:
@@ -274,6 +277,12 @@ class CompanionAgent:
                 self.fills.maybe_sync()
             except Exception as exc:
                 self.logger.info("Trade auto-log skipped: %s", self.handlers._safe(exc))
+        # after the close: today's "You vs NOVA" in the Journal (2026-12-15)
+        if tv_ok and self.daily is not None:
+            try:
+                self.daily.maybe_run()
+            except Exception as exc:
+                self.logger.info("Daily review skipped: %s", self.handlers._safe(exc))
         return 10 if tv_ok else 60
 
     def run_forever(self) -> None:
@@ -298,7 +307,15 @@ def main() -> int:
     tv = TvRunner(redactions=(token,))
     nova = NovaClient(url, token)
     handlers = JobHandlers(tv, nova, state_dir=STATE_DIR, secrets=(token,))
-    agent = CompanionAgent(tv, nova, handlers, logger, fills=FillSync(nova, logger, STATE_DIR))
+    def screenshot_trades(indexes: list[int]) -> None:
+        # the chart right after the trade closed (auto-log runs every ~30 s), attached to the journal trade
+        for index in indexes:
+            handlers._capture_and_upload(index)
+            logger.info("Chart screenshot attached to trade %s", index)
+
+    agent = CompanionAgent(tv, nova, handlers, logger,
+                           fills=FillSync(nova, logger, STATE_DIR, on_added=screenshot_trades),
+                           daily=DailyReport(nova, logger, STATE_DIR))
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     PID_FILE.write_text(str(os.getpid()) + "\n", encoding="ascii")
 
