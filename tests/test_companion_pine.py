@@ -414,3 +414,16 @@ def test_after_a_setup_finishes_the_one_shown_stays_not_a_hidden_one():
     src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
     assert 'if fI < 0 and fIdx >= 0 and fIdx < 8 and not na(fT0) and kT.get(fIdx) == fT0' in src
     assert src.index('if fI < 0 and fIdx >= 0') < src.index('// nothing live: the setup that was ON SCREEN') + 400
+
+
+def test_todays_odds_from_the_history_research():
+    # Pedro 2026-12-14: "history repeating" -> H-CTX1 base rates (MNQ 2019-2026) on the card, rows 5 and 6
+    src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
+    assert 'showCtx   = input.bool(true, "Today\'s odds (from 7.5 years of MNQ history)"' in src
+    assert 'by 4 PM on 88% of days like this' in src and 'NY PM takes out the AM high' in src
+    assert 'NY beyond London high " + f_fmt(cxLH) + " 78%' in src and 'NY beyond London low " + f_fmt(cxLL) + " 69%' in src
+    assert 'by11 ? (b == 0 ? 79 : b == 1 ? 42 : b == 2 ? 20 : 1) : (b == 0 ? 84 : b == 1 ? 56 : b == 2 ? 35 : 7)' in src
+    assert 'table.cell(card, 0, 5, sit == ""' in src and '"Odds from the 9:30 open:  "' in src
+    # no PM-direction call: that one was a coin flip in the research
+    assert 'PM goes the same way' not in src
+    assert src.count('request.security(') == 7

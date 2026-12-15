@@ -1209,6 +1209,106 @@ if cI < 0
         if not na(ti) and (cI < 0 or ti > kT.get(cI))
             cI := i
 
+// ---------- today's odds: base rates from 7.5 years of MNQ (Pedro 2026-12-14: "history repeating itself") ----------
+// Research H-CTX1 (NOVA-Work-Progress/research): every number held in 2019-22 and 2023-24 and was confirmed once on
+// 2025-26 (MNQ 1m, 1,802 days). Odds for context, not signals. Levels come from this chart's candles (5m or lower).
+showCtx   = input.bool(true, "Today's odds (from 7.5 years of MNQ history)", group = grpP)
+cxM = hour(time, tz) * 60 + minute(time, tz)
+cxNew = ta.change(time("D")) != 0
+var float cxAH = na
+var float cxAL = na
+var float cxLH = na
+var float cxLL = na
+var float cxNO = na
+var float cxNH = na
+var float cxNL = na
+var float cxPH = na
+var float cxPL = na
+var float cxAmO = na
+var float cxAmC = na
+var float cxAmH = na
+var int cxS2 = 0
+var array<float> cxRng = array.new<float>()
+var array<string> cxTn = array.new<string>()
+var array<float> cxTv = array.new<float>()
+var array<int> cxTb = array.new<int>()
+var array<bool> cxTh = array.new<bool>()
+if cxNew
+    if not na(cxNH)
+        cxPH := cxNH
+        cxPL := cxNL
+        cxRng.push(cxNH - cxNL)
+        if cxRng.size() > 20
+            cxRng.shift()
+    cxAH := na
+    cxAL := na
+    cxLH := na
+    cxLL := na
+    cxNO := na
+    cxNH := na
+    cxNL := na
+    cxAmO := na
+    cxAmC := na
+    cxAmH := na
+    cxS2 := 0
+    cxTn.clear()
+    cxTv.clear()
+    cxTb.clear()
+    cxTh.clear()
+if cxM >= 1200
+    cxAH := na(cxAH) ? high : math.max(cxAH, high)
+    cxAL := na(cxAL) ? low : math.min(cxAL, low)
+if cxM >= 120 and cxM < 300
+    cxLH := na(cxLH) ? high : math.max(cxLH, high)
+    cxLL := na(cxLL) ? low : math.min(cxLL, low)
+if cxM >= 570 and cxM < 960
+    if na(cxNO)
+        cxNO := open
+        // the targets are fixed at the 9:30 open: distance in units of a usual day's NY range (median of the last 20)
+        if cxRng.size() >= 5
+            ur = cxRng.median()
+            nms = array.from("PDH", "PDL", "Asia H", "Asia L", "London H", "London L")
+            lvs = array.from(cxPH, cxPL, cxAH, cxAL, cxLH, cxLL)
+            for j = 0 to 5
+                v = lvs.get(j)
+                if not na(v) and v != cxNO and ur > 0
+                    dd = math.abs(v - cxNO) / ur
+                    cxTn.push(nms.get(j))
+                    cxTv.push(v)
+                    cxTb.push(dd < 0.25 ? 0 : dd < 0.5 ? 1 : dd < 1 ? 2 : 3)
+                    cxTh.push(false)
+    cxNH := na(cxNH) ? high : math.max(cxNH, high)
+    cxNL := na(cxNL) ? low : math.min(cxNL, low)
+    if cxTv.size() > 0
+        for j = 0 to cxTv.size() - 1
+            v = cxTv.get(j)
+            if not cxTh.get(j) and (v > cxNO ? high >= v : low <= v)
+                cxTh.set(j, true)
+if cxM >= 570 and cxM < 660
+    cxAmO := na(cxAmO) ? open : cxAmO
+    cxAmC := close
+    cxAmH := na(cxAmH) ? high : math.max(cxAmH, high)
+    if cxS2 == 0 and not na(cxLH)
+        if high > cxLH and close < cxLH
+            cxS2 := 1
+        else if low < cxLL and close > cxLL
+            cxS2 := -1
+// odds a level is touched, by its distance from the 9:30 open (all six levels pooled; 2025-26 numbers)
+f_cxP(int b, bool by11) =>
+    by11 ? (b == 0 ? 79 : b == 1 ? 42 : b == 2 ? 20 : 1) : (b == 0 ? 84 : b == 1 ? 56 : b == 2 ? 35 : 7)
+f_cxTgt(bool up) =>
+    int best = -1
+    if cxTv.size() > 0
+        for j = 0 to cxTv.size() - 1
+            v = cxTv.get(j)
+            if (up ? v > cxNO : v < cxNO) and (best < 0 or math.abs(v - cxNO) < math.abs(cxTv.get(best) - cxNO))
+                best := j
+    string t = ""
+    if best >= 0
+        by11 = cxM < 660
+        t := (up ? "↑ " : "↓ ") + cxTn.get(best) + " " + f_fmt(cxTv.get(best)) + "  " + (cxTh.get(best) ? "✓ hit" : (by11 ? str.tostring(f_cxP(cxTb.get(best), true)) + "% by 11:00, " : "") + str.tostring(f_cxP(cxTb.get(best), false)) + "% by 4 PM")
+    t
+
 // ---------- the NOVA card (one place: bias, setup, odds, OTE, your stats) ----------
 cardAt = cardPos == "Bottom right" ? position.bottom_right : cardPos == "Top left" ? position.top_left : cardPos == "Bottom left" ? position.bottom_left : position.top_right
 var table card = table.new(cardAt, 4, __CARD_ROWS__ + 2, bgcolor = color.new(cPanel, 0), border_color = color.new(#1c1c1c, 0), border_width = 1, frame_color = color.new(#3a3a3a, 0), frame_width = 1)
@@ -1280,6 +1380,26 @@ if barstate.islast and showCard
             oddsCol = cBrk ? cGold : noData or na(edge) ? cMuted : edge >= 0.05 ? cGreen : edge <= -0.05 ? cRed : cGold
             table.cell(card, 0, 4, oddsTxt, text_color = oddsCol, text_size = szSub, text_halign = text.align_left)
             table.merge_cells(card, 0, 4, 3, 4)
+    if barstate.islast and showCard and showCtx
+        lonDone = cxM >= 300 and cxM < 1080 and not na(cxLH) and not na(cxAH)
+        string sit = ""
+        if cxS2 == 1
+            sit := "Today: London high swept + closed back below → London mid " + f_fmt((cxLH + cxLL) / 2) + " by 4 PM on 88% of days like this"
+        else if cxS2 == -1
+            sit := "Today: London low swept + closed back above → London mid " + f_fmt((cxLH + cxLL) / 2) + " by 4 PM 88%  ·  London high " + f_fmt(cxLH) + " 67%"
+        else if cxM >= 660 and cxM < 960 and not na(cxAmO) and cxAmC > cxAmO
+            sit := "Today: NY AM closed up → NY PM takes out the AM high " + f_fmt(cxAmH) + " on 65% of days like this"
+        else if lonDone and cxLH > cxAH and cxLL >= cxAL
+            sit := "Today: London broke only the Asia high → NY beyond London high " + f_fmt(cxLH) + " 78%  ·  back to Asia low " + f_fmt(cxAL) + " 58%"
+        else if lonDone and cxLL < cxAL and cxLH <= cxAH
+            sit := "Today: London broke only the Asia low → NY beyond London low " + f_fmt(cxLL) + " 69%  ·  back to Asia high " + f_fmt(cxAH) + " 59%"
+        table.cell(card, 0, 5, sit == "" ? "Today: nothing from the 7.5-year playbook yet" : sit, text_color = sit == "" ? cMuted : cAccent, text_size = szSub, text_halign = text.align_left)
+        table.merge_cells(card, 0, 5, 3, 5)
+        if not na(cxNO) and cxTv.size() > 0
+            up = f_cxTgt(true)
+            dn = f_cxTgt(false)
+            table.cell(card, 0, 6, "Odds from the 9:30 open:  " + up + (up != "" and dn != "" ? "   ·   " : "") + dn, text_color = cMuted, text_size = szSub, text_halign = text.align_left)
+            table.merge_cells(card, 0, 6, 3, 6)
 __CARD_STATS__
 
     if barstate.islast and showCard
