@@ -58,3 +58,10 @@ def test_heartbeat_stays_quiet_while_tradingview_alerts_flow(data_dir):
     assert tv_alerts.active()
     assert not tv_alerts.active(datetime.now(timezone.utc) + timedelta(hours=25))
     assert pocket_setup.on_heartbeat({"rows": ["NOVA | 4H BEARISH ▼"]}) is False
+
+
+def test_key_in_the_path_works_too(monkeypatch, data_dir):
+    monkeypatch.setattr(pocket_setup, "BACKGROUND", False)
+    client = TestClient(main.app)
+    assert client.post("/companion/tv-alert/wrong", content=MSG.encode("utf-8")).status_code == 401
+    assert client.post("/companion/tv-alert/k3y", content=MSG.encode("utf-8")).json()["status"] == "ok"

@@ -95,8 +95,11 @@ async def companion_job_result(job_id: str, request: Request,
 # ── TradingView alert webhook (key in the URL) ────────────────────────────
 
 @router.post('/companion/tv-alert')
+@router.post('/companion/tv-alert/{key}')
 async def companion_tv_alert(request: Request, key: str | None = None):
-    """TradingView sends the NOVA Companion alert text here; NOVA Pocket devices get it as a push."""
+    """TradingView sends the NOVA Companion alert text here; NOVA Pocket devices get it as a push.
+
+    The key may be the last part of the path (2026-12-15: TradingView refused the ?key= link) or ?key=."""
     from services import tv_alerts
     if not tv_alerts.key_ok(key):
         raise HTTPException(status_code=401, detail='unauthorized')
