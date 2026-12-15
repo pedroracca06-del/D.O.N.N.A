@@ -1387,9 +1387,10 @@ if barstate.islast and showCard
             be = not na(cRR) ? 1.0 / (1.0 + cRR) : (not na(aw) and not na(al) and aw + al > 0 ? al / (aw + al) : na)
             ev = not na(cRR) ? p * cRR - (1.0 - p) : na
             edge = na(be) ? na : p - be
-            noData = n == 0 or oddsAll == 0
+            // 1 or 2 journal trades give silly odds ("98% win, +3.99R") -- need 10 of this setup first (2026-12-15)
+            noData = n < 10 or oddsAll == 0
             evTxt = na(ev) ? "" : "  ·  " + (ev >= 0 ? "+" : "") + str.tostring(ev, "#.##") + "R per trade"
-            oddsTxt = (cBrk ? "⚠ " + brkName + " just broke against this trade  ·  " : "") + (noData ? "your odds: no journal trades of this setup yet" : "your odds " + str.tostring(math.round(p * 100)) + "% win" + evTxt + (n < 20 ? "  (rough, " + str.tostring(n) + (n == 1 ? " trade)" : " trades)") : ""))
+            oddsTxt = (cBrk ? "⚠ " + brkName + " just broke against this trade  ·  " : "") + (noData ? "your odds: need 10 of your trades of this setup (have " + str.tostring(n) + ")" : "your odds " + str.tostring(math.round(p * 100)) + "% win" + evTxt + (n < 20 ? "  (rough, " + str.tostring(n) + (n == 1 ? " trade)" : " trades)") : ""))
             oddsCol = cBrk ? cGold : noData or na(edge) ? cMuted : edge >= 0.05 ? cGreen : edge <= -0.05 ? cRed : cGold
             table.cell(card, 0, 4, oddsTxt, text_color = oddsCol, text_size = szSub, text_halign = text.align_left)
             table.merge_cells(card, 0, 4, 3, 4)

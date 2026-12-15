@@ -444,3 +444,9 @@ def test_never_reads_a_timeframe_below_the_chart():
     assert 'hiOn = timeframe.in_seconds(tfHi) > timeframe.in_seconds(eLo)' in src
     assert 'tagLo = f_tfTag(eLo)' in src
     assert 'tfLo,' not in src and 'tfHi,' not in src
+
+
+def test_no_silly_odds_from_one_or_two_trades():
+    # Pedro 2026-12-15: "your odds 98% win +3.99R (rough, 1 trade)"
+    src = companion_pine({'as_of': '2026-12-15', 'book': 'LIVE_EVAL'})
+    assert 'noData = n < 10 or oddsAll == 0' in src and 'need 10 of your trades of this setup' in src
