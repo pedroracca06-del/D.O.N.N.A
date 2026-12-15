@@ -31,6 +31,10 @@ grpE = "Engine (same answer on every chart timeframe)"
 engTf     = input.timeframe("5", "Setups and sweeps are read on", group = grpE)
 // the engine never reads below the chart either (a 15m chart reads its own candles)
 engEff = timeframe.in_seconds(engTf) < timeframe.in_seconds() ? timeframe.period : engTf
+// Pedro 2026-12-15: each chart shows only its own timeframe's setups (1m -> 1m, 3m -> 3m, 5m -> 5m); a live 5m setup the
+// other way only adds "⚠ against 5m" to the label. This switch brings back the 5m drawings on lower charts.
+showAllTf = input.bool(false, "Also draw 5m setups on 1m / 3m charts (off = each chart shows only its own)", group = grpE)
+engOwn = showAllTf or engEff == timeframe.period
 fvgMin    = input.float(2.0, "Min FVG size (points)", minval = 0, group = grpE)
 sweepBars = input.int(3, "Sweep: candles allowed to close back", minval = 1, maxval = 10, group = grpE)
 swingLen  = input.int(5, "Swing strength for targets (bars each side)", minval = 2, maxval = 20, group = grpE)
@@ -601,7 +605,7 @@ if showSetup and not evClosed and not na(riskBox) and (hideEng or (showPast and 
         box.delete(rewBox)
         label.delete(tagLbl)
     evClosed := true
-if newSetup and showSetup
+if newSetup and showSetup and engOwn
     // starts at the real entry: the open of the bar after the setup candle closed (Pedro 2026-12-11)
     x1 = entT
     // fixed width in chart bars, like a position tool: 30 bars is 30 min on 1m, 2.5 h on 5m
@@ -1043,8 +1047,9 @@ nHA = f_isNew(hAT0)
 nHB = f_isNew(hBT0)
 nLA = f_isNew(lAT0)
 nLB = f_isNew(lBT0)
-ifNew = nHC or nHD or nLC or nLD
-oteNew = nHA or nHB or nLA or nLB
+hideHi = hiOn and not showAllTf
+ifNew = (not hideHi and (nHC or nHD)) or nLC or nLD
+oteNew = (not hideHi and (nHA or nHB)) or nLA or nLB
 // all setups side by side (index 8 = NOVA's 10 AM from the engine)
 kT = array.from(hAT0, hBT0, hCT0, hDT0, lAT0, lBT0, lCT0, lDT0, evCode != 0 ? evT : na)
 kSt = array.from(hASt, hBSt, hCSt, hDSt, lASt, lBSt, lCSt, lDSt, evState)
@@ -1062,6 +1067,8 @@ kP = array.from(5, 5, 5, 5, 1, 1, 1, 1, 5)
 var int fIdx = -1
 var int fT0 = na
 int fI = -1
+// hidden: the 5m setups on a 1m / 3m chart (they only warn), and the 5m 10 AM engine on a chart that is not 5m
+f_hid(int i) => (i < 4 and hideHi) or (i == 8 and not engOwn)
 // Pedro 2026-12-14 (replay): "why the set up disappear when it didnt get sl ... and it just shifted to long" --
 // the setup on screen stays until its stop or TP1; a newer one (often the other way) waits, but is still scored
 keepOn = not hiWins and fIdx >= 0 and fIdx < 8 and not na(fT0) and kT.get(fIdx) == fT0 and kSt.get(fIdx) == 0
@@ -1069,7 +1076,7 @@ if keepOn
     fI := fIdx
 for i = 0 to 8
     ti = kT.get(i)
-    if not keepOn and not na(ti) and kSt.get(i) == 0
+    if not keepOn and not na(ti) and kSt.get(i) == 0 and not f_hid(i)
         if fI < 0 or (hiWins and kP.get(i) > kP.get(fI)) or ((not hiWins or kP.get(i) == kP.get(fI)) and ti > kT.get(fI))
             fI := i
 // nothing live: the setup that was ON SCREEN stays (marked stopped / TP1) until a new one comes (Pedro 2026-12-14);
@@ -1079,7 +1086,7 @@ if fI < 0 and fIdx >= 0 and fIdx < 8 and not na(fT0) and kT.get(fIdx) == fT0
 if fI < 0
     for i = 0 to 8
         ti = kT.get(i)
-        if not na(ti) and (fI < 0 or ti > kT.get(fI))
+        if not na(ti) and not f_hid(i) and (fI < 0 or ti > kT.get(fI))
             fI := i
 live5L = hASt == 0 or hCSt == 0 or (evCode != 0 and evState == 0 and evDir == 1)
 live5S = hBSt == 0 or hDSt == 0 or (evCode != 0 and evState == 0 and evDir == -1)
@@ -1173,7 +1180,7 @@ var array<int> sxT = array.new<int>(9, 0)
 for i = 0 to 8
     ti = kT.get(i)
     si = kSt.get(i)
-    if not na(ti)
+    if not na(ti) and not f_hid(i)
         if ti != sxT.get(i)
             sxT.set(i, ti)
             sxSt.set(i, -9)
@@ -1430,12 +1437,12 @@ __CARD_STATS__
         table.merge_cells(card, 0, __CARD_ROWS__, 3, __CARD_ROWS__)
 
 // ---------- notifications (TradingView alerts; nothing trades) ----------
-alertcondition(newSetup and evCode == 1, "NOVA: 10 AM back across the open", "NOVA heads-up: price is back across the 10:00 open. Watch for the 2nd rejection.")
+alertcondition(newSetup and evCode == 1 and engOwn, "NOVA: 10 AM back across the open", "NOVA heads-up: price is back across the 10:00 open. Watch for the 2nd rejection.")
 alertcondition(ifNew, "NOVA: new IFVG setup", "NOVA heads-up: after a sweep, price closed through the leg's main FVG and rejected it on the retrace (1m / 5m).")
 alertcondition(oteNew, "NOVA: new OTE setup", "NOVA heads-up: after a liquidity grab, price rejected from the 0.62-0.79 OTE zone (1m / 5m).")
 // one alert for everything NOVA calls (Pedro 2026-12-14: "the companion said nothing")
 newOnScreen = keyNow != "" and keyNow != keyNow[1] and fI >= 0 and fI < 8 and kSt.get(fI) == 0
-alertcondition(newOnScreen or (newSetup and evCode == 1), "NOVA: any new setup", "NOVA heads-up: a new setup on your chart (IFVG / OTE / 10 AM). The card has entry, stop and TP1.")
+alertcondition(newOnScreen or (newSetup and evCode == 1 and engOwn), "NOVA: any new setup", "NOVA heads-up: a new setup on your chart (IFVG / OTE / 10 AM). The card has entry, stop and TP1.")
 alertcondition(biasFlipped, "NOVA: 4H bias flipped", "NOVA heads-up: the 4-hour structure flipped the HTF bias.")
 alertcondition(keySwept, "NOVA: liquidity swept", "NOVA heads-up: a key level or 1H swing was swept and closed back.")
 '''

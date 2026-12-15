@@ -350,7 +350,7 @@ def test_hover_tooltips_on_sweeps_and_stopped_setups():
 
 def test_one_alert_covers_every_setup():
     src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
-    assert 'alertcondition(newOnScreen or (newSetup and evCode == 1), "NOVA: any new setup"' in src
+    assert 'alertcondition(newOnScreen or (newSetup and evCode == 1 and engOwn), "NOVA: any new setup"' in src
 
 
 def test_winners_leave_a_check_mark_too():
@@ -450,3 +450,14 @@ def test_no_silly_odds_from_one_or_two_trades():
     # Pedro 2026-12-15: "your odds 98% win +3.99R (rough, 1 trade)"
     src = companion_pine({'as_of': '2026-12-15', 'book': 'LIVE_EVAL'})
     assert 'noData = n < 10 or oddsAll == 0' in src and 'need 10 of your trades of this setup' in src
+
+
+def test_each_chart_shows_only_its_own_timeframe():
+    # Pedro 2026-12-15: "1m charts only show 1 min, 3 min only 3 min, 5m only 5m" + a quiet "against 5m" warning
+    src = companion_pine({'as_of': '2026-12-15', 'book': 'LIVE_EVAL'})
+    assert 'showAllTf = input.bool(false, "Also draw 5m setups on 1m / 3m charts' in src
+    assert 'f_hid(int i) => (i < 4 and hideHi) or (i == 8 and not engOwn)' in src
+    assert 'if not keepOn and not na(ti) and kSt.get(i) == 0 and not f_hid(i)' in src
+    assert 'if newSetup and showSetup and engOwn' in src
+    assert 'ifNew = (not hideHi and (nHC or nHD)) or nLC or nLD' in src
+    assert 'f_vs5(int i)' in src and '⚠ against ' in src
