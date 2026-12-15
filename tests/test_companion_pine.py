@@ -40,7 +40,7 @@ def test_odds_panel_is_baked_from_the_journal():
 
 def test_odds_with_an_empty_journal_say_so():
     src = companion_pine({'as_of': '2026-12-10', 'book': 'LIVE'})
-    assert 'oddsAll = 0' in src and 'float oIF_avgW = na' in src and 'no journal trades of this setup yet' in src
+    assert 'oddsAll = 0' in src and 'float oIF_avgW = na' in src and 'need 10 of your trades of this setup' in src
     assert 'No closed trades with a setup yet' in src
 
 
