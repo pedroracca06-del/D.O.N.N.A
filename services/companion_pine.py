@@ -83,7 +83,7 @@ showCard   = input.bool(true, "NOVA card", group = grpP)
 cardPos    = input.string("Bottom left", "Card position", options = ["Top right", "Bottom right", "Top left", "Bottom left"], group = grpP)
 htfLen     = input.int(3, "4H swing strength (bars each side)", minval = 2, maxval = 10, group = grpP)
 showOdds   = input.bool(true, "Your odds (from your journal)", group = grpP)
-showStats  = input.bool(false, "Your stats (also in NOVA Pocket)", group = grpP)
+showStats  = input.bool(true, "Your stats (Live + Eval, also in NOVA Pocket)", group = grpP)
 showStConf = input.bool(false, "Stats: top confluences", group = grpP)
 showStTgt  = input.bool(false, "Stats: targets reached", group = grpP)
 
@@ -1409,8 +1409,10 @@ __CARD_STATS__
         nX = recX + hARX + hBRX + hCRX + hDRX + lARX + lBRX + lCRX + lDRX
         nR = recR + hARR + hBRR + hCRR + hDRR + lARR + lBRR + lCRR + lDRR
         recN = nW + nL + nX
-        recTxt = "NOVA record, all calls (incl. hidden): " + (recN == 0 ? "no finished setups yet" : str.tostring(nW) + " ✓   " + str.tostring(nL) + " ✗" + (nX > 0 ? "   " + str.tostring(nX) + " no result" : "") + "  ·  " + str.tostring(math.round(100.0 * nW / math.max(nW + nL, 1))) + "% win  ·  " + (nR >= 0 ? "+" : "") + str.tostring(nR / recN, "#.##") + "R avg")
-        table.cell(card, 0, __CARD_ROWS__, recTxt, text_color = recN == 0 ? cMuted : nR >= 0 ? cGreen : cRed, text_size = szSub, text_halign = text.align_left)
+        // the honest long-run figure, not this chart's short history (Pedro 2026-12-15; research H-NV1: 34,000 setups,
+        // May 2019 - Nov 2026, scored like this tracker, after $2.50 a round trip -- every year negative)
+        recTxt = "NOVA setups over 7.5 yrs of MNQ: ~37% win, -0.12R a trade after costs  ·  heads-ups, not signals"
+        table.cell(card, 0, __CARD_ROWS__, recTxt, text_color = cGold, text_size = szSub, text_halign = text.align_left)
         table.merge_cells(card, 0, __CARD_ROWS__, 3, __CARD_ROWS__)
 
 // ---------- notifications (TradingView alerts; nothing trades) ----------
@@ -1468,7 +1470,8 @@ def card_stats_lines(stats: dict) -> tuple:
     as_of = str(stats.get('as_of') or '')[5:10] or '?'
     lines = ['    if barstate.islast and showCard and showStats']
     r = CARD_TOP_ROWS
-    lines.append(f'        table.cell(card, 0, {r}, {pine_string("YOUR STATS  ·  as of " + as_of)}, text_color = color.new({_MUTED}, 0), '
+    book = {'LIVE_EVAL': 'Live + Eval', 'LIVE': 'Live', 'EVAL': 'Eval', 'PAPER': 'Paper'}.get(str(stats.get('book') or ''), '')
+    lines.append(f'        table.cell(card, 0, {r}, {pine_string("YOUR STATS" + (" (" + book + ")" if book else "") + "  ·  as of " + as_of)}, text_color = color.new({_MUTED}, 0), '
                  f'text_size = szSub, text_halign = text.align_left)')
     lines.append(f'        table.merge_cells(card, 0, {r}, 3, {r})')
     r += 1

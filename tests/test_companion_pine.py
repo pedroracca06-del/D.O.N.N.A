@@ -213,7 +213,7 @@ def test_nova_keeps_its_own_record_of_every_setup():
     src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
     # Pedro 2026-12-11: stopped setups leave the chart but stay in NOVA's record on the card
     assert 'var int recL = 0' in src and 'recR -= 1.0' in src and 'recR += rRR' in src
-    assert '"NOVA record, all calls (incl. hidden): "' in src
+    assert 'NOVA setups over 7.5 yrs of MNQ: ~37% win, -0.12R a trade after costs' in src
     assert ' + 2, bgcolor' in src   # two extra card rows: NOVA's record and the OTE record
 
 
@@ -300,7 +300,7 @@ def test_chart_stays_clean_by_default():
     # ... "it's not about turning off Fvg ... it's us figuring out a solution to see better": gaps stay, lighter;
     # the card moves out of the newest candles (where setups print) and drops the stats block by default
     assert 'fvgDraw   = input.string("All (like Nephew Sam)"' in src and 'color.new(#089981, 88)' in src
-    assert 'cardPos    = input.string("Bottom left"' in src and 'showStats  = input.bool(false' in src
+    assert 'cardPos    = input.string("Bottom left"' in src and 'showStats  = input.bool(true' in src  # on since 2026-12-15 (Pedro: put the stats board on)
 
 
 def test_live_setup_labels_sit_at_the_entry_candle():
@@ -427,3 +427,11 @@ def test_todays_odds_from_the_history_research():
     # no PM-direction call: that one was a coin flip in the research
     assert 'PM goes the same way' not in src
     assert src.count('request.security(') == 7
+
+
+def test_stats_board_on_for_live_and_eval():
+    # Pedro 2026-12-15: show his stats board (Live + Eval); NOVA's own line = the 7.5-year truth
+    src = companion_pine({'as_of': '2026-12-15', 'book': 'LIVE_EVAL'})
+    assert 'showStats  = input.bool(true, "Your stats (Live + Eval' in src
+    assert 'YOUR STATS (Live + Eval)' in src and 'as of 12-15' in src
+    assert 'heads-ups, not signals' in src

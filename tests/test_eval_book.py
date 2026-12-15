@@ -117,3 +117,12 @@ def test_ui_offers_eval_everywhere():
     assert "data-value=\"EVAL\"" in scripts and '/journal/account-book' in scripts and 'function _jnBook' in scripts
     pocket = (Path(main.__file__).parent / 'ui' / 'static' / 'pocket').joinpath('index.html').read_text(encoding='utf-8')
     assert 'data-v="EVAL"' in pocket
+
+
+def test_live_and_eval_together_for_the_chart_board(client):
+    client.store['trades'] = [_trade('LIVE', 100.0), _trade('EVAL', 621.0), _trade('PAPER', 50.0)]
+    s = client.get('/journal/stats?book=LIVE_EVAL').json()
+    assert s['book'] == 'LIVE_EVAL' and s['n_closed'] == 2
+    assert client.get('/journal/stats?book=live%2Beval').json()['n_closed'] == 2
+    pine = client.get('/companion/indicator.pine?book=LIVE_EVAL').text
+    assert 'YOUR STATS (Live + Eval)' in pine
