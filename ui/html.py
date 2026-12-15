@@ -22,6 +22,7 @@ from ui.pages.pipeline import PIPELINE_HTML
 from ui.pages.today import TODAY_HTML
 from ui.today_assets import TODAY_CSS, TODAY_JS
 from ui.companion_assets import COMPANION_CSS, COMPANION_JS
+from ui.tv_alert_banner import TV_ALERT_CSS, TV_ALERT_JS
 from ui.purple_theme import PURPLE_CSS, recolor
 from ui.nova_frame import FRAME_HTML, FRAME_CSS, FRAME_JS
 from ui.welcome import WELCOME_HTML, WELCOME_CSS, WELCOME_JS
@@ -44,7 +45,7 @@ DASHBOARD_HTML = (
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2306050b'/%3E%3Cpath d='M16 46V18h7l18 20V18h7v28h-7L23 26v20z' fill='%238b5cf6'/%3E%3C/svg%3E" />
 <style>
 '''
-    + recolor(DASHBOARD_CSS + TODAY_CSS) + STATS_CSS + COMPANION_CSS + PURPLE_CSS + SIMPLIFY_CSS + FRAME_CSS + WELCOME_CSS + DECLUTTER_CSS + LIVE_SKY_CSS +
+    + recolor(DASHBOARD_CSS + TODAY_CSS) + STATS_CSS + COMPANION_CSS + TV_ALERT_CSS + PURPLE_CSS + SIMPLIFY_CSS + FRAME_CSS + WELCOME_CSS + DECLUTTER_CSS + LIVE_SKY_CSS +
     '''</style>
 </head>
 <body>
@@ -139,7 +140,7 @@ DASHBOARD_HTML = (
 
 <script>
 '''
-    + recolor(DASHBOARD_SCRIPT) + TODAY_JS + STATS_JS + COMPANION_JS + FRAME_JS + WELCOME_JS + DECLUTTER_JS + LIVE_SKY_JS +
+    + recolor(DASHBOARD_SCRIPT) + TODAY_JS + STATS_JS + COMPANION_JS + TV_ALERT_JS + FRAME_JS + WELCOME_JS + DECLUTTER_JS + LIVE_SKY_JS +
     '''</script>
 </body>
 </html>'''
