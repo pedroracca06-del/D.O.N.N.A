@@ -214,3 +214,9 @@ credential value in output or logs.
 
 Because Render deploys on Linux, **path casing is significant there even though
 Windows hides it locally.** Keep `nova_knowledge_core/` lowercase everywhere.
+
+## Saving NOVA Companion to TradingView (Pedro, 2026-12-15)
+
+- Pedro said yes: after a tested, merged NOVA Companion change, save it to his TradingView yourself with the official TradingView MCP connector: `mcp-tv-update-pine-script` on script `USER;b053969210274ac99a72e4aa012ae216` ("NOVA Companion 1") with the server's Pine (`/companion/indicator.pine?book=LIVE_EVAL`). It is saved as a new version and refused if it does not compile. `Update NOVA.bat` stays as the fallback.
+- Never drive the TradingView app itself (clicks, keys, CDP `pine set`/`compile`): it is read-only for Claude.
+- The NOVA alert ("Any alert() function call" + webhook) cannot be made through the connector: after a Pine update Pedro deletes and re-makes it (it keeps the old version otherwise). Tell him.
