@@ -366,7 +366,7 @@ def test_last_setup_stays_until_a_new_one_and_marks_are_readable():
     # nothing live -> the newest setup of any state stays the one on screen
     assert '// nothing live: the setup that was ON SCREEN stays' in src
     # when it finishes it is marked once, boxes stop growing
-    assert 'if kSt.get(fIdx) == 0' in src and '"✗ stopped" : mH > 0 or mSt == 2 or mSt == 3 ? "✓ TP1" : "no result"' in src
+    assert 'if mSt == 0 or mSt == 2' in src and '✓ TP1  ·  closed at entry' in src
     assert 'if showSetup and not showPast and not evClosed and not na(tagLbl) and not evMarked and evState != 0' in src
     # the marks sit on a solid dark chip, full colour
     assert 'color = color.new(#131722, 0), textcolor = color.new(#f23645, 0)' in src
@@ -390,8 +390,8 @@ def test_tp1_tp2_tp3_marks_are_back():
 def test_setup_on_screen_stays_until_its_stop_or_tp1():
     # Pedro 2026-12-14 (replay): the live 14:04 short vanished when the 14:38 long came
     src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
-    assert 'keepOn = not hiWins and fIdx >= 0 and fIdx < 8 and not na(fT0) and kT.get(fIdx) == fT0 and kSt.get(fIdx) == 0' in src
-    assert 'if not keepOn and not na(ti) and kSt.get(i) == 0' in src
+    assert 'keepOn = not hiWins and fIdx >= 0 and fIdx < 8 and not na(fT0) and kT.get(fIdx) == fT0 and (kSt.get(fIdx) == 0 or kSt.get(fIdx) == 2) and not fDone' in src
+    assert 'if not keepOn and not na(ti) and (kSt.get(i) == 0 or kSt.get(i) == 2)' in src
     assert src.index('var int fIdx = -1') < src.index('keepOn = not hiWins')
     # the alert follows what is on screen
     assert 'newOnScreen = keyNow != "" and keyNow != keyNow[1]' in src
@@ -457,7 +457,7 @@ def test_each_chart_shows_only_its_own_timeframe():
     src = companion_pine({'as_of': '2026-12-15', 'book': 'LIVE_EVAL'})
     assert 'showAllTf = input.bool(false, "Also draw 5m setups on 1m / 3m charts' in src
     assert 'f_hid(int i) => (i < 4 and hideHi) or (i == 8 and not engOwn)' in src
-    assert 'if not keepOn and not na(ti) and kSt.get(i) == 0 and not f_hid(i)' in src
+    assert 'if not keepOn and not na(ti) and (kSt.get(i) == 0 or kSt.get(i) == 2) and not f_hid(i)' in src
     assert 'if newSetup and showSetup and engOwn' in src
     assert 'ifNew = (not hideHi and (nHC or nHD)) or nLC or nLD' in src
     assert 'f_vs5(int i)' in src and '⚠ against ' in src
@@ -469,3 +469,11 @@ def test_odds_tags_on_each_key_level():
     assert 'showCtxLv = input.bool(true, "... and an odds tag on each key level' in src
     assert 'var array<label> cxLb = array.new<label>()' in src and 'f_cxLbl(int j) =>' in src
     assert 'done = cxTh.get(j) or cxM >= 960 or cxM < 570' in src and 'label.set_text(lb, done ? "" : f_cxLbl(j))' in src
+
+
+def test_trade_keeps_the_screen_until_it_is_really_done():
+    # Pedro 2026-12-15: "it didnt let the trade full tp" -- TP1 is not the end: stop to entry, run to TP2
+    src = companion_pine({'as_of': '2026-12-15', 'book': 'LIVE_EVAL'})
+    assert '(kSt.get(fIdx) == 0 or kSt.get(fIdx) == 2)' in src
+    assert 'TP1 hit  ·  stop now at entry, running to TP2' in src and '✓ TP3  ·  full target' in src and '✓ TP1  ·  closed at entry' in src
+    assert 'and not fDone' in src and 'fT3v := t3' in src

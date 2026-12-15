@@ -1066,17 +1066,20 @@ kP = array.from(5, 5, 5, 5, 1, 1, 1, 1, 5)
 // the one on the chart: the newest LIVE higher-timeframe setup, else the newest live entry-timeframe one
 var int fIdx = -1
 var int fT0 = na
+var bool fDone = false
 int fI = -1
 // hidden: the 5m setups on a 1m / 3m chart (they only warn), and the 5m 10 AM engine on a chart that is not 5m
 f_hid(int i) => (i < 4 and hideHi) or (i == 8 and not engOwn)
 // Pedro 2026-12-14 (replay): "why the set up disappear when it didnt get sl ... and it just shifted to long" --
 // the setup on screen stays until its stop or TP1; a newer one (often the other way) waits, but is still scored
-keepOn = not hiWins and fIdx >= 0 and fIdx < 8 and not na(fT0) and kT.get(fIdx) == fT0 and kSt.get(fIdx) == 0
+// Pedro 2026-12-15: "it didnt let the trade full tp" -- after TP1 the trade still runs (stop at entry, on to TP2), so it
+// keeps the screen until it is really done (stopped at entry / TP2 / 6 h), not just until TP1
+keepOn = not hiWins and fIdx >= 0 and fIdx < 8 and not na(fT0) and kT.get(fIdx) == fT0 and (kSt.get(fIdx) == 0 or kSt.get(fIdx) == 2) and not fDone
 if keepOn
     fI := fIdx
 for i = 0 to 8
     ti = kT.get(i)
-    if not keepOn and not na(ti) and kSt.get(i) == 0 and not f_hid(i)
+    if not keepOn and not na(ti) and (kSt.get(i) == 0 or kSt.get(i) == 2) and not f_hid(i)
         if fI < 0 or (hiWins and kP.get(i) > kP.get(fI)) or ((not hiWins or kP.get(i) == kP.get(fI)) and ti > kT.get(fI))
             fI := i
 // nothing live: the setup that was ON SCREEN stays (marked stopped / TP1) until a new one comes (Pedro 2026-12-14);
@@ -1098,6 +1101,7 @@ var box fRb = na
 var box fWb = na
 var label fTg = na
 var string fKey = ""
+var float fT3v = na
 // TP2 / TP3 marks (Pedro 2026-12-14: "nova doesnt have the tp1 tp2 and tp3 markings anymore"): TP2 = the setup's own
 // second target (OTE: the 0 / IFVG: where the leg started), else the next unswept swing past TP1; TP3 = the next one
 var line fL2 = na
@@ -1163,6 +1167,7 @@ if keyNow != fKey
         t2 = na(kT2.get(fIdx)) ? f_beyond(d, tp) : kT2.get(fIdx)
         r3 = kT3.get(fIdx)
         t3 = na(r3) ? f_beyond(d, t2) : r3 == t2 ? f_beyond(d, f_beyond(d, t2)) : f_beyond(d, r3)
+        fT3v := t3
         fG1 := f_tpLbl(x2, tp, "TP1 " + f_fmt(tp))
         if not na(t2)
             fL2 := line.new(x1, t2, x2, t2, xloc = xloc.bar_time, color = color.new(#089981, 30), style = line.style_dashed, width = 1)
@@ -1195,11 +1200,13 @@ for i = 0 to 8
             label.new(time, kT1.get(i), f_markTxt("✓", nm2, kDir.get(i), tfx2, ti), xloc = xloc.bar_time, style = kDir.get(i) == 1 ? label.style_label_down : label.style_label_up, color = color.new(#131722, 0), textcolor = color.new(#22c55e, 0), size = size.small, tooltip = nm2 + (kDir.get(i) == 1 ? " long" : " short") + "  ·  " + tfx2 + "  ·  called " + str.format_time(ti, "HH:mm", tz) + "\nentry " + f_fmt(kE.get(i)) + "   stop " + f_fmt(kS.get(i)) + "   TP1 " + f_fmt(kT1.get(i)) + "\nTP1 hit " + str.format_time(time, "HH:mm", tz))
         sxSt.set(i, si)
 // while it is live the boxes reach the current candle; when it finishes it stays, faded, with its result
-var bool fMarked = false
+var int fMk = 0      // 0 = nothing noted yet, 2 = "TP1 hit, running" noted, 9 = final result noted
 if keyNow != fKey[1]
-    fMarked := false
+    fMk := 0
+    fDone := false
 if fIdx >= 0 and not na(fRb) and keyNow == fKey
-    if kSt.get(fIdx) == 0
+    mSt = kSt.get(fIdx)
+    if mSt == 0 or mSt == 2
         box.set_right(fRb, math.max(box.get_right(fRb), time + 5 * tfMs))
         box.set_right(fWb, math.max(box.get_right(fWb), time + 5 * tfMs))
         xr = box.get_right(fRb)
@@ -1213,14 +1220,20 @@ if fIdx >= 0 and not na(fRb) and keyNow == fKey
             label.set_x(fG2, xr)
         if not na(fG3)
             label.set_x(fG3, xr)
-    else if not fMarked
-        mSt = kSt.get(fIdx)
+    if mSt == 2 and fMk == 0
+        label.set_text(fTg, label.get_text(fTg) + "\n✓ TP1 hit  ·  stop now at entry, running to TP2")
+        label.set_color(fTg, color.new(#089981, 0))
+        fMk := 2
+    hitT3 = mSt == 2 and not na(fT3v) and (kDir.get(fIdx) == 1 ? high >= fT3v : low <= fT3v)
+    if (mSt == 1 or mSt == 3 or mSt == 4 or hitT3) and fMk != 9
         mH = kH.get(fIdx)
-        label.set_text(fTg, label.get_text(fTg) + "\n" + (mSt == 1 ? "✗ stopped" : mH > 0 or mSt == 2 or mSt == 3 ? "✓ TP1" : "no result"))
-        label.set_color(fTg, color.new(mSt == 1 ? #f23645 : mH > 0 or mSt == 2 or mSt == 3 ? #089981 : #5d606b, 35))
+        res = hitT3 ? "✓ TP3  ·  full target" : mSt == 1 ? "✗ stopped" : mSt == 4 ? "no result" : mH >= 2 ? "✓ TP2  ·  then back to entry" : "✓ TP1  ·  closed at entry"
+        label.set_text(fTg, label.get_text(fTg) + "\n" + res)
+        label.set_color(fTg, color.new(mSt == 1 ? #f23645 : mSt == 3 or hitT3 ? #089981 : #5d606b, 35))
         box.set_bgcolor(fRb, color.new(#000000, 65))
         box.set_bgcolor(fWb, color.new(#0e6b4f, mSt == 1 or mSt == 4 ? 75 : 45))
-        fMarked := true
+        fMk := 9
+        fDone := true
 // the card: that one, or (nothing live) the most recent setup of any kind
 int cI = fI
 if cI < 0
