@@ -1056,8 +1056,20 @@ f_loCore() =>
 // Pedro 2026-12-14: "if 1min tf says short and 5min says long 5m should win" and "still see different set ups
 // in 15 30min". Both timeframes are read AND scored on their own candles, whatever chart is open, so 1m, 3m, 5m,
 // 15m and 30m all show the same setup with the same result. One setup on the chart: a live 5m one first.
-[hASt, hAH, hAT0, hAE, hAS, hAT1, hAT2, hAT3, hAW4, hAFz, hARW, hARL, hARX, hARR, hBSt, hBH, hBT0, hBE, hBS, hBT1, hBT2, hBT3, hBW4, hBFz, hBRW, hBRL, hBRX, hBRR, hCSt, hCH, hCT0, hCE, hCS, hCT1, hCT2, hCT3, hCW4, hCFz, hCRW, hCRL, hCRX, hCRR, hDSt, hDH, hDT0, hDE, hDS, hDT1, hDT2, hDT3, hDW4, hDFz, hDRW, hDRL, hDRX, hDRR] = request.security(syminfo.tickerid, eHi, f_core(not hiOn, not hiOn, false, false), lookahead = barmerge.lookahead_on)
+[hASt, hAH, hAT0, hAE, hAS, hAT1, hAT2, hAT3, hAW4, hAFz, hARW, hARL, hARX, hARR, hBSt, hBH, hBT0, hBE, hBS, hBT1, hBT2, hBT3, hBW4, hBFz, hBRW, hBRL, hBRX, hBRR, hCSt, hCH, hCT0, hCE, hCS, hCT1, hCT2, hCT3, hCW4, hCFz, hCRW, hCRL, hCRX, hCRR, hDSt, hDH, hDT0, hDE, hDS, hDT1, hDT2, hDT3, hDW4, hDFz, hDRW, hDRL, hDRX, hDRR] = request.security(syminfo.tickerid, eHi, f_core(false, false, false, false), lookahead = barmerge.lookahead_on)
 [lASt, lAH, lAT0, lAE, lAS, lAT1, lAT2, lAT3, lAW4, lAFz, lARW, lARL, lARX, lARR, lBSt, lBH, lBT0, lBE, lBS, lBT1, lBT2, lBT3, lBW4, lBFz, lBRW, lBRL, lBRX, lBRR, lCSt, lCH, lCT0, lCE, lCS, lCT1, lCT2, lCT3, lCW4, lCFz, lCRW, lCRL, lCRX, lCRR, lDSt, lDH, lDT0, lDE, lDS, lDT1, lDT2, lDT3, lDW4, lDFz, lDRW, lDRL, lDRX, lDRR] = request.security(syminfo.tickerid, eLo, f_loCore(), lookahead = barmerge.lookahead_on)
+// Pedro 2026-12-15 ("it got it on the 5min ... i wouldnt have caught it"): the 5m read used to be switched off INSIDE
+// itself -- there "the chart" is 5m, so `not hiOn` was always true and every 5m setup was blocked on 1m / 3m charts
+// (no 5m alert, no "against 5m"). The read now always runs; it is ignored here, on the chart, when 5m is not above it.
+if not hiOn
+    hAT0 := na
+    hBT0 := na
+    hCT0 := na
+    hDT0 := na
+    hASt := -1
+    hBSt := -1
+    hCSt := -1
+    hDSt := -1
 tagHi = f_tfTag(eHi)
 tagLo = f_tfTag(eLo)
 f_isNew(int t) => not na(t) and t != nz(t[1])
@@ -1524,7 +1536,8 @@ __CARD_STATS__
         int wI = -1
         for i = 0 to 8
             ti = kT.get(i)
-            if i != fI and not na(ti) and kSt.get(i) == 0 and not f_hid(i) and (wI < 0 or ti > kT.get(wI))
+            // 5m setups too (not drawn on a 1m / 3m chart): Pedro 2026-12-15 only saw the 5m OTE by switching to 5m
+            if i != fI and not na(ti) and kSt.get(i) == 0 and (wI < 0 or ti > kT.get(wI))
                 wI := i
         if wI >= 0
             table.cell(card, 0, __CARD_ROWS__ + 1, "⚡ also live: " + f_nm(wI) + (kDir.get(wI) == 1 ? " long " : " short ") + f_tagOf(wI) + " " + str.format_time(kT.get(wI) + f_srcMs(wI), "HH:mm", tz) + "  ·  entry " + f_fmt(kE.get(wI)) + "   stop " + f_fmt(kS.get(wI)) + "   TP1 " + f_fmt(kT1.get(wI)), text_color = cGold, text_size = szSub, text_halign = text.align_left)

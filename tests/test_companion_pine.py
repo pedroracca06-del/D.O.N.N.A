@@ -319,7 +319,7 @@ def test_one_answer_on_every_chart_and_5m_wins():
     # candles whatever chart is open; the 5m one wins.
     src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
     assert 'tfLo      = input.timeframe("",' in src and 'tfHi      = input.timeframe("5"' in src
-    assert 'request.security(syminfo.tickerid, eHi, f_core(not hiOn, not hiOn, false, false), lookahead = barmerge.lookahead_on)' in src
+    assert 'request.security(syminfo.tickerid, eHi, f_core(false, false, false, false), lookahead = barmerge.lookahead_on)' in src
     assert 'request.security(syminfo.tickerid, eLo, f_loCore(), lookahead = barmerge.lookahead_on)' in src
     # the 1m read asks the 5m read what is live / new: blocks and cancels happen on 1m candles
     assert 'request.security(syminfo.tickerid, eHi, f_hiSay(), lookahead = barmerge.lookahead_on)' in src
@@ -545,3 +545,11 @@ def test_one_readable_alert_per_new_setup_for_the_webhook():
     assert '"NOVA · " + f_nm(i)' in src and '" · entry " + f_fmt(kE.get(i))' in src
     assert 'if kSt.get(i) == 0 and not f_hid(i)' not in src   # 5m and the 10 AM ping on a 1m chart too
     assert 'anyNew = nHC or nHD or nLC or nLD or nHA or nHB or nLA or nLB or (newSetup and evCode == 1)' in src
+
+
+def test_5m_setups_reach_the_1m_chart():
+    # 2026-12-15: inside the 5m read "the chart" is 5m, so `not hiOn` blocked every 5m setup there (TradingView server
+    # check: the 14:25 5m OTE short showed on the 5m chart but never on the 1m chart, and no alert came)
+    src = companion_pine({'as_of': '2026-12-15', 'book': 'LIVE_EVAL'})
+    assert 'f_core(not hiOn' not in src and 'if not hiOn\n    hAT0 := na' in src and '    hDSt := -1' in src
+    assert 'if i != fI and not na(ti) and kSt.get(i) == 0 and (wI < 0 or ti > kT.get(wI))' in src
