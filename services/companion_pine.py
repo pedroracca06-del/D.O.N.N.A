@@ -1239,7 +1239,9 @@ for i = 0 to 8
 // while it is live the boxes reach the current candle; when it finishes it stays, faded, with its result
 if fIdx >= 0 and not na(fRb) and keyNow == fKey and barstate.isconfirmed
     mSt = kSt.get(fIdx)
-    if mSt == 0 or mSt == 2
+    // Pedro 2026-12-15: "the box was extremely stretched out" -- the 02:31 short hit TP3 but its record stayed open
+    // (stop at entry, 6 h), so the box kept growing to 07:50. It grows only until the screen marks the result.
+    if (mSt == 0 or mSt == 2) and not fDone
         box.set_right(fRb, math.max(box.get_right(fRb), time + 5 * tfMs))
         box.set_right(fWb, math.max(box.get_right(fWb), time + 5 * tfMs))
         xr = box.get_right(fRb)

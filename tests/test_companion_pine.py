@@ -366,7 +366,7 @@ def test_last_setup_stays_until_a_new_one_and_marks_are_readable():
     # nothing live -> the newest setup of any state stays the one on screen
     assert '// nothing live: the setup that was ON SCREEN stays' in src
     # when it finishes it is marked once, boxes stop growing
-    assert 'if mSt == 0 or mSt == 2' in src and '✓ TP1  ·  closed at entry' in src
+    assert 'if (mSt == 0 or mSt == 2) and not fDone' in src and '✓ TP1  ·  closed at entry' in src
     assert 'if barstate.isconfirmed and showSetup and not showPast and not evClosed and not na(tagLbl) and not evMarked and evState != 0' in src
     # the marks sit on a solid dark chip, full colour
     assert 'color = color.new(#131722, 0), textcolor = color.new(#f23645, 0)' in src
@@ -498,3 +498,9 @@ def test_screen_only_moves_forward_and_leaves_nothing_behind():
     assert 'holdKey = fI < 0 and fIdx >= 0' in src and 'if keyNow != fKey and barstate.isconfirmed and not holdKey' in src
     assert 'var array<box> nvB = array.new<box>()' in src and 'for b in nvB' in src and 'nvB.push(fRb)' in src
     assert 'nvL.push(fG1)' in src and 'nvN.push(fL2)' in src and 'nvN.push(fL3)' in src
+
+
+def test_box_stops_growing_once_the_result_is_marked():
+    # Pedro 2026-12-15: the 02:31 short box stretched to 07:50 after it had already hit TP3
+    src = companion_pine({'as_of': '2026-12-15', 'book': 'LIVE_EVAL'})
+    assert 'if (mSt == 0 or mSt == 2) and not fDone' in src
