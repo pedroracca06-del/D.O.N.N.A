@@ -29,6 +29,8 @@ indicator("NOVA Companion", overlay = true, max_boxes_count = 500, max_lines_cou
 // ---------- inputs ----------
 grpE = "Engine (same answer on every chart timeframe)"
 engTf     = input.timeframe("5", "Setups and sweeps are read on", group = grpE)
+// the engine never reads below the chart either (a 15m chart reads its own candles)
+engEff = timeframe.in_seconds(engTf) < timeframe.in_seconds() ? timeframe.period : engTf
 fvgMin    = input.float(2.0, "Min FVG size (points)", minval = 0, group = grpE)
 sweepBars = input.int(3, "Sweep: candles allowed to close back", minval = 1, maxval = 10, group = grpE)
 swingLen  = input.int(5, "Swing strength for targets (bars each side)", minval = 2, maxval = 20, group = grpE)
@@ -42,8 +44,8 @@ tenMin    = input.float(10.0, "10 AM: first move away from the open (points)", m
 oteOn     = input.bool(true, "OTE setups (a liquidity grab, then a pullback into 0.62-0.79)", group = grpE)
 oteStop   = input.string("Protected spot", "OTE stop", options = ["Protected spot", "Beyond 1 (Aval)"], group = grpE)
 oteDisp   = input.float(1.5, "OTE: the leg must be at least this many 15m ATRs and break the last swing (a clear move, not chop)", minval = 0, step = 0.25, group = grpE)
-tfLo      = input.timeframe("1", "Setups are read on (entry timeframe)", group = grpE)
-tfHi      = input.timeframe("5", "... and on", group = grpE)
+tfLo      = input.timeframe("", "Entry setups are read on (empty = this chart's own candles)", group = grpE)
+tfHi      = input.timeframe("5", "... and on (used only when it is above the chart's timeframe)", group = grpE)
 // 2026-12-14 check: with "5m wins" on, a live 5m OTE short hid Thursday's 04:09 and Friday's 03:58 London OTE
 // longs (both 5m shorts lost). Off by default: the newest live setup shows, tagged when it is against a live 5m one.
 hiWins    = input.bool(false, "5m wins: skip 1m setups against a live 5m setup", group = grpE)
@@ -472,7 +474,7 @@ f_engine() =>
             evState := 3
             evEndT := time
     [swId[1], swIdx[1], swLvl[1], swExt[1], swFromT[1], swT[1], evCode[1], evDir[1], evT[1], evEntry[1], evStop[1], evT1[1], evT2[1], evT3[1], evZTop[1], evZBot[1], evState[1], evHits[1], evEndT[1], evSwept[1], evBrk[1], evBrkIdx[1], evSmt[1]]
-[swId, swIdx, swLvl, swExt, swFromT, swT, evCode, evDir, evT, evEntry, evStop, evT1, evT2, evT3, evZTop, evZBot, evState, evHits, evEndT, evSwept, evBrk, evBrkIdx, evSmt] = request.security(syminfo.tickerid, engTf, f_engine(), lookahead = barmerge.lookahead_on)
+[swId, swIdx, swLvl, swExt, swFromT, swT, evCode, evDir, evT, evEntry, evStop, evT1, evT2, evT3, evZTop, evZBot, evState, evHits, evEndT, evSwept, evBrk, evBrkIdx, evSmt] = request.security(syminfo.tickerid, engEff, f_engine(), lookahead = barmerge.lookahead_on)
 evName = evCode == 1 ? "10 AM reversal" : evCode == 2 ? "IFVG" : "none yet"
 newSetup = not na(evT) and evT != nz(evT[1])
 newSweep = swId != nz(swId[1]) and swId > 0
@@ -485,7 +487,7 @@ if newSetup
     evWith := htfB != 0 and evDir == htfB
 riskPts = na(evEntry) ? na : math.abs(evEntry - evStop)
 evRR = riskPts > 0 and not na(evT1) ? math.abs(evT1 - evEntry) / riskPts : na
-engMs = timeframe.in_seconds(engTf) * 1000
+engMs = timeframe.in_seconds(engEff) * 1000
 // entry time: the open after the setup candle closed
 entT = na(evT) ? na : evT + engMs
 
@@ -631,7 +633,8 @@ oteBars = math.max(2, math.round(oteMin * 60 / timeframe.in_seconds()))
 oteNowM = hour(time, tz) * 60 + minute(time, tz)
 oteWin = f_inKz()
 // a clear move, not chop: the leg must be at least oteDisp x the 15-minute ATR (finished 15m candles only)
-atr15 = request.security(syminfo.tickerid, "15", ta.atr(14)[1], lookahead = barmerge.lookahead_on)
+// never below the chart (2026-12-15): on charts above 15m the chart's own ATR is used
+atr15 = request.security(syminfo.tickerid, timeframe.in_seconds() > 900 ? timeframe.period : "15", ta.atr(14)[1], lookahead = barmerge.lookahead_on)
 oteNewSess = ta.change(time("D")) != 0
 oPh5 = ta.pivothigh(high, 5, 5)
 oPl5 = ta.pivotlow(low, 5, 5)
@@ -1009,18 +1012,28 @@ f_hiSay() =>
 
 // the entry timeframe: a long against a live higher-timeframe short (and vice versa) is skipped and not counted;
 // a new higher-timeframe setup the other way ends an open one
+// Pedro 2026-12-15 (replay video): "different set ups appear on different tfs" and every replay differed. Reading a
+// timeframe BELOW the chart (1m on a 3m chart) gets uneven history from TradingView, so the 1m engine started at a
+// different point each replay. Now nothing below the chart is read: entry setups come from the chart's own candles
+// (1m chart -> 1m, 3m chart -> 3m) and the 5m read only runs when 5m is above the chart. Same answer every replay.
+eLo = tfLo == "" or timeframe.in_seconds(tfLo) < timeframe.in_seconds() ? timeframe.period : tfLo
+hiOn = timeframe.in_seconds(tfHi) > timeframe.in_seconds(eLo)
+eHi = hiOn ? tfHi : eLo
+f_tfTag(string tf) =>
+    sec = timeframe.in_seconds(tf)
+    sec >= 86400 ? "D" : sec >= 3600 ? str.tostring(sec / 3600) + "h" : str.tostring(sec / 60) + "m"
 f_loCore() =>
-    [hLiveL, hLiveS, hNewL, hNewS] = request.security(syminfo.tickerid, tfHi, f_hiSay(), lookahead = barmerge.lookahead_on)
+    [hLiveL, hLiveS, hNewL, hNewS] = request.security(syminfo.tickerid, eHi, f_hiSay(), lookahead = barmerge.lookahead_on)
     f_core(hiWins and hLiveS, hiWins and hLiveL, hiWins and hNewS, hiWins and hNewL)
 
-// ---------- one answer on every chart: setups read on tfLo (1m) and tfHi (5m); the higher one wins ----------
+// ---------- setups read on the chart's own candles (eLo) and on 5m when 5m is above the chart (eHi) ----------
 // Pedro 2026-12-14: "if 1min tf says short and 5min says long 5m should win" and "still see different set ups
 // in 15 30min". Both timeframes are read AND scored on their own candles, whatever chart is open, so 1m, 3m, 5m,
 // 15m and 30m all show the same setup with the same result. One setup on the chart: a live 5m one first.
-[hASt, hAH, hAT0, hAE, hAS, hAT1, hAT2, hAT3, hAW4, hAFz, hARW, hARL, hARX, hARR, hBSt, hBH, hBT0, hBE, hBS, hBT1, hBT2, hBT3, hBW4, hBFz, hBRW, hBRL, hBRX, hBRR, hCSt, hCH, hCT0, hCE, hCS, hCT1, hCT2, hCT3, hCW4, hCFz, hCRW, hCRL, hCRX, hCRR, hDSt, hDH, hDT0, hDE, hDS, hDT1, hDT2, hDT3, hDW4, hDFz, hDRW, hDRL, hDRX, hDRR] = request.security(syminfo.tickerid, tfHi, f_core(false, false, false, false), lookahead = barmerge.lookahead_on)
-[lASt, lAH, lAT0, lAE, lAS, lAT1, lAT2, lAT3, lAW4, lAFz, lARW, lARL, lARX, lARR, lBSt, lBH, lBT0, lBE, lBS, lBT1, lBT2, lBT3, lBW4, lBFz, lBRW, lBRL, lBRX, lBRR, lCSt, lCH, lCT0, lCE, lCS, lCT1, lCT2, lCT3, lCW4, lCFz, lCRW, lCRL, lCRX, lCRR, lDSt, lDH, lDT0, lDE, lDS, lDT1, lDT2, lDT3, lDW4, lDFz, lDRW, lDRL, lDRX, lDRR] = request.security(syminfo.tickerid, tfLo, f_loCore(), lookahead = barmerge.lookahead_on)
-tagHi = tfHi + "m"
-tagLo = tfLo + "m"
+[hASt, hAH, hAT0, hAE, hAS, hAT1, hAT2, hAT3, hAW4, hAFz, hARW, hARL, hARX, hARR, hBSt, hBH, hBT0, hBE, hBS, hBT1, hBT2, hBT3, hBW4, hBFz, hBRW, hBRL, hBRX, hBRR, hCSt, hCH, hCT0, hCE, hCS, hCT1, hCT2, hCT3, hCW4, hCFz, hCRW, hCRL, hCRX, hCRR, hDSt, hDH, hDT0, hDE, hDS, hDT1, hDT2, hDT3, hDW4, hDFz, hDRW, hDRL, hDRX, hDRR] = request.security(syminfo.tickerid, eHi, f_core(not hiOn, not hiOn, false, false), lookahead = barmerge.lookahead_on)
+[lASt, lAH, lAT0, lAE, lAS, lAT1, lAT2, lAT3, lAW4, lAFz, lARW, lARL, lARX, lARR, lBSt, lBH, lBT0, lBE, lBS, lBT1, lBT2, lBT3, lBW4, lBFz, lBRW, lBRL, lBRX, lBRR, lCSt, lCH, lCT0, lCE, lCS, lCT1, lCT2, lCT3, lCW4, lCFz, lCRW, lCRL, lCRX, lCRR, lDSt, lDH, lDT0, lDE, lDS, lDT1, lDT2, lDT3, lDW4, lDFz, lDRW, lDRL, lDRX, lDRR] = request.security(syminfo.tickerid, eLo, f_loCore(), lookahead = barmerge.lookahead_on)
+tagHi = f_tfTag(eHi)
+tagLo = f_tfTag(eLo)
 f_isNew(int t) => not na(t) and t != nz(t[1])
 nHC = f_isNew(hCT0)
 nHD = f_isNew(hDT0)
@@ -1134,7 +1147,7 @@ if keyNow != fKey
         tp = kT1.get(fIdx)
         ote = kCode.get(fIdx) == 3
         // anchored at the setup's own entry candle (its timeframe's close), not where the chart noticed it
-        srcMs = (kP.get(fIdx) == 5 ? timeframe.in_seconds(tfHi) : timeframe.in_seconds(tfLo)) * 1000
+        srcMs = (kP.get(fIdx) == 5 ? timeframe.in_seconds(eHi) : timeframe.in_seconds(eLo)) * 1000
         x1 = kT.get(fIdx) + srcMs
         x2 = math.max(x1 + posLen * tfMs, time + 5 * tfMs)
         fRb := box.new(x1, e, x2, sp, xloc = xloc.bar_time, border_color = ote ? color.new(#f23645, 40) : color.new(#000000, 0), border_width = ote ? 1 : 2, bgcolor = ote ? color.new(#f23645, 70) : color.new(#000000, 25))

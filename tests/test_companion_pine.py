@@ -72,7 +72,7 @@ def test_indicator_is_display_only_and_has_every_part():
     # 4H bias, the engine, the SMT pair inside the engine, and the 15m ATR for the OTE chop filter
     assert src.count('request.security(') == 7
     assert '"240", f_htf(htfLen), lookahead = barmerge.lookahead_on' in src
-    assert 'engTf, f_engine(), lookahead = barmerge.lookahead_on' in src and '[swId[1], swIdx[1]' in src
+    assert 'engEff, f_engine(), lookahead = barmerge.lookahead_on' in src and '[swId[1], swIdx[1]' in src
     for part in ('o10', 'IFVG', 'swept', '4H BULLISH', 'var table card', 'alertcondition('):
         assert part in src, part
     # ta.* calls stay at global scope or in a function body (never inside an if), so they run on every bar
@@ -319,11 +319,11 @@ def test_one_answer_on_every_chart_and_5m_wins():
     # 5m should win"; then "still see different set ups in 15 30min". Setups are read AND scored on 1m and 5m
     # candles whatever chart is open; the 5m one wins.
     src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
-    assert 'tfLo      = input.timeframe("1"' in src and 'tfHi      = input.timeframe("5"' in src
-    assert 'request.security(syminfo.tickerid, tfHi, f_core(false, false, false, false), lookahead = barmerge.lookahead_on)' in src
-    assert 'request.security(syminfo.tickerid, tfLo, f_loCore(), lookahead = barmerge.lookahead_on)' in src
+    assert 'tfLo      = input.timeframe("",' in src and 'tfHi      = input.timeframe("5"' in src
+    assert 'request.security(syminfo.tickerid, eHi, f_core(not hiOn, not hiOn, false, false), lookahead = barmerge.lookahead_on)' in src
+    assert 'request.security(syminfo.tickerid, eLo, f_loCore(), lookahead = barmerge.lookahead_on)' in src
     # the 1m read asks the 5m read what is live / new: blocks and cancels happen on 1m candles
-    assert 'request.security(syminfo.tickerid, tfHi, f_hiSay(), lookahead = barmerge.lookahead_on)' in src
+    assert 'request.security(syminfo.tickerid, eHi, f_hiSay(), lookahead = barmerge.lookahead_on)' in src
     assert 'f_core(hiWins and hLiveS, hiWins and hLiveL, hiWins and hNewS, hiWins and hNewL)' in src
     # 2026-12-14 check: blocking hid his best London OTE longs -> off by default, tagged instead
     assert 'hiWins    = input.bool(false' in src and '⚠ against ' in src
@@ -435,3 +435,12 @@ def test_stats_board_on_for_live_and_eval():
     assert 'showStats  = input.bool(true, "Your stats (Live + Eval' in src
     assert 'YOUR STATS (Live + Eval)' in src and 'as of 12-15' in src
     assert 'heads-ups, not signals' in src
+
+
+def test_never_reads_a_timeframe_below_the_chart():
+    # Pedro 2026-12-15 (replay video): 1m read inside a 3m chart gave different setups every replay
+    src = companion_pine({'as_of': '2026-12-15', 'book': 'LIVE_EVAL'})
+    assert 'eLo = tfLo == "" or timeframe.in_seconds(tfLo) < timeframe.in_seconds() ? timeframe.period : tfLo' in src
+    assert 'hiOn = timeframe.in_seconds(tfHi) > timeframe.in_seconds(eLo)' in src
+    assert 'tagLo = f_tfTag(eLo)' in src
+    assert 'tfLo,' not in src and 'tfHi,' not in src
