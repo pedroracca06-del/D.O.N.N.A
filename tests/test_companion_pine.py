@@ -461,3 +461,11 @@ def test_each_chart_shows_only_its_own_timeframe():
     assert 'if newSetup and showSetup and engOwn' in src
     assert 'ifNew = (not hideHi and (nHC or nHD)) or nLC or nLD' in src
     assert 'f_vs5(int i)' in src and '⚠ against ' in src
+
+
+def test_odds_tags_on_each_key_level():
+    # Pedro 2026-12-15: "what level would the chart most likely hit when" -> a tag on every key level
+    src = companion_pine({'as_of': '2026-12-15', 'book': 'LIVE_EVAL'})
+    assert 'showCtxLv = input.bool(true, "... and an odds tag on each key level' in src
+    assert 'var array<label> cxLb = array.new<label>()' in src and 'f_cxLbl(int j) =>' in src
+    assert 'label.set_textcolor(lb, cxTh.get(j) ? cMuted : p4 >= 75 ? cGreen : p4 >= 40 ? cGold : cMuted)' in src

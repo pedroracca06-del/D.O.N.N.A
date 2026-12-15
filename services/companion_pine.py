@@ -1233,6 +1233,7 @@ if cI < 0
 // Research H-CTX1 (NOVA-Work-Progress/research): every number held in 2019-22 and 2023-24 and was confirmed once on
 // 2025-26 (MNQ 1m, 1,802 days). Odds for context, not signals. Levels come from this chart's candles (5m or lower).
 showCtx   = input.bool(true, "Today's odds (from 7.5 years of MNQ history)", group = grpP)
+showCtxLv = input.bool(true, "... and an odds tag on each key level (PDH/PDL, Asia, London)", group = grpP)
 cxM = hour(time, tz) * 60 + minute(time, tz)
 cxNew = ta.change(time("D")) != 0
 var float cxAH = na
@@ -1328,6 +1329,27 @@ f_cxTgt(bool up) =>
         by11 = cxM < 660
         t := (up ? "↑ " : "↓ ") + cxTn.get(best) + " " + f_fmt(cxTv.get(best)) + "  " + (cxTh.get(best) ? "✓ hit" : (by11 ? str.tostring(f_cxP(cxTb.get(best), true)) + "% by 11:00, " : "") + str.tostring(f_cxP(cxTb.get(best), false)) + "% by 4 PM")
     t
+
+// odds tags on the six key levels (Pedro 2026-12-15: "what level would the chart most likely hit when"): fixed at the
+// 9:30 open, green = likely (>= 75% by 4 PM), gold = maybe (40-74%), grey = unlikely; "✓ hit" once price touches it
+var array<label> cxLb = array.new<label>()
+if cxNew and cxLb.size() > 0
+    for lb in cxLb
+        label.delete(lb)
+    cxLb.clear()
+f_cxLbl(int j) =>
+    b = cxTb.get(j)
+    cxTn.get(j) + "  " + (cxTh.get(j) ? "✓ hit" : (cxM >= 570 and cxM < 660 ? str.tostring(f_cxP(b, true)) + "% by 11  ·  " : "") + str.tostring(f_cxP(b, false)) + "% by 4 PM")
+if showCtx and showCtxLv and cxLb.size() == 0 and cxTv.size() > 0
+    for j = 0 to cxTv.size() - 1
+        cxLb.push(label.new(time, cxTv.get(j), "", xloc = xloc.bar_time, style = label.style_label_left, color = color.new(#000000, 100), size = size.small, tooltip = "Chance price touches " + cxTn.get(j) + " " + f_fmt(cxTv.get(j)) + ", by how far it was from the 9:30 open\n(7.5 years of MNQ, confirmed on 2025-26)"))
+if cxLb.size() > 0
+    for j = 0 to cxLb.size() - 1
+        lb = cxLb.get(j)
+        p4 = f_cxP(cxTb.get(j), false)
+        label.set_x(lb, time + 3 * tfMs)
+        label.set_text(lb, f_cxLbl(j))
+        label.set_textcolor(lb, cxTh.get(j) ? cMuted : p4 >= 75 ? cGreen : p4 >= 40 ? cGold : cMuted)
 
 // ---------- the NOVA card (one place: bias, setup, odds, OTE, your stats) ----------
 cardAt = cardPos == "Bottom right" ? position.bottom_right : cardPos == "Top left" ? position.top_left : cardPos == "Bottom left" ? position.bottom_left : position.top_right
