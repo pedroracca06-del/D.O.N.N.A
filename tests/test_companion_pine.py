@@ -111,9 +111,9 @@ def test_sweeps_cover_key_levels_and_1h_swings():
 
 def test_position_tool_setup_with_tp1_to_tp3():
     src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
-    assert 'f_planLbl(evName, evDir, evEntry, evStop, evT1' in src
+    assert 'f_nm(int i) => kCode.get(i) == 3 ? "OTE" : kCode.get(i) == 2 ? "IFVG" : evName' in src
     assert 'evHits := 2' in src and 'evHits := 3' in src and '\u2713 ' in src
-    assert 'riskBox := box.new(' in src and 'rewBox := na(evT1) ? na : box.new(' in src
+    assert 'riskBox' not in src and 'kT2 = array.from(hAT2, hBT2, hCT2, hDT2, lAT2, lBT2, lCT2, lDT2, evT2)' in src
     assert 'evStop := tenUp ? o10 - dnAway : o10 + upAway' in src
     # setups only in the 08:00-11:30 window; only today's shows on the card
     assert 'inWin = f_inKz()' in src and 'engToday = evCode != 0 and (evDay == etDay or time - evT < 43200000)' in src
@@ -147,7 +147,7 @@ def test_setup_box_width_follows_the_chart_timeframe():
     src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
     # Pedro: "make the tp box tf appropriate" -- fixed width in chart bars, not stretched to the trade's end
     assert 'posLen    = input.int(30, "Length of the setup box (chart bars)"' in src
-    assert 'x2 = evT + posLen * tfMs' in src
+    assert 'x2 = math.max(x1 + posLen * tfMs, time + 5 * tfMs)' in src
     assert 'x2Now' not in src and 'box.set_right(riskBox' not in src
 
 
@@ -162,8 +162,8 @@ def test_live_setup_waits_and_finished_setups_stay_faded():
     assert 'evState := 4' in src and 'cSt == 4 ? "no result"' in src
     # finished setups are not deleted: they fade and carry their result, so past days can be judged
     # 2026-12-14: one setup at a time -- gone at the stop / TP1 unless "Keep finished setups" is on
-    assert 'box.delete(riskBox)' in src and 'label.delete(tagLbl)' in src and 'oneAtATime = input.bool(true' in src
-    assert '"✗ stopped" : fHits > 0 ? "✓ TP" + str.tostring(fHits) : "no result"' in src
+    assert 'for b in nvB' in src and 'label.delete(fTg)' in src and 'oneAtATime = input.bool(true' in src
+    assert 'mSt == 1 ? "✗ stopped" : mSt == 4 ? "no result"' in src
     assert 'max_labels_count = 500' in src
 
 
@@ -203,7 +203,7 @@ def test_under_one_r_setups_hidden_and_stopped_setups_leave():
     assert 'rrMin     = input.float(1.0' in src
     assert 'if tg.size() == 0 or math.abs(tg.get(0) - ePx) < rrMin * math.abs(ePx - evStop)' in src
     # 2026-12-14: a finished setup stays (marked) until a newer one takes the screen
-    assert 'hideEng = not showPast and (newSetup or not (focusP == 5 and focusT == evT))' in src
+    assert 'hideEng' not in src and 'keyNow = fI >= 0 ? str.tostring(fI)' in src
     assert 'focusT' in src
     # the SMT filter is for the shadow bot, off on the chart
     assert 'smtOn     = input.bool(false, "SMT filter (for the shadow bot' in src
@@ -220,7 +220,7 @@ def test_nova_keeps_its_own_record_of_every_setup():
 def test_setup_drawing_starts_at_the_real_entry():
     src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
     # Pedro 2026-12-11: the box starts when the setup could really be taken (bar after the setup candle)
-    assert 'x1 = entT' in src and 'cShowT = isEng ? entT : selT' in src and 'str.format_time(cShowT, "HH:mm", tz)' in src
+    assert 'x1 = kT.get(fIdx) + srcMs' in src and 'cShowT = isEng ? entT : selT' in src and 'str.format_time(cShowT, "HH:mm", tz)' in src
     assert 'entT = na(evT) ? na : evT + engMs' in src
 
 
@@ -248,12 +248,12 @@ def test_ote_runs_on_the_chart_timeframe_on_its_own_track():
     # stop never inside the zone; TP1 = the first swing back toward the 0, TP2 = the 0, TP3 = next unswept swing
     assert 'prot = dir == 1 ? math.min(low, l79) : math.max(high, l79)' in src and 'float t2 = B' in src
     # longs and shorts each get their own trade, drawing and record; the card shows the latest
-    assert 'f_trk(1, olSig, olStp, olA, olB, olC, olIfz, bL, cL)' in src and 'f_trk(-1, osSig, osStp, osA, osB, osC, osIfz, bS, cS)' in src
+    assert 'f_trk(1, olSig, olStp, olA, olB2, olC3, olIfz, bL, cL)' in src and 'f_trk(-1, osSig, osStp, osA, osB2, osC3, osIfz, bS, cS)' in src
     assert 'CARD_TOP_ROWS' not in src
     assert 'alertcondition(oteNew, "NOVA: new OTE setup"' in src
     # colours: IFVG / 10 AM black and green like Pedro's position tool; OTE light green and red
     # 2026-12-14 "a bit more noticeable": solid borders, stronger fill
-    assert 'border_width = 2, bgcolor = color.new(#000000, 25))' in src and 'border_width = 2, bgcolor = color.new(#0e6b4f, 15))' in src
+    assert 'border_width = ote ? 1 : 2, bgcolor = ote ? color.new(#f23645, 70) : color.new(#000000, 25))' in src
     assert 'bgcolor = ote ? color.new(#f23645, 70) : color.new(#000000, 25)' in src and 'color = color.new(d == 1 ? #089981 : #f23645, 0), textcolor = color.white, size = szSub' in src
 
 
@@ -264,7 +264,7 @@ def test_ote_stop_choice_and_aval_filters():
     assert 'stp := deep or oteStop == "Beyond 1 (Aval)" ? A - dir * syminfo.mintick' in src
     # IFVG entries inside the leg that sit in the OTE zone (their break-even gets run), and with the 4H
     assert 'ifv.push(close)' in src and 'ifz := true' in src and 'fz := ifz' in src
-    assert 'w4 := htfB != 0 and htfB == dir' in src
+    assert 'w4 := htfB == 0 ? 0 : htfB == dir ? 1 : -1' in src
     # its own record row, with the A+ ones (with the 4H + IFVG break-even in the zone) split out
     assert 'rW += 1' in src
 
@@ -287,7 +287,7 @@ def test_ifvg_runs_on_the_chart_like_pedros_model():
     # TP1 = the first swing that pays at least rrMin x the risk
     assert 'math.abs(v - close) >= rrMin * rk' in src
     # drawn black and green, its own trades, counted in NOVA's record, shown in the setup row
-    assert 'f_trk(1, ilSig, ilStp, ilA, ilB, ilC, false, bL, cL)' in src and 'f_planLbl(ote ? "OTE" : "IFVG"' in src
+    assert 'f_trk(1, ilSig, ilStp, ilA, ilB2, ilC3, false, bL, cL)' in src and 'f_planLbl(f_nm(fIdx)' in src
     assert 'cName = cCode == 3 ? "OTE" : cCode == 2 ? "IFVG" : evName' in src
     assert 'alertcondition(ifNew, "NOVA: new IFVG setup"' in src
     # odds line plural fixed
@@ -309,7 +309,7 @@ def test_live_setup_labels_sit_at_the_entry_candle():
     # 2026-12-14 (one setup at a time): one label per setup with entry / stop / TP, at the entry candle
     assert 'fTg := label.new(x1, d == 1 ? math.min(sp, e) : math.max(sp, e), f_planLbl(' in src
     # scored the moment TP1 (success) or the stop is hit; the card shows one setup and one record
-    assert 'if tp1Now' in src and 'evState == 2 or evState == 3' in src
+    assert 'if tp1Now' in src and 'if recOpen and (newSetup or evState != 0)' in src
     assert 'nW = recW + hARW + hBRW + hCRW + hDRW + lARW + lBRW + lCRW + lDRW' in src and '"OTE record: "' not in src
     assert 'focusT := fI >= 0 ? kT.get(fI) : na' in src
 
@@ -345,19 +345,19 @@ def test_hover_tooltips_on_sweeps_and_stopped_setups():
     # Pedro 2026-12-14: "if i hover over it see what set up got sl"
     src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
     assert 'tooltip = swName + " swept  ·  "' in src
-    assert 'label.new(time, kS.get(i), f_markTxt("✗"' in src and '"\\nstopped " + str.format_time(time, "HH:mm", tz)' in src
+    assert 'label.new(xm, kS.get(i), f_markTxt("✗"' in src and '"\\nstopped " + str.format_time(xm, "HH:mm", tz)' in src
 
 
 def test_one_alert_covers_every_setup():
     src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
-    assert 'alertcondition(newOnScreen or (newSetup and evCode == 1 and engOwn), "NOVA: any new setup"' in src
+    assert 'anyNew = ifNew or oteNew or (newSetup and evCode == 1 and engOwn)' in src and 'alertcondition(anyNew, "NOVA: any new setup"' in src
 
 
 def test_winners_leave_a_check_mark_too():
     # Pedro 2026-12-14: the 14:04 IFVG short hit TP1 and vanished; only losers left a mark
     src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
-    assert 'if (si == 2 or si == 3) and sxSt.get(i) != 2 and sxSt.get(i) != 3 and showSetup' in src
-    assert 'label.new(time, kT1.get(i), f_markTxt("✓"' in src and '"\\nTP1 hit " + str.format_time(time, "HH:mm", tz)' in src
+    assert 'if f_won(si) and not f_won(sxSt.get(i)) and showSetup' in src
+    assert 'label.new(xm, kT1.get(i), f_markTxt("✓"' in src and '"\\nTP1 hit " + str.format_time(xm, "HH:mm", tz)' in src
 
 
 def test_last_setup_stays_until_a_new_one_and_marks_are_readable():
@@ -366,8 +366,8 @@ def test_last_setup_stays_until_a_new_one_and_marks_are_readable():
     # nothing live -> the newest setup of any state stays the one on screen
     assert '// nothing live: the setup that was ON SCREEN stays' in src
     # when it finishes it is marked once, boxes stop growing
-    assert 'if (mSt == 0 or mSt == 2) and not fDone' in src and '✓ TP1  ·  closed at entry' in src
-    assert 'if barstate.isconfirmed and showSetup and not showPast and not evClosed and not na(tagLbl) and not evMarked and evState != 0' in src
+    assert 'if (mSt == 0 or mSt == 2) and not fDone' in src and '"  ·  then back to entry"' in src
+    assert 'evMarked' not in src
     # the marks sit on a solid dark chip, full colour
     assert 'color = color.new(#131722, 0), textcolor = color.new(#f23645, 0)' in src
     assert 'color = color.new(#131722, 0), textcolor = color.new(#22c55e, 0)' in src
@@ -380,8 +380,8 @@ def test_tp1_tp2_tp3_marks_are_back():
     # Pedro 2026-12-14 (replay): "nova doesnt have the tp1 tp2 and tp3 markings anymore"
     src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
     assert '[st, hits, t0, E, S, T1, T2, T3, w4, fz, rW, rL, rX, rR]' in src
-    assert 'kT2 = array.from(hAT2, hBT2, hCT2, hDT2, lAT2, lBT2, lCT2, lDT2, na)' in src
-    assert 't2 = na(kT2.get(fIdx)) ? f_beyond(d, tp) : kT2.get(fIdx)' in src and 'r3 = kT3.get(fIdx)' in src
+    assert 'kT2 = array.from(hAT2, hBT2, hCT2, hDT2, lAT2, lBT2, lCT2, lDT2, evT2)' in src
+    assert 't2 = kT2.get(fIdx)' in src and 't3 = kT3.get(fIdx)' in src
     assert '"TP1 " + f_fmt(tp)' in src and '"TP2 " + f_fmt(t2)' in src and '"TP3 " + f_fmt(t3)' in src
     assert 'line.delete(fL2)' in src and 'label.delete(fG3)' in src
     assert src.count('request.security(') == 7
@@ -390,11 +390,11 @@ def test_tp1_tp2_tp3_marks_are_back():
 def test_setup_on_screen_stays_until_its_stop_or_tp1():
     # Pedro 2026-12-14 (replay): the live 14:04 short vanished when the 14:38 long came
     src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
-    assert 'keepOn = not hiWins and fIdx >= 0 and fIdx < 8 and not na(fT0) and kT.get(fIdx) == fT0 and (kSt.get(fIdx) == 0 or kSt.get(fIdx) == 2) and not fDone' in src
+    assert 'keepOn = not hiWins and fIdx >= 0 and not f_hid(fIdx) and not na(fT0) and kT.get(fIdx) == fT0 and (kSt.get(fIdx) == 0 or kSt.get(fIdx) == 2) and not fDone' in src
     assert 'if not keepOn and not na(ti) and kSt.get(i) == 0' in src
     assert src.index('var int fIdx = -1') < src.index('keepOn = not hiWins')
-    # the alert follows what is on screen
-    assert 'newOnScreen = keyNow != "" and keyNow != keyNow[1]' in src
+    # the alert covers every new setup, also one waiting behind a running trade (shown on the card)
+    assert 'newOnScreen' not in src and '"⚡ also live: "' in src
 
 
 def test_tp1_is_the_kill_zone_extreme():
@@ -403,16 +403,16 @@ def test_tp1_is_the_kill_zone_extreme():
     src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
     assert 'f_kzT(int dir, bool sig, float stp, float t1, float t2, float kx) =>' in src
     assert '[isA, isB, isC] = f_kzT(-1, isSig, isStp, isT1, isT2, kzL)' in src
-    assert '= f_trk(-1, isSig, isStp, isA, isB, isC, false, bS, cS)' in src
+    assert '= f_trk(-1, isSig, isStp, isA, isB2, isC3, false, bS, cS)' in src
     assert 'math.abs(kx - close) >= rrMin * math.abs(close - stp)' in src
-    assert 'kT3 = array.from(hAT3, hBT3, hCT3, hDT3, lAT3, lBT3, lCT3, lDT3, na)' in src
+    assert 'kT3 = array.from(hAT3, hBT3, hCT3, hDT3, lAT3, lBT3, lCT3, lDT3, evT3)' in src
     assert src.count('request.security(') == 7
 
 
 def test_after_a_setup_finishes_the_one_shown_stays_not_a_hidden_one():
     # Pedro 2026-12-14: a hidden 14:38 long appeared after the 14:04 short (the one on screen) hit TP1
     src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
-    assert 'if fI < 0 and fIdx >= 0 and fIdx < 8 and not na(fT0) and kT.get(fIdx) == fT0' in src
+    assert 'if fI < 0 and fIdx >= 0 and not f_hid(fIdx) and not na(fT0) and kT.get(fIdx) == fT0' in src
     assert src.index('if fI < 0 and fIdx >= 0') < src.index('// nothing live: the setup that was ON SCREEN') + 400
 
 
@@ -458,7 +458,7 @@ def test_each_chart_shows_only_its_own_timeframe():
     assert 'showAllTf = input.bool(false, "Also draw 5m setups on 1m / 3m charts' in src
     assert 'f_hid(int i) => (i < 4 and hideHi) or (i == 8 and not engOwn)' in src
     assert 'if not keepOn and not na(ti) and kSt.get(i) == 0 and not f_hid(i) and (fIdx < 0 or na(fT0) or ti > fT0)' in src
-    assert 'if newSetup and showSetup and engOwn' in src
+    assert 'f_hid(int i) => (i < 4 and hideHi) or (i == 8 and not engOwn)' in src
     assert 'ifNew = (not hideHi and (nHC or nHD)) or nLC or nLD' in src
     assert 'f_vs5(int i)' in src and '⚠ against ' in src
 
@@ -475,17 +475,17 @@ def test_trade_keeps_the_screen_until_it_is_really_done():
     # Pedro 2026-12-15: "it didnt let the trade full tp" -- TP1 is not the end: stop to entry, run to TP2
     src = companion_pine({'as_of': '2026-12-15', 'book': 'LIVE_EVAL'})
     assert '(kSt.get(fIdx) == 0 or kSt.get(fIdx) == 2)' in src
-    assert 'TP1 hit  ·  stop now at entry, running to TP2' in src and '✓ TP3  ·  full target' in src and '✓ TP1  ·  closed at entry' in src
-    assert 'and not fDone' in src and 'fT3v := t3' in src
+    assert 'TP1 hit  ·  stop now at entry, running to TP2' in src and '✓ TP3  ·  full target' in src and 'then back to entry' in src
+    assert 'and not fDone' in src and 'fT3v' not in src and 'mSt == 5 ? "✓ TP3' in src
 
 
-def test_drawings_change_only_on_a_closed_candle():
-    # Pedro 2026-12-15 live: three setups drawn at once and "✓ TP1 ✓ TP1" -- per-tick re-runs on the live candle
+def test_drawings_change_at_the_next_candle_open_not_a_candle_late():
+    # 2026-12-15 sweep H8: values are already from closed candles, so the drawing is made at the entry candle's open
     src = companion_pine({'as_of': '2026-12-15', 'book': 'LIVE_EVAL'})
-    assert 'if keyNow != fKey and barstate.isconfirmed' in src
-    assert 'if fIdx >= 0 and not na(fRb) and keyNow == fKey and barstate.isconfirmed' in src
-    assert 'if barstate.isconfirmed and not na(ti) and not f_hid(i)' in src
-    assert 'if newSetup and showSetup and engOwn and barstate.isconfirmed' in src
+    assert 'if keyNow != fKey and not holdKey' in src
+    assert 'if fIdx >= 0 and not na(fRb) and keyNow == fKey\n' in src
+    assert '    if not na(ti) and not f_hid(i)\n' in src and 'xm = time - f_srcMs(i)' in src
+    assert 'barstate.isconfirmed and not holdKey' not in src
     assert 'fTxt0 := label.get_text(fTg)' in src and 'label.get_text(fTg) + "\\n✓ TP1 hit' not in src
 
 
@@ -495,7 +495,7 @@ def test_screen_only_moves_forward_and_leaves_nothing_behind():
     src = companion_pine({'as_of': '2026-12-15', 'book': 'LIVE_EVAL'})
     assert 'oneAtATime = input.bool(true' in src and 'showPast  = not oneAtATime' in src
     assert 'and kSt.get(i) == 0 and not f_hid(i) and (fIdx < 0 or na(fT0) or ti > fT0)' in src
-    assert 'holdKey = fI < 0 and fIdx >= 0' in src and 'if keyNow != fKey and barstate.isconfirmed and not holdKey' in src
+    assert 'holdKey = fI < 0 and fIdx >= 0' in src and 'if keyNow != fKey and not holdKey' in src
     assert 'var array<box> nvB = array.new<box>()' in src and 'for b in nvB' in src and 'nvB.push(fRb)' in src
     assert 'nvL.push(fG1)' in src and 'nvN.push(fL2)' in src and 'nvN.push(fL3)' in src
 
@@ -504,3 +504,23 @@ def test_box_stops_growing_once_the_result_is_marked():
     # Pedro 2026-12-15: the 02:31 short box stretched to 07:50 after it had already hit TP3
     src = companion_pine({'as_of': '2026-12-15', 'book': 'LIVE_EVAL'})
     assert 'if (mSt == 0 or mSt == 2) and not fDone' in src
+
+
+def test_one_trade_record_for_screen_card_and_marks():
+    # 2026-12-15 ChatGPT + Claude sweep: the tracker, the drawing and the card could disagree about a trade
+    src = companion_pine({'as_of': '2026-12-15', 'book': 'LIVE_EVAL'})
+    # targets fixed at entry, on the setup's own candles; TP3 scored by the tracker; why it ended is kept
+    assert 'f_tgt(array<float> hs, array<float> ls, int d, float t1, float t2, float t3ref) =>' in src
+    assert 'if hits == 2 and not na(T3) and (dir == 1 ? high >= T3 : low <= T3)' in src
+    assert 'st := 5' in src and 'st := 6' in src and 'evState := 5' in src and 'evState := 6' in src
+    assert 'T2 := t2' in src and 'T3 := t3' in src
+    # the open trade is judged before a new one replaces it
+    assert 'if not na(E) and (st == 0 or st == 2)\n' in src and 'and not took\n' not in src
+    # the 10 AM goes through the same one-setup screen and keeps its TP2 / TP3
+    assert 'kT3 = array.from(hAT3, hBT3, hCT3, hDT3, lAT3, lBT3, lCT3, lDT3, evT3)' in src and 'fIdx := fI\n' in src
+    # one chance at the 10 AM is used only by an accepted setup
+    assert src.index('tenDone := true') > src.index('if tg.size() == 0 or math.abs(tg.get(0) - ePx)')
+    # 4H at entry: with / against / not set
+    assert 'cAgainst = kW4.get(cI) == -1' in src
+    # the card never shows a hidden setup
+    assert 'if not na(ti) and not f_hid(i) and (cI < 0 or ti > kT.get(cI))' in src
