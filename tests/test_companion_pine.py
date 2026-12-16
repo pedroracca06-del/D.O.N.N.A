@@ -561,3 +561,13 @@ def test_daily_reminder_on_the_chart():
     # the new input comes after every existing one, so Pedro's saved settings stay on the right inputs
     assert src.index('showMotto = input.bool(true') > src.index('showCtxLv = input.bool(true')
     assert src[src.index('showMotto = input.bool'):].count('= input.') == 1   # and it is the last input
+
+
+def test_tp_and_stop_show_point_distance():
+    """Pedro 2026-12-15: the TP and SL markers say how many points they are from entry."""
+    src = companion_pine({'as_of': '2026-12-15', 'book': 'LIVE'})
+    assert 'f_pts(a, b) =>' in src
+    assert '" (" + f_pts(e, s) + ")"' in src and '" (" + f_pts(t, e) + ")"' in src
+    for v in ('tp', 't2', 't3'):
+        assert 'f_pts(%s, e)' % v in src
+    assert 'f_pts(cE, cS)' in src and 'f_pts(cT1, cE)' in src

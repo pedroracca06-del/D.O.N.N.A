@@ -106,6 +106,8 @@ szSub = textSize == "Small" ? size.tiny : textSize == "Large" ? size.normal : si
 etDay = dayofmonth(time, tz)
 tfMs = timeframe.in_seconds() * 1000
 f_fmt(x) => na(x) ? "-" : str.tostring(x, format.mintick)
+// how far a level is from entry, in points (Pedro 2026-12-15: "tells you how big the range is point wise")
+f_pts(a, b) => na(a) or na(b) ? "" : str.tostring(math.abs(a - b), "#.##") + " pts"
 
 // ---------- HTF bias: 4-hour structure ----------
 // Bullish after a 4H close above the last 4H swing high, bearish after a close below the last swing low.
@@ -592,7 +594,7 @@ __ODDS__
 // The setup drawing is ONE place for every kind (IFVG, OTE and the 10 AM): see "the one on the chart" below.
 // (2026-12-15 sweep: the 10 AM drew itself next to a running setup, then vanished while still live.)
 f_planLbl(string nm, int d, float e, float s, float t, string extra) =>
-    nm + (d == 1 ? " long" : " short") + extra + "\nentry " + f_fmt(e) + "   stop " + f_fmt(s) + (na(t) ? "" : "   TP " + f_fmt(t))
+    nm + (d == 1 ? " long" : " short") + extra + "\nentry " + f_fmt(e) + "   stop " + f_fmt(s) + " (" + f_pts(e, s) + ")" + (na(t) ? "" : "   TP " + f_fmt(t) + " (" + f_pts(t, e) + ")")
 
 // ---------- OTE on this chart's timeframe (Pedro 2026-12-12: "ote works on all time frames ... 1 m - 15min") ----------
 // A candle takes the low (for longs) of the last oteMin minutes: that low is the 1, the high since is the 0. No minimum
@@ -1225,16 +1227,16 @@ if keyNow != fKey and not holdKey
         // the targets the trade is scored on, fixed when it was taken (2026-12-15 sweep H6)
         t2 = kT2.get(fIdx)
         t3 = kT3.get(fIdx)
-        fG1 := f_tpLbl(x2, tp, "TP1 " + f_fmt(tp))
+        fG1 := f_tpLbl(x2, tp, "TP1 " + f_fmt(tp) + "  ·  " + f_pts(tp, e))
         nvL.push(fG1)
         if not na(t2)
             fL2 := line.new(x1, t2, x2, t2, xloc = xloc.bar_time, color = color.new(#089981, 30), style = line.style_dashed, width = 1)
-            fG2 := f_tpLbl(x2, t2, "TP2 " + f_fmt(t2))
+            fG2 := f_tpLbl(x2, t2, "TP2 " + f_fmt(t2) + "  ·  " + f_pts(t2, e))
             nvN.push(fL2)
             nvL.push(fG2)
         if not na(t3)
             fL3 := line.new(x1, t3, x2, t3, xloc = xloc.bar_time, color = color.new(#089981, 50), style = line.style_dotted, width = 1)
-            fG3 := f_tpLbl(x2, t3, "TP3 " + f_fmt(t3))
+            fG3 := f_tpLbl(x2, t3, "TP3 " + f_fmt(t3) + "  ·  " + f_pts(t3, e))
             nvN.push(fL3)
             nvL.push(fG3)
 // short detail written on the mark when markTxt = "The mark itself" (for when hover does not show, Pedro 2026-12-14)
@@ -1478,7 +1480,7 @@ if barstate.islast and showCard
         setCol = cSt == 1 ? cMuted : cSt >= 2 and cSt != 4 ? cGreen : cText
         table.cell(card, 0, 2, setTxt, text_color = setCol, text_size = szMain, text_halign = text.align_left)
         table.merge_cells(card, 0, 2, 3, 2)
-        planTxt = "entry " + f_fmt(cE) + "   stop " + f_fmt(cS) + "   TP1 " + (na(cT1) ? "none clean" : f_fmt(cT1)) + (na(cRR) ? "" : "   " + str.tostring(cRR, "#.#") + "R")
+        planTxt = "entry " + f_fmt(cE) + "   stop " + f_fmt(cS) + " (" + f_pts(cE, cS) + ")   TP1 " + (na(cT1) ? "none clean" : f_fmt(cT1) + " (" + f_pts(cT1, cE) + ")") + (na(cRR) ? "" : "   " + str.tostring(cRR, "#.#") + "R")
         table.cell(card, 0, 3, planTxt, text_color = cMuted, text_size = szSub, text_halign = text.align_left)
         table.merge_cells(card, 0, 3, 3, 3)
         if showOdds
