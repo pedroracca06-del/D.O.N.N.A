@@ -617,10 +617,3 @@ def test_strategy_changes_2026_12_16():
     assert 'if sig or outKz' in src
     assert '" risk a micro"' in src
 
-
-def test_ifvg_tp1_capped_at_3r():
-    """Pedro 2026-12-16: "does it really think that nypm low is tp1 wow" (306 pts, 6.3R) -- TP1 > 3R becomes 2R, the far
-    level moves to TP2."""
-    src = companion_pine({'as_of': '2026-12-16', 'book': 'LIVE'})
-    assert 'if not na(t1) and math.abs(t1 - close) > 3 * rk' in src
-    assert src.index('t1 := close + dir * 2 * rk') > src.index('t2 := not na(t1) and not na(legX)')

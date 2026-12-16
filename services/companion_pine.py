@@ -928,11 +928,6 @@ f_ifvLeg(int dir) =>
                     if not na(v) and (dir == 1 ? v > close : v < close) and math.abs(v - close) >= rrMin * rk and (na(t1) or (dir == 1 ? v < t1 : v > t1))
                         t1 := v
                 t2 := not na(t1) and not na(legX) and (dir == 1 ? legX > t1 : legX < t1) ? legX : na
-                // TP1 never further than 3R (Pedro 2026-12-16: a 15:40 short showed TP1 306 pts / 6.3R away, at the start of the
-                // leg). Research H-027: a fixed 2R beat the far draws. The far level becomes TP2; TP1 = 2R.
-                if not na(t1) and math.abs(t1 - close) > 3 * rk
-                    t2 := t1
-                    t1 := close + dir * 2 * rk
                 zT := dT
                 zB := dB
                 sig := true
