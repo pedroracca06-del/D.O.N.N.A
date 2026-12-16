@@ -995,12 +995,16 @@ f_ifvLeg(int dir) =>
             // big gaps: 2 x a 110-pt gap is never reached, so "away" is capped at ifvAwayMx x the 15m ATR (2026-12-14)
             awayD = math.min(ifvAway * (dT - dB), ifvAwayMx * nz(atr15, 1e9))
             away = dir == 1 ? far >= dT + awayD : far <= dB - awayD
-            // Pedro 2026-12-16 (9:41 short): the entry is INSIDE the inverted gap -- a limit at its near edge, filled on
-            // the first tap after the inversion candle (no candle close needed); the stop goes 1 tick past the last
-            // swing before the inversion (or past the gap's far edge when that swing is not beyond it)
+            // Pedro 2026-12-16 (9:41 short): the entry comes on the first TAP of the inverted gap after the inversion
+            // candle, at market -- the close of the tapping candle ("entry would have to be market"); a tap that closes
+            // back through the gap's far side kills the setup. The stop goes 1 tick past the last swing before the
+            // inversion (or past the gap's far edge when that swing is not beyond it)
             touch = bar_index > armBar and (dir == 1 ? low <= dT : high >= dB)
-            if ifvOn and touch and oteWin
-                ent := dir == 1 ? dT : dB
+            failed = dir == 1 ? close < dB : close > dT
+            if ifvOn and touch and oteWin and failed
+                A := na
+            else if ifvOn and touch and oteWin
+                ent := close
                 swOk = not na(armPv) and (dir == 1 ? armPv < dB : armPv > dT)
                 stp := (swOk ? armPv : (dir == 1 ? dB : dT)) - dir * syminfo.mintick
                 rk = math.abs(ent - stp)
@@ -1200,7 +1204,7 @@ f_trk(int dir, bool sig, float stp, float t1, float t2, float t3, bool ifz, bool
         fz := ifz
         counted := false
         // a limit filled on this candle that also reached the stop: a loss right away (the stop wins inside a candle)
-        if not na(ent) and (dir == 1 ? low <= S : high >= S)
+        if not na(ent) and ent != close and (dir == 1 ? low <= S : high >= S)
             st := 1
             rL += 1
             rR -= 1.0

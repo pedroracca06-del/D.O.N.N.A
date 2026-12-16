@@ -282,8 +282,8 @@ def test_ifvg_runs_on_the_chart_like_pedros_model():
     # inversion = a body close through it; then away, touch, reject
     assert 'if bar_index > aBar and (dir == 1 ? close > dT : close < dB)' in src
     assert 'awayD = math.min(ifvAway * (dT - dB), ifvAwayMx * nz(atr15, 1e9))' in src
-    assert 'ent := dir == 1 ? dT : dB' in src   # 2026-12-16: limit inside the gap on the tap, no rejection close
-    assert 'if ifvOn and touch and oteWin' in src and 'stp := (swOk ? armPv : (dir == 1 ? dB : dT)) - dir * syminfo.mintick' in src
+    assert 'ent := close' in src   # 2026-12-16: market entry on the tap candle's close, no rejection needed
+    assert 'else if ifvOn and touch and oteWin' in src and 'stp := (swOk ? armPv : (dir == 1 ? dB : dT)) - dir * syminfo.mintick' in src
     # TP1 = the first swing that pays at least rrMin x the risk
     assert 'math.abs(v - ent) >= rrMin * rk' in src
     # drawn black and green, its own trades, counted in NOVA's record, shown in the setup row
@@ -643,6 +643,6 @@ def test_ifvg_entry_inside_the_gap_stop_past_the_swing():
     """Pedro 2026-12-16 (9:41 short): "stop should be right there and entry inside the ifvg"."""
     src = companion_pine({'as_of': '2026-12-16', 'book': 'LIVE'})
     assert 'touch = bar_index > armBar and (dir == 1 ? low <= dT : high >= dB)' in src
-    assert 'ent := dir == 1 ? dT : dB' in src
+    assert 'ent := close' in src and 'failed = dir == 1 ? close < dB : close > dT' in src
     assert 'stp := (swOk ? armPv : (dir == 1 ? dB : dT)) - dir * syminfo.mintick' in src
-    assert 'E := e0' in src and 'if not na(ent) and (dir == 1 ? low <= S : high >= S)' in src
+    assert 'E := e0' in src and 'if not na(ent) and ent != close and (dir == 1 ? low <= S : high >= S)' in src
