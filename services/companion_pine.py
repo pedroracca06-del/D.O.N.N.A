@@ -261,12 +261,19 @@ f_engine() =>
         swHs.shift()
     while swLs.size() > 150
         swLs.shift()
-    // sweep state per level
-    var array<float> kPx = array.new<float>(10, na)
-    var array<int> kTaken = array.new<int>(10, -1)
-    var array<int> kTakenT = array.new<int>(10, 0)
-    var array<float> kExt = array.new<float>(10, na)
-    var array<bool> kDone = array.new<bool>(10, false)
+    // midnight open (Pedro 2026-12-16: "lets add midnight open as a key level"). Price chops around it right after
+    // midnight, so it is armed at 05:00 on the side price is on: below it, it is a high to sweep; above it, a low.
+    var float mo = na
+    var int moSide = 0
+    if newDay
+        mo := open
+        moSide := 0
+    // sweep state per level (10 / 11 = the midnight open as a high / as a low; only one of the two is armed a day)
+    var array<float> kPx = array.new<float>(12, na)
+    var array<int> kTaken = array.new<int>(12, -1)
+    var array<int> kTakenT = array.new<int>(12, 0)
+    var array<float> kExt = array.new<float>(12, na)
+    var array<bool> kDone = array.new<bool>(12, false)
     // each level's sweep is re-armed when the level itself is replaced (2026-12-15 sweep M5: it was midnight, while
     // the futures day -- and so PDH / PDL -- changes at 18:00)
     asiaStart = inAsia and not inAsia[1]
@@ -276,6 +283,12 @@ f_engine() =>
         if i < 2 ? newSess : i < 4 ? asiaStart : i < 6 ? lonStart : pmStart
             kTaken.set(i, -1)
             kDone.set(i, false)
+    if newDay
+        for i = 10 to 11
+            kTaken.set(i, -1)
+            kDone.set(i, false)
+    if moSide == 0 and nowM >= 300 and nowM < 1200 and not na(mo)
+        moSide := close < mo ? 1 : -1
     if not na(h1H)
         sw1H := h1H
         kTaken.set(8, -1)
@@ -302,10 +315,10 @@ f_engine() =>
     float sw2Ext = na
     int sw2FromT = na
     bool swNow = false
-    for i = 0 to 9
+    for i = 0 to 11
         isHi = i % 2 == 0
-        lvl = i == 0 ? pdH : i == 1 ? pdL : i == 2 ? aH : i == 3 ? aL : i == 4 ? lH : i == 5 ? lL : i == 6 ? pmH : i == 7 ? pmL : i == 8 ? sw1H : sw1L
-        valid = i < 2 or i >= 8 or (i < 4 ? not inAsia : i < 6 ? not inLon : not inPm)
+        lvl = i == 0 ? pdH : i == 1 ? pdL : i == 2 ? aH : i == 3 ? aL : i == 4 ? lH : i == 5 ? lL : i == 6 ? pmH : i == 7 ? pmL : i == 8 ? sw1H : i == 9 ? sw1L : mo
+        valid = i >= 10 ? (moSide == (i == 10 ? 1 : -1) and nowM >= 300 and nowM < 1200) : i < 2 or i >= 8 or (i < 4 ? not inAsia : i < 6 ? not inLon : not inPm)
         if kTaken.get(i) < 0
             kPx.set(i, lvl)
         px = kPx.get(i)
@@ -336,7 +349,7 @@ f_engine() =>
                     lastSwDay := d5
                 else if bar_index - kTaken.get(i) >= sweepBars
                     kDone.set(i, true)
-                    if i < 2 or i >= 8
+                    if i < 2 or i == 8 or i == 9
                         // stayed beyond a major level: control flips that way (Pedro: "the bias flips")
                         brkDir := isHi ? 1 : -1
                         brkT := time
@@ -422,7 +435,7 @@ f_engine() =>
         evZBot := na
         fresh := true
     if fresh
-        pool = array.from(pdH, pdL, aH, aL, lH, lL, pmH, pmL, sw1H, sw1L)
+        pool = array.from(pdH, pdL, aH, aL, lH, lL, pmH, pmL, sw1H, sw1L, mo)
         for v in swHs
             pool.push(v)
         for v in swLs
@@ -519,7 +532,7 @@ engMs = timeframe.in_seconds(engEff) * 1000
 entT = na(evT) ? na : evT + engMs
 
 // ---------- liquidity sweeps (from the engine, so every timeframe shows the same ones) ----------
-f_swName(int k) => k == 0 ? "PDH" : k == 1 ? "PDL" : k == 2 ? "Asia high" : k == 3 ? "Asia low" : k == 4 ? "London high" : k == 5 ? "London low" : k == 6 ? "NY PM high" : k == 7 ? "NY PM low" : k == 8 ? "1H high" : "1H low"
+f_swName(int k) => k == 0 ? "PDH" : k == 1 ? "PDL" : k == 2 ? "Asia high" : k == 3 ? "Asia low" : k == 4 ? "London high" : k == 5 ? "London low" : k == 6 ? "NY PM high" : k == 7 ? "NY PM low" : k == 8 ? "1H high" : k == 9 ? "1H low" : "Midnight open"
 // old sweeps and ✓ / ✗ marks are kept in a capped list, oldest out first, so TradingView's 500-object limit never
 // removes the setup on screen (2026-12-15 sweep L4)
 var array<label> hisL = array.new<label>()
@@ -1015,6 +1028,21 @@ f_core(bool bL, bool bS, bool cL, bool cS) =>
         for j = cLs.size() - 1 to 0
             if low < cLs.get(j)
                 cLs.remove(j)
+    // the midnight open is resting liquidity for TP2 / TP3 too (Pedro 2026-12-16), added at 05:00 on the side price is
+    // on (right after midnight price chops around it), dropped like any level once price trades through it
+    var float cMo = na
+    var bool cMoArmed = false
+    cDay = dayofmonth(time, tz)
+    if cDay != cDay[1]
+        cMo := open
+        cMoArmed := false
+    cNow = hour(time, tz) * 60 + minute(time, tz)
+    if not cMoArmed and not na(cMo) and cNow >= 300 and cNow < 1200
+        cMoArmed := true
+        if close < cMo
+            cHs.push(cMo)
+        else
+            cLs.push(cMo)
     while cHs.size() > 100
         cHs.shift()
     while cLs.size() > 100
@@ -1320,6 +1348,19 @@ var table motto = table.new(mottoAt, 1, 2, bgcolor = color.new(cPanel, 0), borde
 if barstate.islast and showMotto
     table.cell(motto, 0, 0, "PATIENCE  |  PERSEVERANCE  |  STRENGTH", text_color = cGold, text_size = szMain)
     table.cell(motto, 0, 1, "Slow progress is better than no progress", text_color = cAccent, text_size = szSub)
+// midnight open line (Pedro 2026-12-16: "lets add midnight open as a key level"); also a sweep level and a target
+showMo = input.bool(true, "Midnight open line (a key level: swept from 05:00, used as a target)", group = grpP)
+var line moLn = na
+var label moLb = na
+var float moPx = na
+if timeframe.isintraday and dayofmonth(time, tz) != dayofmonth(time[1], tz)
+    moPx := open
+    line.delete(moLn)
+    moLn := showMo ? line.new(time, open, time + 60000, open, xloc = xloc.bar_time, color = color.new(cGold, 25), style = line.style_dotted, width = 1) : na
+if showMo and barstate.islast and not na(moPx)
+    line.set_x2(moLn, time + 8 * tfMs)
+    label.delete(moLb)
+    moLb := label.new(time + 8 * tfMs, moPx, "Midnight open " + f_fmt(moPx), xloc = xloc.bar_time, style = label.style_label_left, color = color.new(#000000, 100), textcolor = cGold, size = szSub)
 cxM = hour(time, tz) * 60 + minute(time, tz)
 cxNew = ta.change(time("D")) != 0
 var float cxAH = na

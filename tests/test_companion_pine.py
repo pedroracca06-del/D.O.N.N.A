@@ -170,7 +170,7 @@ def test_live_setup_waits_and_finished_setups_stay_faded():
 def test_major_break_against_the_setup_is_a_warning():
     src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
     # his words: a major high/low taken against the trade flips the bias -> flag it, do not block it
-    assert 'if i < 2 or i >= 8' in src and 'brkDir := isHi ? 1 : -1' in src
+    assert 'if i < 2 or i == 8 or i == 9' in src and 'brkDir := isHi ? 1 : -1' in src
     assert 'evBrk := brkDir == -evDir and not na(brkT) and time - brkT <= 3600000' in src
     assert 'just broke against this trade' in src and 'broke against' in src
     assert 'evAgainst ? cRed' not in src
@@ -560,7 +560,7 @@ def test_daily_reminder_on_the_chart():
     assert '"PATIENCE  |  PERSEVERANCE  |  STRENGTH"' in src and '"Slow progress is better than no progress"' in src
     # the new input comes after every existing one, so Pedro's saved settings stay on the right inputs
     assert src.index('showMotto = input.bool(true') > src.index('showCtxLv = input.bool(true')
-    assert src[src.index('showMotto = input.bool'):].count('= input.') == 1   # and it is the last input
+    assert src[src.index('showMotto = input.bool'):].count('= input.') == 2   # new inputs only ever go at the end
 
 
 def test_tp_and_stop_show_point_distance():
@@ -582,3 +582,16 @@ def test_card_is_compact():
     assert 'need 10 of your trades' not in src and 'nothing from the 7.5-year playbook' not in src
     assert 'if oddsTxt != ""' in src
     assert 'position.bottom_center' in src and 'position.top_center' in src
+
+
+def test_midnight_open_is_a_key_level():
+    """Pedro 2026-12-16: "lets add midnight open as a key level" -- swept (armed at 05:00 on price's side), a target, drawn."""
+    src = companion_pine({'as_of': '2026-12-16', 'book': 'LIVE'})
+    assert 'array.new<float>(12, na)' in src and 'for i = 0 to 11' in src
+    assert 'i == 9 ? sw1L : mo' in src and 'moSide := close < mo ? 1 : -1' in src
+    assert 'if i < 2 or i == 8 or i == 9' in src          # a close beyond the midnight open is not a "major break"
+    assert 'pool = array.from(pdH, pdL, aH, aL, lH, lL, pmH, pmL, sw1H, sw1L, mo)' in src
+    assert 'k == 9 ? "1H low" : "Midnight open"' in src
+    assert 'cHs.push(cMo)' in src and 'cLs.push(cMo)' in src
+    assert src[src.index('showMo = input.bool'):].count('= input.') == 1   # appended last: saved settings keep their slots
+    assert '"Midnight open " + f_fmt(moPx)' in src
