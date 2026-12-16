@@ -118,7 +118,7 @@ def test_position_tool_setup_with_tp1_to_tp3():
     # setups only in the 08:00-11:30 window; only today's shows on the card
     assert 'inWin' not in src and 'engToday = evCode != 0 and (evDay == etDay or time - evT < 43200000)' in src
     # one card, bigger text by default, adjustable
-    assert src.count('table.new(') == 1 and 'input.string("Normal", "Text size"' in src
+    assert src.count('table.new(') == 2 and 'var table motto = table.new(position.top_center' in src and 'input.string("Normal", "Text size"' in src
 
 
 def test_fvg_boxes_follow_nephew_sam_settings():
@@ -553,3 +553,11 @@ def test_5m_setups_reach_the_1m_chart():
     src = companion_pine({'as_of': '2026-12-15', 'book': 'LIVE_EVAL'})
     assert 'f_core(not hiOn' not in src and 'if not hiOn\n    hAT0 := na' in src and '    hDSt := -1' in src
     assert 'if i != fI and not na(ti) and kSt.get(i) == 0 and (wI < 0 or ti > kT.get(wI))' in src
+
+
+def test_daily_reminder_on_the_chart():
+    src = companion_pine({'as_of': '2026-12-16', 'book': 'LIVE_EVAL'})
+    assert '"PATIENCE  |  PERSEVERANCE  |  STRENGTH"' in src and '"Slow progress is better than no progress"' in src
+    # the new input comes after every existing one, so Pedro's saved settings stay on the right inputs
+    assert src.index('showMotto = input.bool(true') > src.index('showCtxLv = input.bool(true')
+    assert src[src.index('showMotto = input.bool'):].count('= input.') == 1   # and it is the last input
