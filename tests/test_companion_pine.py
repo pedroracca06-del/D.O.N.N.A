@@ -159,11 +159,11 @@ def test_live_setup_waits_and_finished_setups_stay_faded():
     # 2026-12-13: IFVG left the 5m engine for the chart's own timeframe (f_ifvLeg)
     assert 'ifClear' not in src and 'evCode := 2' not in src
     # a setup that never reached its stop or TP1 ends the day with no result
-    assert 'evState := 4' in src and 'cSt == 4 ? "no result"' in src
+    assert 'evState := 4' in src and 'cSt == 4 ? "scratch"' in src
     # finished setups are not deleted: they fade and carry their result, so past days can be judged
     # 2026-12-14: one setup at a time -- gone at the stop / TP1 unless "Keep finished setups" is on
     assert 'for b in nvB' in src and 'label.delete(fTg)' in src and 'oneAtATime = input.bool(true' in src
-    assert 'mSt == 1 ? "✗ stopped" : mSt == 4 ? "no result"' in src
+    assert 'mSt == 1 ? "✗ stopped" : mSt == 4 ? "scratch (BE / no result)"' in src
     assert 'max_labels_count = 500' in src
 
 
@@ -248,7 +248,7 @@ def test_ote_runs_on_the_chart_timeframe_on_its_own_track():
     # stop never inside the zone; TP1 = the first swing back toward the 0, TP2 = the 0, TP3 = next unswept swing
     assert 'prot = dir == 1 ? math.min(low, l79) : math.max(high, l79)' in src and 'float t2 = B' in src
     # longs and shorts each get their own trade, drawing and record; the card shows the latest
-    assert 'f_trk(1, olSig, olStp, olA, olB2, olC3, olIfz, bL, cL)' in src and 'f_trk(-1, osSig, osStp, osA, osB2, osC3, osIfz, bS, cS)' in src
+    assert 'f_trk(1, olSig, olStp, olA, olB2, olC3, olIfz, bL, cL, na)' in src and 'f_trk(-1, osSig, osStp, osA, osB2, osC3, osIfz, bS, cS, na)' in src
     assert 'CARD_TOP_ROWS' not in src
     assert 'alertcondition(oteNew, "NOVA: new OTE setup"' in src
     # colours: IFVG / 10 AM black and green like Pedro's position tool; OTE light green and red
@@ -287,7 +287,7 @@ def test_ifvg_runs_on_the_chart_like_pedros_model():
     # TP1 = the first swing that pays at least rrMin x the risk
     assert 'math.abs(v - close) >= rrMin * rk' in src
     # drawn black and green, its own trades, counted in NOVA's record, shown in the setup row
-    assert 'f_trk(1, ilSig, ilStp, ilA, ilB2, ilC3, inOteL, bL, cL)' in src and 'f_planLbl(f_nm(fIdx)' in src
+    assert 'f_trk(1, ilSig, ilStp, ilA, ilB2, ilC3, inOteL, bL, cL, ilBe)' in src and 'f_planLbl(f_nm(fIdx)' in src
     assert 'cName = cCode == 3 ? "OTE" : cCode == 2 ? "IFVG" : evName' in src
     assert 'alertcondition(ifNew, "NOVA: new IFVG setup"' in src
     # odds line plural fixed
@@ -401,8 +401,9 @@ def test_tp1_is_the_kill_zone_extreme():
     # tp2 should be where it shows tp1 and tp3 is right"
     src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
     assert 'f_kzT(int dir, bool sig, float stp, float t1, float t2, float kx) =>' in src
-    assert '[isA, isB, isC] = f_kzT(-1, isSig, isStp, isT1, isT2, kzL)' in src
-    assert '= f_trk(-1, isSig, isStp, isA, isB2, isC3, inOteS, bS, cS)' in src
+    # 2026-12-16: superseded for IFVG by structure targets (BE / internal swing / session levels); kept for OTE
+    assert '[osA, osB, osC] = f_kzT(-1, osSig, osStp, osT1, osT2, kzL)' in src
+    assert '= f_trk(-1, isSig, isStp, isA, isB2, isC3, inOteS, bS, cS, isBe)' in src
     assert 'math.abs(kx - close) >= rrMin * math.abs(close - stp)' in src
     assert 'kT3 = array.from(hAT3, hBT3, hCT3, hDT3, lAT3, lBT3, lCT3, lDT3, evT3)' in src
     assert src.count('request.security(') == 7
@@ -613,7 +614,20 @@ def test_strategy_changes_2026_12_16():
     assert 'oteAsSetup = false' in src and 'if oteOn and oteAsSetup and iz' in src
     assert 'in OTE ✓' in src and 'f_oteTag(fIdx)' in src and 'f_oteTag(i) + " · entry "' in src
     # outside the kill zones: grey, watch only, not tracked
-    assert 'if ifvOn and touch and rej and not oteWin' in src and 'outside kill zone · watch only' in src
-    assert 'if sig or outKz' in src
+    assert 'outside kill zone · watch only' not in src and 'if ifvOn and touch and rej and not oteWin' not in src   # removed again, clutter
     assert '" risk a micro"' in src
 
+
+
+def test_ifvg_targets_from_structure():
+    """Pedro 2026-12-16: "make market prove itself" -- BE at the first internal liquidity, TP1 the next internal swing
+    (>= rrMin x risk), TP2 / TP3 the next session levels; no grey markers outside the kill zones."""
+    src = companion_pine({'as_of': '2026-12-16', 'book': 'LIVE'})
+    assert 'f_sessLv() =>' in src and 'array.from(pdHs, pdLs, asH, asL, loH, loL, amH, amL, pmHs, pmLs, moS)' in src
+    assert 'var array<float> ivA = array.new<float>()' in src and 'ivA.push(p2)' in src
+    assert 'if na(t1) and math.abs(v - close) >= rrMin * rk' in src and 'be := ins.get(0)' in src
+    assert '[sig, stp, zT, zB, t1, t2, outKz, t3, be]' in src
+    assert 'ilB2 = na(ilT2) ? f_bey(cHs, 1, ilA) : ilT2' in src
+    assert 'f_trk(int dir, bool sig, float stp, float t1, float t2, float t3, bool ifz, bool blocked, bool cancel, float be) =>' in src
+    assert 'st := beOn ? 4 : 1' in src and 'S := E' in src
+    assert '[ilA, ilB, ilC] = f_kzT(1, ilSig' not in src

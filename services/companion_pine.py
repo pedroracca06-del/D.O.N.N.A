@@ -839,6 +839,65 @@ f_oteLeg(int dir) =>
 //    trade's direction) -- that close is the entry. Stop: beyond the retrace's low (high). TP1: the first swing that
 //    pays at least rrMin x the risk -- usually the high made after the inversion; TP2: where the leg started.
 // Only inside the kill zones. A new sweep the same way starts over; price beyond the sweep kills the setup.
+// session levels for IFVG TP2 / TP3 (Pedro 2026-12-16: "make market prove itself"): the previous futures day H/L,
+// Asia, London, NY AM and NY PM H/L (the latest of each, also while it is forming) and the midnight open
+f_sessLv() =>
+    nowS = hour(time, tz) * 60 + minute(time, tz)
+    newFd = ta.change(time("D")) != 0
+    newCd = dayofmonth(time, tz) != dayofmonth(time[1], tz)
+    var float fdH = na
+    var float fdL = na
+    var float pdHs = na
+    var float pdLs = na
+    var float asH = na
+    var float asL = na
+    var float loH = na
+    var float loL = na
+    var float amH = na
+    var float amL = na
+    var float pmHs = na
+    var float pmLs = na
+    var float moS = na
+    if newFd
+        pdHs := fdH
+        pdLs := fdL
+        fdH := high
+        fdL := low
+    else
+        fdH := math.max(nz(fdH, high), high)
+        fdL := math.min(nz(fdL, low), low)
+    if newCd
+        moS := open
+    inAs = nowS >= 1200
+    inLo = nowS >= 120 and nowS < 300
+    inAm = nowS >= 570 and nowS < 660
+    inPm = nowS >= 810 and nowS < 960
+    if inAs and not inAs[1]
+        asH := high
+        asL := low
+    else if inAs
+        asH := math.max(asH, high)
+        asL := math.min(asL, low)
+    if inLo and not inLo[1]
+        loH := high
+        loL := low
+    else if inLo
+        loH := math.max(loH, high)
+        loL := math.min(loL, low)
+    if inAm and not inAm[1]
+        amH := high
+        amL := low
+    else if inAm
+        amH := math.max(amH, high)
+        amL := math.min(amL, low)
+    if inPm and not inPm[1]
+        pmHs := high
+        pmLs := low
+    else if inPm
+        pmHs := math.max(pmHs, high)
+        pmLs := math.min(pmLs, low)
+    array.from(pdHs, pdLs, asH, asL, loH, loL, amH, amL, pmHs, pmLs, moS)
+
 f_ifvLeg(int dir) =>
     var array<float> gT = array.new<float>()
     var array<float> gB = array.new<float>()
@@ -861,6 +920,15 @@ f_ifvLeg(int dir) =>
     float zT = na
     float zB = na
     bool outKz = false
+    float t3 = na
+    float be = na
+    sess = f_sessLv()
+    // internal liquidity: every 2-each-side swing high (longs) / low (shorts) not yet traded through
+    var array<float> ivA = array.new<float>()
+    if ivA.size() > 0
+        for j = ivA.size() - 1 to 0
+            if dir == 1 ? high > ivA.get(j) : low < ivA.get(j)
+                ivA.remove(j)
     if dir == 1 and not na(oPh5)
         pv := oPh5
         pvBar := bar_index - 5
@@ -874,6 +942,10 @@ f_ifvLeg(int dir) =>
     hiW = ta.highest(high, oteBars + 1)
     loW = ta.lowest(low, oteBars + 1)
     p2 = dir == 1 ? p2h : p2l
+    if not na(p2)
+        ivA.push(p2)
+    while ivA.size() > 200
+        ivA.shift()
     priorX = dir == 1 ? lo1 : hi1
     winX = dir == 1 ? hiW : loW
     // opposite gaps (bearish FVGs for a long): the gaps that delivered price into the sweep
@@ -914,10 +986,7 @@ f_ifvLeg(int dir) =>
             away = dir == 1 ? far >= dT + awayD : far <= dB - awayD
             touch = away and (dir == 1 ? low <= dT : high >= dB)
             rej = dir == 1 ? close >= dB and close > open : close <= dT and close < open
-            if ifvOn and touch and rej and not oteWin
-                // outside the kill zones (Pedro 2026-12-16, the 11:20 RB + IFVG): marked grey, watch only, not traded
-                outKz := true
-            else if ifvOn and touch and rej and oteWin
+            if ifvOn and touch and rej and oteWin
                 // a little room under the retrace low, like Pedro's stops (Asia 21:07: his 25,730 vs 25,741.75)
                 stp := ext - dir * (syminfo.mintick + ifvBuf * nz(atr15))
                 rk = math.abs(close - stp)
@@ -928,6 +997,37 @@ f_ifvLeg(int dir) =>
                     if not na(v) and (dir == 1 ? v > close : v < close) and math.abs(v - close) >= rrMin * rk and (na(t1) or (dir == 1 ? v < t1 : v > t1))
                         t1 := v
                 t2 := not na(t1) and not na(legX) and (dir == 1 ? legX > t1 : legX < t1) ? legX : na
+                // targets from structure, not R (Pedro 2026-12-16: "make market prove itself"): BE when price takes
+                // the first internal liquidity, TP1 = the next internal swing (at least rrMin x the risk), TP2 / TP3 =
+                // the next session levels past it (PDH/PDL, Asia, London, NY AM, NY PM, midnight open)
+                ins = array.new<float>()
+                for v in ivA
+                    if dir == 1 ? v > close : v < close
+                        ins.push(v)
+                ins.sort(dir == 1 ? order.ascending : order.descending)
+                t1 := na
+                for v in ins
+                    if na(t1) and math.abs(v - close) >= rrMin * rk
+                        t1 := v
+                if not na(t1) and ins.size() > 0 and ins.get(0) != t1
+                    be := ins.get(0)
+                sl = array.new<float>()
+                for v in sess
+                    if not na(v) and (dir == 1 ? v > close : v < close)
+                        sl.push(v)
+                sl.sort(dir == 1 ? order.ascending : order.descending)
+                if na(t1)
+                    for v in sl
+                        if na(t1) and math.abs(v - close) >= rrMin * rk
+                            t1 := v
+                t2 := na
+                t3 := na
+                for v in sl
+                    if not na(t1) and (dir == 1 ? v > t1 + 1 : v < t1 - 1)
+                        if na(t2)
+                            t2 := v
+                        else if na(t3) and (dir == 1 ? v > t2 + 1 : v < t2 - 1)
+                            t3 := v
                 zT := dT
                 zB := dB
                 sig := true
@@ -959,7 +1059,7 @@ f_ifvLeg(int dir) =>
                         dB := gB.get(j)
     if not na(A) and not na(p2) and bar_index - 2 >= aBar + 2
         sw.push(p2)
-    [sig, stp, zT, zB, t1, t2, outKz]
+    [sig, stp, zT, zB, t1, t2, outKz, t3, be]
 
 // one OTE trade per direction: drawn like the setups above, scored like NOVA's record
 // one trade per kind and side, tracked on its own timeframe's candles (so every chart scores it the same way)
@@ -997,8 +1097,10 @@ f_tgt(array<float> hs, array<float> ls, int d, float t1, float t2, float t3ref) 
 
 // states: 0 live, 1 stopped, 2 TP1 hit and running (stop at entry), 3 back at entry after TP1, 4 no result (no TP1),
 // 5 TP3 = full target, 6 ended after TP1 by the 6 h limit, the session change or a newer setup (not back at entry)
-f_trk(int dir, bool sig, float stp, float t1, float t2, float t3, bool ifz, bool blocked, bool cancel) =>
+f_trk(int dir, bool sig, float stp, float t1, float t2, float t3, bool ifz, bool blocked, bool cancel, float be) =>
     var float E = na
+    var float BEL = na
+    var bool beOn = false
     var float S = na
     var float T1 = na
     var float T2 = na
@@ -1023,7 +1125,8 @@ f_trk(int dir, bool sig, float stp, float t1, float t2, float t3, bool ifz, bool
     if not na(E) and (st == 0 or st == 2)
         if st == 0
             if dir == 1 ? low <= S : high >= S
-                st := 1
+                // back at entry after the break-even move = a scratch (shown as "scratch")
+                st := beOn ? 4 : 1
                 fin := true
             else if dir == 1 ? high >= T1 : low <= T1
                 st := 2
@@ -1032,6 +1135,10 @@ f_trk(int dir, bool sig, float stp, float t1, float t2, float t3, bool ifz, bool
             else if oteNewSess or time - t0 >= 21600000
                 st := 4
                 fin := true
+            // the first internal liquidity taken: stop to entry (Pedro 2026-12-16, "BE at internal EQL")
+            if st == 0 and not beOn and not na(BEL) and (dir == 1 ? high >= BEL : low <= BEL)
+                beOn := true
+                S := E
         if st == 2
             if hits == 1 and not na(T2) and (dir == 1 ? high >= T2 : low <= T2)
                 hits := 2
@@ -1069,6 +1176,8 @@ f_trk(int dir, bool sig, float stp, float t1, float t2, float t3, bool ifz, bool
         T1 := t1
         T2 := t2
         T3 := t3
+        BEL := be
+        beOn := false
         st := 0
         hits := 0
         t0 := time
@@ -1082,8 +1191,8 @@ f_trk(int dir, bool sig, float stp, float t1, float t2, float t3, bool ifz, bool
 f_core(bool bL, bool bS, bool cL, bool cS) =>
     [olSig, olStp, olTop, olBot, olT1, olT2, olIfz, olZ1, olZ2] = f_oteLeg(1)
     [osSig, osStp, osTop, osBot, osT1, osT2, osIfz, osZ1, osZ2] = f_oteLeg(-1)
-    [ilSig, ilStp, ilTop, ilBot, ilT1, ilT2, ilOut] = f_ifvLeg(1)
-    [isSig, isStp, isTop, isBot, isT1, isT2, isOut] = f_ifvLeg(-1)
+    [ilSig, ilStp, ilTop, ilBot, ilT1, ilT2, ilOut, ilT3, ilBe] = f_ifvLeg(1)
+    [isSig, isStp, isTop, isBot, isT1, isT2, isOut, isT3, isBe] = f_ifvLeg(-1)
     inOteL = not na(olZ1) and close >= math.min(olZ1, olZ2) and close <= math.max(olZ1, olZ2)
     inOteS = not na(osZ1) and close >= math.min(osZ1, osZ2) and close <= math.max(osZ1, osZ2)
     inKzC = f_inKz()
@@ -1100,8 +1209,6 @@ f_core(bool bL, bool bS, bool cL, bool cS) =>
         kzL := na
     [olA, olB, olC] = f_kzT(1, olSig, olStp, olT1, olT2, kzH)
     [osA, osB, osC] = f_kzT(-1, osSig, osStp, osT1, osT2, kzL)
-    [ilA, ilB, ilC] = f_kzT(1, ilSig, ilStp, ilT1, ilT2, kzH)
-    [isA, isB, isC] = f_kzT(-1, isSig, isStp, isT1, isT2, kzL)
     // unswept 5-each-side swings on these candles: TP2 / TP3 for setups without their own
     var array<float> cHs = array.new<float>()
     var array<float> cLs = array.new<float>()
@@ -1140,12 +1247,17 @@ f_core(bool bL, bool bS, bool cL, bool cS) =>
         cLs.shift()
     [olB2, olC3] = f_tgt(cHs, cLs, 1, olA, olB, olC)
     [osB2, osC3] = f_tgt(cHs, cLs, -1, osA, osB, osC)
-    [ilB2, ilC3] = f_tgt(cHs, cLs, 1, ilA, ilB, ilC)
-    [isB2, isC3] = f_tgt(cHs, cLs, -1, isA, isB, isC)
-    [aSt, aH, aT0, aE, aS, aT1, aT2, aT3, aW4, aFz, aRW, aRL, aRX, aRR] = f_trk(1, olSig, olStp, olA, olB2, olC3, olIfz, bL, cL)
-    [bSt, bH, bT0, bE, bS2, bT1, bT2, bT3, bW4, bFz, bRW, bRL, bRX, bRR] = f_trk(-1, osSig, osStp, osA, osB2, osC3, osIfz, bS, cS)
-    [cSt, cH, cT0, cE, cS2, cT1, cT2, cT3, cW4, cFz, cRW, cRL, cRX, cRR] = f_trk(1, ilSig, ilStp, ilA, ilB2, ilC3, inOteL, bL, cL)
-    [dSt, dH, dT0, dE, dS, dT1, dT2, dT3, dW4, dFz, dRW, dRL, dRX, dRR] = f_trk(-1, isSig, isStp, isA, isB2, isC3, inOteS, bS, cS)
+    // IFVG: TP1-TP3 from structure (f_ifvLeg); an empty TP2 / TP3 falls back to the next unswept 5-each-side swing
+    ilA = ilT1
+    isA = isT1
+    ilB2 = na(ilT2) ? f_bey(cHs, 1, ilA) : ilT2
+    isB2 = na(isT2) ? f_bey(cLs, -1, isA) : isT2
+    ilC3 = na(ilT3) ? f_bey(cHs, 1, ilB2) : ilT3
+    isC3 = na(isT3) ? f_bey(cLs, -1, isB2) : isT3
+    [aSt, aH, aT0, aE, aS, aT1, aT2, aT3, aW4, aFz, aRW, aRL, aRX, aRR] = f_trk(1, olSig, olStp, olA, olB2, olC3, olIfz, bL, cL, na)
+    [bSt, bH, bT0, bE, bS2, bT1, bT2, bT3, bW4, bFz, bRW, bRL, bRX, bRR] = f_trk(-1, osSig, osStp, osA, osB2, osC3, osIfz, bS, cS, na)
+    [cSt, cH, cT0, cE, cS2, cT1, cT2, cT3, cW4, cFz, cRW, cRL, cRX, cRR] = f_trk(1, ilSig, ilStp, ilA, ilB2, ilC3, inOteL, bL, cL, ilBe)
+    [dSt, dH, dT0, dE, dS, dT1, dT2, dT3, dW4, dFz, dRW, dRL, dRX, dRR] = f_trk(-1, isSig, isStp, isA, isB2, isC3, inOteS, bS, cS, isBe)
     [aSt[1], aH[1], aT0[1], aE[1], aS[1], aT1[1], aT2[1], aT3[1], aW4[1], aFz[1], aRW[1], aRL[1], aRX[1], aRR[1], bSt[1], bH[1], bT0[1], bE[1], bS2[1], bT1[1], bT2[1], bT3[1], bW4[1], bFz[1], bRW[1], bRL[1], bRX[1], bRR[1], cSt[1], cH[1], cT0[1], cE[1], cS2[1], cT1[1], cT2[1], cT3[1], cW4[1], cFz[1], cRW[1], cRL[1], cRX[1], cRR[1], dSt[1], dH[1], dT0[1], dE[1], dS[1], dT1[1], dT2[1], dT3[1], dW4[1], dFz[1], dRW[1], dRL[1], dRX[1], dRR[1], ilOut[1], isOut[1]]
 
 // the higher timeframe's live / new setups, as the entry timeframe sees them
@@ -1415,7 +1527,7 @@ if fIdx >= 0 and not na(fRb) and keyNow == fKey
     if mSt != 0 and mSt != 2 and fMk != 9
         mH = kH.get(fIdx)
         tpN = "✓ TP" + str.tostring(math.max(mH, 1))
-        res = mSt == 5 ? "✓ TP3  ·  full target" : mSt == 1 ? "✗ stopped" : mSt == 4 ? "no result" : mSt == 3 ? tpN + "  ·  then back to entry" : tpN + "  ·  ended (6 h / session / newer setup)"
+        res = mSt == 5 ? "✓ TP3  ·  full target" : mSt == 1 ? "✗ stopped" : mSt == 4 ? "scratch (BE / no result)" : mSt == 3 ? tpN + "  ·  then back to entry" : tpN + "  ·  ended (6 h / session / newer setup)"
         label.set_text(fTg, fTxt0 + (fMk == 2 ? "\n✓ TP1 hit" : "") + "\n" + res)
         label.set_color(fTg, color.new(mSt == 1 ? #f23645 : f_won(mSt) ? #089981 : #5d606b, 35))
         box.set_bgcolor(fRb, color.new(#000000, 65))
@@ -1443,10 +1555,6 @@ var table motto = table.new(mottoAt, 1, 2, bgcolor = color.new(cPanel, 0), borde
 if barstate.islast and showMotto
     table.cell(motto, 0, 0, "PATIENCE  |  PERSEVERANCE  |  STRENGTH", text_color = cGold, text_size = szMain)
     table.cell(motto, 0, 1, "Slow progress is better than no progress", text_color = cAccent, text_size = szSub)
-// IFVG outside the kill zones (Pedro 2026-12-16, his 11:20 RB + IFVG): a grey mark on this chart's candles, watch only --
-// not tracked, not scored, no alert
-if showSetup and barstate.isconfirmed and (lIo or lIs)
-    f_hisL(label.new(time[1], lIo ? low[1] : high[1], "IFVG " + (lIo ? "long" : "short") + " · outside kill zone · watch only", xloc = xloc.bar_time, style = lIo ? label.style_label_up : label.style_label_down, color = color.new(#787b86, 35), textcolor = color.white, size = szSub))
 // midnight open line (Pedro 2026-12-16: "lets add midnight open as a key level"); also a sweep level and a target
 showMo = input.bool(true, "Midnight open line (a key level: swept from 05:00, used as a target)", group = grpP)
 var line moLn = na
@@ -1616,7 +1724,7 @@ if barstate.islast and showCard
         cName = cCode == 3 ? "OTE" : cCode == 2 ? "IFVG" : evName
         cTf = (kP.get(cI) == 5 ? tagHi : tagLo) + (f_vs5(cI) ? "  ·  ⚠ against " + tagHi : "")
         cShowT = isEng ? entT : selT
-        stTxt = cSt == 0 ? "LIVE" : cSt == 1 ? "stopped" : cSt == 4 ? "no result" : "hit TP" + str.tostring(math.max(cHits, 1)) + (cSt != 2 ? " · done" : "")
+        stTxt = cSt == 0 ? "LIVE" : cSt == 1 ? "stopped" : cSt == 4 ? "scratch" : "hit TP" + str.tostring(math.max(cHits, 1)) + (cSt != 2 ? " · done" : "")
         setTxt = cName + (cDir == 1 ? " long" : " short") + (cSmt ? " SMT" : "") + "  ·  " + str.format_time(cShowT, "HH:mm", tz) + "  ·  " + stTxt + "  ·  " + cTf + f_oteTag(cI) + (cAgainst ? "  ·  against 4H" : "")
         setCol = cSt == 1 ? cMuted : cSt >= 2 and cSt != 4 ? cGreen : cText
         table.cell(card, 0, 2, setTxt, text_color = setCol, text_size = szMain, text_halign = text.align_left)
