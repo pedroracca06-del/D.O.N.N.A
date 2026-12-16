@@ -244,7 +244,7 @@ def test_ote_runs_on_the_chart_timeframe_on_its_own_track():
     assert 'oteDisp   = input.float(1.5' in src and 'mss = not na(brk) and (dir == 1 ? B > brk : B < brk)' in src
     # a fresh sweep replaces a leg whose own sweep is more than 3 x oteMin old
     assert 'if not na(A) and not sig and newGrab and bar_index - idx > 3 * oteBars' in src
-    assert 'kzLon     = input.session("0200-0500"' in src and 'kzNyAm    = input.session("0945-1100"' in src and 'kzNyPm    = input.session("1330-1600"' in src
+    assert 'kzLon     = input.session("0200-0500"' in src and 'kzNyAm    = input.session("0930-1100"' in src and 'kzNyPm    = input.session("1330-1600"' in src
     # stop never inside the zone; TP1 = the first swing back toward the 0, TP2 = the 0, TP3 = next unswept swing
     assert 'prot = dir == 1 ? math.min(low, l79) : math.max(high, l79)' in src and 'float t2 = B' in src
     # longs and shorts each get their own trade, drawing and record; the card shows the latest
@@ -601,7 +601,8 @@ def test_strategy_changes_2026_12_16():
     """Pedro 2026-12-16: window from 9:45; IFVG main and the 10 AM RB (the shadow bot's rules) second; OTE a filter;
     IFVG outside the kill zones marked grey (watch only); honest tested numbers on the card; risk per micro."""
     src = companion_pine({'as_of': '2026-12-16', 'book': 'LIVE'})
-    assert 'input.session("0945-1100", "New York AM"' in src
+    assert 'input.session("0930-1100", "New York AM"' in src and 'amFrom = 585' in src
+    assert 'hour(time, tz) * 60 + minute(time, tz) >= amFrom' in src   # trades from 09:45 inside the 09:30 kill zone
     # 10 AM RB = H-027 RB model
     assert 'for lv in array.from(pdL, aL, lL, onL, preL, r9L)' in src
     assert 'math.min(open, close) - low >= math.max(body, 2.0)' in src

@@ -64,7 +64,7 @@ ifvBuf    = input.float(0.15, "IFVG: stop this many 15m ATRs beyond the retrace 
 grpK = "Kill zones (Pedro 2026-12-12: no setups outside them)"
 kzAsia    = input.session("2000-0000", "Asia", group = grpK)
 kzLon     = input.session("0200-0500", "London", group = grpK)
-kzNyAm    = input.session("0945-1100", "New York AM", group = grpK)
+kzNyAm    = input.session("0930-1100", "New York AM", group = grpK)
 kzNyPm    = input.session("1330-1600", "New York PM", group = grpK)
 oteMin    = input.int(60, "OTE: the 1 takes the low/high of the last N minutes (any chart timeframe)", minval = 5, maxval = 480, group = grpE)
 grpD = "Drawing"
@@ -138,8 +138,11 @@ if not na(htfSL)
 biasFlipped = htfB != nz(htfB[1]) and nz(htfB[1]) != 0
 
 // ---------- kill zones: every setup (IFVG, 10 AM, OTE) is only called inside one ----------
+// Pedro 2026-12-16: the NY AM kill zone stays 09:30-11:00, but he only takes trades from 09:45 -- setups before 09:45
+// are marked grey (watch only), like the ones outside the kill zones
+amFrom = 585
 f_inKz() =>
-    (asiaOn and not na(time(timeframe.period, kzAsia, tz))) or not na(time(timeframe.period, kzLon, tz)) or not na(time(timeframe.period, kzNyAm, tz)) or not na(time(timeframe.period, kzNyPm, tz))
+    (asiaOn and not na(time(timeframe.period, kzAsia, tz))) or not na(time(timeframe.period, kzLon, tz)) or (not na(time(timeframe.period, kzNyAm, tz)) and hour(time, tz) * 60 + minute(time, tz) >= amFrom) or not na(time(timeframe.period, kzNyPm, tz))
 
 // ---------- the engine (runs on engTf; returns only finished candles, so it never repaints) ----------
 // Liquidity levels, in this order: PDH, PDL, Asia H/L, London H/L, yesterday's NY PM H/L, last 1H swing H/L.
