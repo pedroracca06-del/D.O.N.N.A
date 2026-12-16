@@ -64,7 +64,7 @@ ifvBuf    = input.float(0.15, "IFVG: stop this many 15m ATRs beyond the retrace 
 grpK = "Kill zones (Pedro 2026-12-12: no setups outside them)"
 kzAsia    = input.session("2000-0000", "Asia", group = grpK)
 kzLon     = input.session("0200-0500", "London", group = grpK)
-kzNyAm    = input.session("0930-1100", "New York AM", group = grpK)
+kzNyAm    = input.session("0945-1100", "New York AM", group = grpK)
 kzNyPm    = input.session("1330-1600", "New York PM", group = grpK)
 oteMin    = input.int(60, "OTE: the 1 takes the low/high of the last N minutes (any chart timeframe)", minval = 5, maxval = 480, group = grpE)
 grpD = "Drawing"
@@ -396,8 +396,73 @@ f_engine() =>
     if inTen
         upAway := math.max(upAway, high - o10)
         dnAway := math.max(dnAway, o10 - low)
-    tenUp = show10 and inTen and not tenDone and dnAway >= tenMin and close > o10 and close[1] <= o10
-    tenDn = show10 and inTen and not tenDone and upAway >= tenMin and close < o10 and close[1] >= o10
+    // 10 AM RB (Pedro 2026-12-16; the same rules as the shadow bot, research H-025..H-027): from 09:50 price runs at
+    // least 5 pts past the 10:00 open and sweeps a level beyond it with a 5m rejection-block candle (wick >= body and
+    // >= 2 pts, closed back over the level); the first 5m close back across the open is the entry (by 10:55);
+    // stop 1 tick past the run (4-60 pts); TP1 2R, TP2 3R, TP3 the next level past 3R. One call a day per side.
+    var float onH = na
+    var float onL = na
+    var float preH = na
+    var float preL = na
+    var float r9H = na
+    var float r9L = na
+    var float runH = na
+    var float runL = na
+    var float rbLoLv = na
+    var float rbHiLv = na
+    var bool tenL = false
+    var bool tenS = false
+    if newSess
+        onH := high
+        onL := low
+    else if nowM >= 1080 or nowM < 570
+        onH := math.max(nz(onH, high), high)
+        onL := math.min(nz(onL, low), low)
+    if nowM == 480
+        preH := high
+        preL := low
+    else if nowM > 480 and nowM < 570
+        preH := math.max(nz(preH, high), high)
+        preL := math.min(nz(preL, low), low)
+    if nowM == 570
+        r9H := high
+        r9L := low
+    else if nowM > 570 and nowM < 590
+        r9H := math.max(nz(r9H, high), high)
+        r9L := math.min(nz(r9L, low), low)
+    if newDay
+        runH := na
+        runL := na
+        rbLoLv := na
+        rbHiLv := na
+        tenL := false
+        tenS := false
+    float rbStop = na
+    bool tenUp = false
+    bool tenDn = false
+    if nowM >= 590 and nowM < 660
+        runH := math.max(nz(runH, high), high)
+        runL := math.min(nz(runL, low), low)
+        body = math.abs(close - open)
+        for lv in array.from(pdL, aL, lL, onL, preL, r9L)
+            if not na(lv) and low < lv and close > lv and math.min(open, close) - low >= math.max(body, 2.0)
+                rbLoLv := na(rbLoLv) ? lv : math.min(rbLoLv, lv)
+        for lv in array.from(pdH, aH, lH, onH, preH, r9H)
+            if not na(lv) and high > lv and close < lv and high - math.max(open, close) >= math.max(body, 2.0)
+                rbHiLv := na(rbHiLv) ? lv : math.max(rbHiLv, lv)
+        if show10 and not na(o10) and nowM >= 600 and nowM <= 655
+            if not tenL and close >= o10 + 1 and runL <= o10 - 5
+                tenL := true
+                sd = close - (runL - syminfo.mintick)
+                if not na(rbLoLv) and rbLoLv < o10 and sd >= 4 and sd <= 60
+                    tenUp := true
+                    rbStop := runL - syminfo.mintick
+            if not tenUp and not tenS and close <= o10 - 1 and runH >= o10 + 5
+                tenS := true
+                sd = (runH + syminfo.mintick) - close
+                if not na(rbHiLv) and rbHiLv > o10 and sd >= 4 and sd <= 60
+                    tenDn := true
+                    rbStop := runH + syminfo.mintick
     // the setup
     var int evCode = 0
     var int evDir = 0
@@ -430,7 +495,7 @@ f_engine() =>
     if (tenUp or tenDn) and canNew and (not smtOn or (tenUp ? smtBull : smtBear))
         evCode := 1
         evDir := tenUp ? 1 : -1
-        evStop := tenUp ? o10 - dnAway : o10 + upAway
+        evStop := rbStop
         evZTop := na
         evZBot := na
         fresh := true
@@ -461,7 +526,8 @@ f_engine() =>
                     tg.push(v)
         tg.sort(evDir == 1 ? order.ascending : order.descending)
         // Pedro 2026-12-11: no setup whose TP1 pays less than rrMin x the risk (default 1:1)
-        if tg.size() == 0 or math.abs(tg.get(0) - ePx) < rrMin * math.abs(ePx - evStop)
+        // (the 10 AM RB uses fixed 2R / 3R targets, so it is never skipped for want of a level)
+        if evCode != 1 and (tg.size() == 0 or math.abs(tg.get(0) - ePx) < rrMin * math.abs(ePx - evStop))
             evCode := sCode
             evDir := sDir
             evStop := sStop
@@ -483,6 +549,14 @@ f_engine() =>
             evT1 := tg.size() > 0 ? tg.get(0) : na
             evT2 := tg.size() > 1 ? tg.get(1) : na
             evT3 := tg.size() > 2 ? tg.get(2) : na
+            if evCode == 1
+                r1 = math.abs(ePx - evStop)
+                evT1 := ePx + evDir * 2 * r1
+                evT2 := ePx + evDir * 3 * r1
+                evT3 := na
+                for v in tg
+                    if na(evT3) and (evDir == 1 ? v > evT2 : v < evT2)
+                        evT3 := v
     else if evState == 0 and not na(evEntry)
         if evDir == 1 ? low <= evStop : high >= evStop
             evState := 1
@@ -515,7 +589,7 @@ f_engine() =>
             evEndT := time
     [swId[1], swIdx[1], swLvl[1], swExt[1], swFromT[1], swT[1], sw2Idx[1], sw2Lvl[1], sw2Ext[1], sw2FromT[1], evCode[1], evDir[1], evT[1], evEntry[1], evStop[1], evT1[1], evT2[1], evT3[1], evZTop[1], evZBot[1], evState[1], evHits[1], evEndT[1], evSwept[1], evBrk[1], evBrkIdx[1], evSmt[1]]
 [swId, swIdx, swLvl, swExt, swFromT, swT, sw2Idx, sw2Lvl, sw2Ext, sw2FromT, evCode, evDir, evT, evEntry, evStop, evT1, evT2, evT3, evZTop, evZBot, evState, evHits, evEndT, evSwept, evBrk, evBrkIdx, evSmt] = request.security(syminfo.tickerid, engEff, f_engine(), lookahead = barmerge.lookahead_on)
-evName = evCode == 1 ? "10 AM reversal" : evCode == 2 ? "IFVG" : "none yet"
+evName = evCode == 1 ? "10 AM RB" : evCode == 2 ? "IFVG" : "none yet"
 newSetup = not na(evT) and evT != nz(evT[1])
 newSweep = swId != nz(swId[1]) and swId > 0
 evDay = na(evT) ? na : dayofmonth(evT, tz)
@@ -619,6 +693,9 @@ f_planLbl(string nm, int d, float e, float s, float t, string extra) =>
 // Only inside the kill zones, and only off a clear move (the leg >= oteDisp x the 15m ATR), not chop.
 oteBars = math.max(2, math.round(oteMin * 60 / timeframe.in_seconds()))
 oteWin = f_inKz()
+// OTE is a filter, not a setup (Pedro 2026-12-16: "using as a entry filter instead of enter at ote"): its legs are still
+// measured, and an IFVG whose entry sits in the 0.62-0.79 zone is tagged "in OTE"
+oteAsSetup = false
 // a clear move, not chop: the leg must be at least oteDisp x the 15-minute ATR (finished 15m candles only)
 // never below the chart (2026-12-15): on charts above 15m the chart's own ATR is used
 atr15 = request.security(syminfo.tickerid, timeframe.in_seconds() > 900 ? timeframe.period : "15", ta.atr(14)[1], lookahead = barmerge.lookahead_on)
@@ -662,6 +739,8 @@ f_oteLeg(int dir) =>
     float zBot = na
     float t1 = na
     bool ifz = false
+    float cz1 = na
+    float cz2 = na
     if dir == 1 and not na(oPh5)
         lastSw := oPh5
     if dir == -1 and not na(oPl5)
@@ -686,7 +765,9 @@ f_oteLeg(int dir) =>
             deep := true
         held = dir == 1 ? close > l79 and close <= l5 : close < l79 and close >= l5
         mss = not na(brk) and (dir == 1 ? B > brk : B < brk)
-        if oteOn and iz and held and oteWin and rng >= oteDisp * nz(atr15) and mss
+        cz1 := l62
+        cz2 := l79
+        if oteOn and oteAsSetup and iz and held and oteWin and rng >= oteDisp * nz(atr15) and mss
             prot = dir == 1 ? math.min(low, l79) : math.max(high, l79)
             for v in fv
                 if dir == 1 ? v < prot and v > A : v > prot and v < A
@@ -743,7 +824,7 @@ f_oteLeg(int dir) =>
                 sw.push(ph)
             if dir == -1 and not na(pl) and pl > B
                 sw.push(pl)
-    [sig, stp, zTop, zBot, t1, t2, ifz]
+    [sig, stp, zTop, zBot, t1, t2, ifz, cz1, cz2]
 
 // ---------- IFVG on this chart's timeframe (Pedro 2026-12-13, his screenshots + DodgysDD's inversion model) ----------
 // 1. a sweep: a candle takes the low (high) of the last oteMin minutes;
@@ -775,6 +856,7 @@ f_ifvLeg(int dir) =>
     float t2 = na
     float zT = na
     float zB = na
+    bool outKz = false
     if dir == 1 and not na(oPh5)
         pv := oPh5
         pvBar := bar_index - 5
@@ -828,7 +910,10 @@ f_ifvLeg(int dir) =>
             away = dir == 1 ? far >= dT + awayD : far <= dB - awayD
             touch = away and (dir == 1 ? low <= dT : high >= dB)
             rej = dir == 1 ? close >= dB and close > open : close <= dT and close < open
-            if ifvOn and touch and rej and oteWin
+            if ifvOn and touch and rej and not oteWin
+                // outside the kill zones (Pedro 2026-12-16, the 11:20 RB + IFVG): marked grey, watch only, not traded
+                outKz := true
+            else if ifvOn and touch and rej and oteWin
                 // a little room under the retrace low, like Pedro's stops (Asia 21:07: his 25,730 vs 25,741.75)
                 stp := ext - dir * (syminfo.mintick + ifvBuf * nz(atr15))
                 rk = math.abs(close - stp)
@@ -843,9 +928,9 @@ f_ifvLeg(int dir) =>
                 zB := dB
                 sig := true
             far := dir == 1 ? math.max(far, high) : math.min(far, low)
-    if sig
+    if sig or outKz
         A := na
-    if not sig and not na(priorX) and (dir == 1 ? low < priorX : high > priorX)
+    if not sig and not outKz and not na(priorX) and (dir == 1 ? low < priorX : high > priorX)
         A := dir == 1 ? low : high
         aBar := bar_index
         armed := false
@@ -870,7 +955,7 @@ f_ifvLeg(int dir) =>
                         dB := gB.get(j)
     if not na(A) and not na(p2) and bar_index - 2 >= aBar + 2
         sw.push(p2)
-    [sig, stp, zT, zB, t1, t2]
+    [sig, stp, zT, zB, t1, t2, outKz]
 
 // one OTE trade per direction: drawn like the setups above, scored like NOVA's record
 // one trade per kind and side, tracked on its own timeframe's candles (so every chart scores it the same way)
@@ -991,10 +1076,12 @@ f_trk(int dir, bool sig, float stp, float t1, float t2, float t3, bool ifz, bool
 // all four (OTE long / short, IFVG long / short) on one timeframe; bL / bS block new longs / shorts,
 // cL / cS end open ones (the higher timeframe's say). Returned one candle back: finished candles only.
 f_core(bool bL, bool bS, bool cL, bool cS) =>
-    [olSig, olStp, olTop, olBot, olT1, olT2, olIfz] = f_oteLeg(1)
-    [osSig, osStp, osTop, osBot, osT1, osT2, osIfz] = f_oteLeg(-1)
-    [ilSig, ilStp, ilTop, ilBot, ilT1, ilT2] = f_ifvLeg(1)
-    [isSig, isStp, isTop, isBot, isT1, isT2] = f_ifvLeg(-1)
+    [olSig, olStp, olTop, olBot, olT1, olT2, olIfz, olZ1, olZ2] = f_oteLeg(1)
+    [osSig, osStp, osTop, osBot, osT1, osT2, osIfz, osZ1, osZ2] = f_oteLeg(-1)
+    [ilSig, ilStp, ilTop, ilBot, ilT1, ilT2, ilOut] = f_ifvLeg(1)
+    [isSig, isStp, isTop, isBot, isT1, isT2, isOut] = f_ifvLeg(-1)
+    inOteL = not na(olZ1) and close >= math.min(olZ1, olZ2) and close <= math.max(olZ1, olZ2)
+    inOteS = not na(osZ1) and close >= math.min(osZ1, osZ2) and close <= math.max(osZ1, osZ2)
     inKzC = f_inKz()
     var float kzH = na
     var float kzL = na
@@ -1053,13 +1140,13 @@ f_core(bool bL, bool bS, bool cL, bool cS) =>
     [isB2, isC3] = f_tgt(cHs, cLs, -1, isA, isB, isC)
     [aSt, aH, aT0, aE, aS, aT1, aT2, aT3, aW4, aFz, aRW, aRL, aRX, aRR] = f_trk(1, olSig, olStp, olA, olB2, olC3, olIfz, bL, cL)
     [bSt, bH, bT0, bE, bS2, bT1, bT2, bT3, bW4, bFz, bRW, bRL, bRX, bRR] = f_trk(-1, osSig, osStp, osA, osB2, osC3, osIfz, bS, cS)
-    [cSt, cH, cT0, cE, cS2, cT1, cT2, cT3, cW4, cFz, cRW, cRL, cRX, cRR] = f_trk(1, ilSig, ilStp, ilA, ilB2, ilC3, false, bL, cL)
-    [dSt, dH, dT0, dE, dS, dT1, dT2, dT3, dW4, dFz, dRW, dRL, dRX, dRR] = f_trk(-1, isSig, isStp, isA, isB2, isC3, false, bS, cS)
-    [aSt[1], aH[1], aT0[1], aE[1], aS[1], aT1[1], aT2[1], aT3[1], aW4[1], aFz[1], aRW[1], aRL[1], aRX[1], aRR[1], bSt[1], bH[1], bT0[1], bE[1], bS2[1], bT1[1], bT2[1], bT3[1], bW4[1], bFz[1], bRW[1], bRL[1], bRX[1], bRR[1], cSt[1], cH[1], cT0[1], cE[1], cS2[1], cT1[1], cT2[1], cT3[1], cW4[1], cFz[1], cRW[1], cRL[1], cRX[1], cRR[1], dSt[1], dH[1], dT0[1], dE[1], dS[1], dT1[1], dT2[1], dT3[1], dW4[1], dFz[1], dRW[1], dRL[1], dRX[1], dRR[1]]
+    [cSt, cH, cT0, cE, cS2, cT1, cT2, cT3, cW4, cFz, cRW, cRL, cRX, cRR] = f_trk(1, ilSig, ilStp, ilA, ilB2, ilC3, inOteL, bL, cL)
+    [dSt, dH, dT0, dE, dS, dT1, dT2, dT3, dW4, dFz, dRW, dRL, dRX, dRR] = f_trk(-1, isSig, isStp, isA, isB2, isC3, inOteS, bS, cS)
+    [aSt[1], aH[1], aT0[1], aE[1], aS[1], aT1[1], aT2[1], aT3[1], aW4[1], aFz[1], aRW[1], aRL[1], aRX[1], aRR[1], bSt[1], bH[1], bT0[1], bE[1], bS2[1], bT1[1], bT2[1], bT3[1], bW4[1], bFz[1], bRW[1], bRL[1], bRX[1], bRR[1], cSt[1], cH[1], cT0[1], cE[1], cS2[1], cT1[1], cT2[1], cT3[1], cW4[1], cFz[1], cRW[1], cRL[1], cRX[1], cRR[1], dSt[1], dH[1], dT0[1], dE[1], dS[1], dT1[1], dT2[1], dT3[1], dW4[1], dFz[1], dRW[1], dRL[1], dRX[1], dRR[1], ilOut[1], isOut[1]]
 
 // the higher timeframe's live / new setups, as the entry timeframe sees them
 f_hiSay() =>
-    [aSt, aH, aT0, aE, aS, aT1, aT2, aT3, aW4, aFz, aRW, aRL, aRX, aRR, bSt, bH, bT0, bE, bS2, bT1, bT2, bT3, bW4, bFz, bRW, bRL, bRX, bRR, cSt, cH, cT0, cE, cS2, cT1, cT2, cT3, cW4, cFz, cRW, cRL, cRX, cRR, dSt, dH, dT0, dE, dS, dT1, dT2, dT3, dW4, dFz, dRW, dRL, dRX, dRR] = f_core(false, false, false, false)
+    [aSt, aH, aT0, aE, aS, aT1, aT2, aT3, aW4, aFz, aRW, aRL, aRX, aRR, bSt, bH, bT0, bE, bS2, bT1, bT2, bT3, bW4, bFz, bRW, bRL, bRX, bRR, cSt, cH, cT0, cE, cS2, cT1, cT2, cT3, cW4, cFz, cRW, cRL, cRX, cRR, dSt, dH, dT0, dE, dS, dT1, dT2, dT3, dW4, dFz, dRW, dRL, dRX, dRR, xIo, xIs] = f_core(false, false, false, false)
     liveL = aSt == 0 or cSt == 0
     liveS = bSt == 0 or dSt == 0
     newL = (not na(aT0) and aT0 != nz(aT0[1])) or (not na(cT0) and cT0 != nz(cT0[1]))
@@ -1086,8 +1173,8 @@ f_loCore() =>
 // Pedro 2026-12-14: "if 1min tf says short and 5min says long 5m should win" and "still see different set ups
 // in 15 30min". Both timeframes are read AND scored on their own candles, whatever chart is open, so 1m, 3m, 5m,
 // 15m and 30m all show the same setup with the same result. One setup on the chart: a live 5m one first.
-[hASt, hAH, hAT0, hAE, hAS, hAT1, hAT2, hAT3, hAW4, hAFz, hARW, hARL, hARX, hARR, hBSt, hBH, hBT0, hBE, hBS, hBT1, hBT2, hBT3, hBW4, hBFz, hBRW, hBRL, hBRX, hBRR, hCSt, hCH, hCT0, hCE, hCS, hCT1, hCT2, hCT3, hCW4, hCFz, hCRW, hCRL, hCRX, hCRR, hDSt, hDH, hDT0, hDE, hDS, hDT1, hDT2, hDT3, hDW4, hDFz, hDRW, hDRL, hDRX, hDRR] = request.security(syminfo.tickerid, eHi, f_core(false, false, false, false), lookahead = barmerge.lookahead_on)
-[lASt, lAH, lAT0, lAE, lAS, lAT1, lAT2, lAT3, lAW4, lAFz, lARW, lARL, lARX, lARR, lBSt, lBH, lBT0, lBE, lBS, lBT1, lBT2, lBT3, lBW4, lBFz, lBRW, lBRL, lBRX, lBRR, lCSt, lCH, lCT0, lCE, lCS, lCT1, lCT2, lCT3, lCW4, lCFz, lCRW, lCRL, lCRX, lCRR, lDSt, lDH, lDT0, lDE, lDS, lDT1, lDT2, lDT3, lDW4, lDFz, lDRW, lDRL, lDRX, lDRR] = request.security(syminfo.tickerid, eLo, f_loCore(), lookahead = barmerge.lookahead_on)
+[hASt, hAH, hAT0, hAE, hAS, hAT1, hAT2, hAT3, hAW4, hAFz, hARW, hARL, hARX, hARR, hBSt, hBH, hBT0, hBE, hBS, hBT1, hBT2, hBT3, hBW4, hBFz, hBRW, hBRL, hBRX, hBRR, hCSt, hCH, hCT0, hCE, hCS, hCT1, hCT2, hCT3, hCW4, hCFz, hCRW, hCRL, hCRX, hCRR, hDSt, hDH, hDT0, hDE, hDS, hDT1, hDT2, hDT3, hDW4, hDFz, hDRW, hDRL, hDRX, hDRR, hIo, hIs] = request.security(syminfo.tickerid, eHi, f_core(false, false, false, false), lookahead = barmerge.lookahead_on)
+[lASt, lAH, lAT0, lAE, lAS, lAT1, lAT2, lAT3, lAW4, lAFz, lARW, lARL, lARX, lARR, lBSt, lBH, lBT0, lBE, lBS, lBT1, lBT2, lBT3, lBW4, lBFz, lBRW, lBRL, lBRX, lBRR, lCSt, lCH, lCT0, lCE, lCS, lCT1, lCT2, lCT3, lCW4, lCFz, lCRW, lCRL, lCRX, lCRR, lDSt, lDH, lDT0, lDE, lDS, lDT1, lDT2, lDT3, lDW4, lDFz, lDRW, lDRL, lDRX, lDRR, lIo, lIs] = request.security(syminfo.tickerid, eLo, f_loCore(), lookahead = barmerge.lookahead_on)
 // Pedro 2026-12-15 ("it got it on the 5min ... i wouldnt have caught it"): the 5m read used to be switched off INSIDE
 // itself -- there "the chart" is 5m, so `not hiOn` was always true and every 5m setup was blocked on 1m / 3m charts
 // (no 5m alert, no "against 5m"). The read now always runs; it is ignored here, on the chart, when 5m is not above it.
@@ -1127,6 +1214,9 @@ kW4 = array.from(hAW4, hBW4, hCW4, hDW4, lAW4, lBW4, lCW4, lDW4, evWith ? 1 : ev
 kDir = array.from(1, -1, 1, -1, 1, -1, 1, -1, evDir)
 kCode = array.from(3, 3, 2, 2, 3, 3, 2, 2, evCode)
 kP = array.from(5, 5, 5, 5, 1, 1, 1, 1, 5)
+// IFVG entry inside the 0.62-0.79 OTE zone of the same-way leg (OTE is a filter now, Pedro 2026-12-16)
+kOz = array.from(false, false, hCFz, hDFz, false, false, lCFz, lDFz, false)
+f_oteTag(int i) => kCode.get(i) == 2 and kOz.get(i) ? "  ·  in OTE ✓" : ""
 // the one on the chart: the newest LIVE higher-timeframe setup, else the newest live entry-timeframe one
 var int fIdx = -1
 var int fT0 = na
@@ -1247,7 +1337,7 @@ if keyNow != fKey and not holdKey
         x2 = math.max(x1 + posLen * tfMs, time + 5 * tfMs)
         fRb := box.new(x1, e, x2, sp, xloc = xloc.bar_time, border_color = ote ? color.new(#f23645, 40) : color.new(#000000, 0), border_width = ote ? 1 : 2, bgcolor = ote ? color.new(#f23645, 70) : color.new(#000000, 25))
         fWb := box.new(x1, e, x2, tp, xloc = xloc.bar_time, border_color = ote ? color.new(#089981, 40) : color.new(#0e6b4f, 0), border_width = ote ? 1 : 2, bgcolor = ote ? color.new(#089981, 70) : color.new(#0e6b4f, 15))
-        fTg := label.new(x1, d == 1 ? math.min(sp, e) : math.max(sp, e), f_planLbl(f_nm(fIdx), d, e, sp, tp, "  ·  " + f_tagOf(fIdx) + (f_vs5(fIdx) ? "  ·  ⚠ against " + tagHi : "") + (kW4.get(fIdx) == 1 ? "  ·  with 4H" : kW4.get(fIdx) == -1 ? "  ·  against 4H" : "") + (fIdx == 8 and evSmt ? "  ·  SMT" : "") + (fIdx == 8 and evBrk ? "  ·  ⚠ " + brkName + " broke" : "")), xloc = xloc.bar_time, style = d == 1 ? label.style_label_up : label.style_label_down, color = color.new(d == 1 ? #089981 : #f23645, 0), textcolor = color.white, size = szSub)
+        fTg := label.new(x1, d == 1 ? math.min(sp, e) : math.max(sp, e), f_planLbl(f_nm(fIdx), d, e, sp, tp, "  ·  " + f_tagOf(fIdx) + f_oteTag(fIdx) + (f_vs5(fIdx) ? "  ·  ⚠ against " + tagHi : "") + (kW4.get(fIdx) == 1 ? "  ·  with 4H" : kW4.get(fIdx) == -1 ? "  ·  against 4H" : "") + (fIdx == 8 and evSmt ? "  ·  SMT" : "") + (fIdx == 8 and evBrk ? "  ·  ⚠ " + brkName + " broke" : "")), xloc = xloc.bar_time, style = d == 1 ? label.style_label_up : label.style_label_down, color = color.new(d == 1 ? #089981 : #f23645, 0), textcolor = color.white, size = szSub)
         fTxt0 := label.get_text(fTg)
         nvB.push(fRb)
         nvB.push(fWb)
@@ -1348,6 +1438,10 @@ var table motto = table.new(mottoAt, 1, 2, bgcolor = color.new(cPanel, 0), borde
 if barstate.islast and showMotto
     table.cell(motto, 0, 0, "PATIENCE  |  PERSEVERANCE  |  STRENGTH", text_color = cGold, text_size = szMain)
     table.cell(motto, 0, 1, "Slow progress is better than no progress", text_color = cAccent, text_size = szSub)
+// IFVG outside the kill zones (Pedro 2026-12-16, his 11:20 RB + IFVG): a grey mark on this chart's candles, watch only --
+// not tracked, not scored, no alert
+if showSetup and barstate.isconfirmed and (lIo or lIs)
+    f_hisL(label.new(time[1], lIo ? low[1] : high[1], "IFVG " + (lIo ? "long" : "short") + " · outside kill zone · watch only", xloc = xloc.bar_time, style = lIo ? label.style_label_up : label.style_label_down, color = color.new(#787b86, 35), textcolor = color.white, size = szSub))
 // midnight open line (Pedro 2026-12-16: "lets add midnight open as a key level"); also a sweep level and a target
 showMo = input.bool(true, "Midnight open line (a key level: swept from 05:00, used as a target)", group = grpP)
 var line moLn = na
@@ -1518,11 +1612,11 @@ if barstate.islast and showCard
         cTf = (kP.get(cI) == 5 ? tagHi : tagLo) + (f_vs5(cI) ? "  ·  ⚠ against " + tagHi : "")
         cShowT = isEng ? entT : selT
         stTxt = cSt == 0 ? "LIVE" : cSt == 1 ? "stopped" : cSt == 4 ? "no result" : "hit TP" + str.tostring(math.max(cHits, 1)) + (cSt != 2 ? " · done" : "")
-        setTxt = cName + (cDir == 1 ? " long" : " short") + (cSmt ? " SMT" : "") + "  ·  " + str.format_time(cShowT, "HH:mm", tz) + "  ·  " + stTxt + "  ·  " + cTf + (cAgainst ? "  ·  against 4H" : "")
+        setTxt = cName + (cDir == 1 ? " long" : " short") + (cSmt ? " SMT" : "") + "  ·  " + str.format_time(cShowT, "HH:mm", tz) + "  ·  " + stTxt + "  ·  " + cTf + f_oteTag(cI) + (cAgainst ? "  ·  against 4H" : "")
         setCol = cSt == 1 ? cMuted : cSt >= 2 and cSt != 4 ? cGreen : cText
         table.cell(card, 0, 2, setTxt, text_color = setCol, text_size = szMain, text_halign = text.align_left)
         table.merge_cells(card, 0, 2, 3, 2)
-        planTxt = "entry " + f_fmt(cE) + "   stop " + f_fmt(cS) + " (" + f_pts(cE, cS) + ")   TP1 " + (na(cT1) ? "none clean" : f_fmt(cT1) + " (" + f_pts(cT1, cE) + ")") + (na(cRR) ? "" : "   " + str.tostring(cRR, "#.#") + "R")
+        planTxt = "entry " + f_fmt(cE) + "   stop " + f_fmt(cS) + " (" + f_pts(cE, cS) + ")   TP1 " + (na(cT1) ? "none clean" : f_fmt(cT1) + " (" + f_pts(cT1, cE) + ")") + (na(cRR) ? "" : "   " + str.tostring(cRR, "#.#") + "R") + "   $" + str.tostring(math.abs(cE - cS) * 2, "#") + " risk a micro"
         table.cell(card, 0, 3, planTxt, text_color = cMuted, text_size = szSub, text_halign = text.align_left)
         table.merge_cells(card, 0, 3, 3, 3)
         if showOdds
@@ -1581,7 +1675,8 @@ __CARD_STATS__
         // every setup: IFVG + OTE (this chart) + 10 AM (engine); scored at TP1 (success) or the stop
         // the honest long-run figure, not this chart's short history (Pedro 2026-12-15; research H-NV1: 34,000 setups,
         // May 2019 - Nov 2026, scored like this tracker, after $2.50 a round trip -- every year negative)
-        recTxt = "NOVA setups, 7.5 yrs: ~37% win, -0.12R after costs  ·  heads-ups, not signals"
+        // research H-027 (2019-08 .. 2026-11, 5m rules, costs in): the honest long-run numbers (Pedro 2026-12-16)
+        recTxt = "Tested 2019-26: 10 AM RB 45% win, +0.17R a trade (last 18 mo +0.05R)  ·  IFVG ~0R  ·  heads-ups, not signals"
         table.cell(card, 0, __CARD_ROWS__, recTxt, text_color = cGold, text_size = szSub, text_halign = text.align_left)
         table.merge_cells(card, 0, __CARD_ROWS__, 3, __CARD_ROWS__)
         // a live setup that is not on screen (the trade there is still running after TP1): one gold line, so the
@@ -1619,7 +1714,7 @@ for i = 0 to 8
         // every timeframe NOVA reads (this chart's, 5m, the 10 AM): the line says which one
         if kSt.get(i) == 0
             rk = math.abs(kE.get(i) - kS.get(i))
-            alMsg += (alMsg == "" ? "" : "\n") + "NOVA · " + f_nm(i) + (kDir.get(i) == 1 ? " long " : " short ") + f_tagOf(i) + " " + str.format_time(ti + f_srcMs(i), "HH:mm", tz) + " · entry " + f_fmt(kE.get(i)) + " · stop " + f_fmt(kS.get(i)) + " · TP1 " + f_fmt(kT1.get(i)) + (rk > 0 ? " (" + str.tostring(math.abs(kT1.get(i) - kE.get(i)) / rk, "#.#") + "R)" : "") + (kW4.get(i) == -1 ? " · against 4H" : "") + " · " + syminfo.ticker
+            alMsg += (alMsg == "" ? "" : "\n") + "NOVA · " + f_nm(i) + (kDir.get(i) == 1 ? " long " : " short ") + f_tagOf(i) + " " + str.format_time(ti + f_srcMs(i), "HH:mm", tz) + f_oteTag(i) + " · entry " + f_fmt(kE.get(i)) + " · stop " + f_fmt(kS.get(i)) + " · TP1 " + f_fmt(kT1.get(i)) + (rk > 0 ? " (" + str.tostring(math.abs(kT1.get(i) - kE.get(i)) / rk, "#.#") + "R)" : "") + (kW4.get(i) == -1 ? " · against 4H" : "") + " · " + syminfo.ticker
 if alMsg != ""
     alert(alMsg, alert.freq_once_per_bar)
 alertcondition(biasFlipped, "NOVA: 4H bias flipped", "NOVA heads-up: the 4-hour structure flipped the HTF bias.")

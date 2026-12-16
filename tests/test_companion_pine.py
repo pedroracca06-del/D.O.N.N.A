@@ -114,7 +114,7 @@ def test_position_tool_setup_with_tp1_to_tp3():
     assert 'f_nm(int i) => kCode.get(i) == 3 ? "OTE" : kCode.get(i) == 2 ? "IFVG" : evName' in src
     assert 'evHits := 2' in src and 'evHits := 3' in src and '\u2713 ' in src
     assert 'riskBox' not in src and 'kT2 = array.from(hAT2, hBT2, hCT2, hDT2, lAT2, lBT2, lCT2, lDT2, evT2)' in src
-    assert 'evStop := tenUp ? o10 - dnAway : o10 + upAway' in src
+    assert 'evStop := rbStop' in src
     # setups only in the 08:00-11:30 window; only today's shows on the card
     assert 'inWin' not in src and 'engToday = evCode != 0 and (evDay == etDay or time - evT < 43200000)' in src
     # one card, bigger text by default, adjustable
@@ -201,7 +201,7 @@ def test_under_one_r_setups_hidden_and_stopped_setups_leave():
     src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
     # Pedro 2026-12-11: "dont show trade that produce less than a 1/1"
     assert 'rrMin     = input.float(1.0' in src
-    assert 'if tg.size() == 0 or math.abs(tg.get(0) - ePx) < rrMin * math.abs(ePx - evStop)' in src
+    assert 'if evCode != 1 and (tg.size() == 0 or math.abs(tg.get(0) - ePx) < rrMin * math.abs(ePx - evStop))' in src
     # 2026-12-14: a finished setup stays (marked) until a newer one takes the screen
     assert 'hideEng' not in src and 'keyNow = fI >= 0 ? str.tostring(fI)' in src
     assert 'focusT' not in src
@@ -213,7 +213,7 @@ def test_nova_keeps_its_own_record_of_every_setup():
     src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
     # Pedro 2026-12-11: stopped setups leave the chart but stay in NOVA's record on the card
     assert 'rL += 1' in src and 'rR -= 1.0' in src and 'rR += rr1' in src   # each tracker still scores itself
-    assert 'NOVA setups, 7.5 yrs: ~37% win, -0.12R after costs' in src
+    assert 'Tested 2019-26: 10 AM RB 45% win, +0.17R a trade' in src
     assert ' + 2, bgcolor' in src   # two extra card rows: NOVA's record and the OTE record
 
 
@@ -232,7 +232,7 @@ def test_ote_runs_on_the_chart_timeframe_on_its_own_track():
     assert 'oteBars = math.max(2, math.round(oteMin * 60 / timeframe.in_seconds()))' in src
     assert 'f_oteLeg(1)' in src and 'f_oteLeg(-1)' in src and 'f_ote(' not in src
     # OTE no longer takes NOVA's setup slot: the engine only calls IFVG and 10 AM
-    assert 'evCode := 3' not in src and 'evName = evCode == 1 ? "10 AM reversal" : evCode == 2 ? "IFVG" : "none yet"' in src
+    assert 'evCode := 3' not in src and 'evName = evCode == 1 ? "10 AM RB" : evCode == 2 ? "IFVG" : "none yet"' in src
     # "its the sweep": the 1 takes the low/high of the last hour; no minimum size, no break of structure
     assert 'priorLo = ta.lowest(low, oteBars)[1]' in src and 'dir == 1 ? low < priorLo : high > priorHi' in src
     assert 'if not na(A) and (dir == 1 ? low < A : high > A)' in src
@@ -244,7 +244,7 @@ def test_ote_runs_on_the_chart_timeframe_on_its_own_track():
     assert 'oteDisp   = input.float(1.5' in src and 'mss = not na(brk) and (dir == 1 ? B > brk : B < brk)' in src
     # a fresh sweep replaces a leg whose own sweep is more than 3 x oteMin old
     assert 'if not na(A) and not sig and newGrab and bar_index - idx > 3 * oteBars' in src
-    assert 'kzLon     = input.session("0200-0500"' in src and 'kzNyAm    = input.session("0930-1100"' in src and 'kzNyPm    = input.session("1330-1600"' in src
+    assert 'kzLon     = input.session("0200-0500"' in src and 'kzNyAm    = input.session("0945-1100"' in src and 'kzNyPm    = input.session("1330-1600"' in src
     # stop never inside the zone; TP1 = the first swing back toward the 0, TP2 = the 0, TP3 = next unswept swing
     assert 'prot = dir == 1 ? math.min(low, l79) : math.max(high, l79)' in src and 'float t2 = B' in src
     # longs and shorts each get their own trade, drawing and record; the card shows the latest
@@ -287,7 +287,7 @@ def test_ifvg_runs_on_the_chart_like_pedros_model():
     # TP1 = the first swing that pays at least rrMin x the risk
     assert 'math.abs(v - close) >= rrMin * rk' in src
     # drawn black and green, its own trades, counted in NOVA's record, shown in the setup row
-    assert 'f_trk(1, ilSig, ilStp, ilA, ilB2, ilC3, false, bL, cL)' in src and 'f_planLbl(f_nm(fIdx)' in src
+    assert 'f_trk(1, ilSig, ilStp, ilA, ilB2, ilC3, inOteL, bL, cL)' in src and 'f_planLbl(f_nm(fIdx)' in src
     assert 'cName = cCode == 3 ? "OTE" : cCode == 2 ? "IFVG" : evName' in src
     assert 'alertcondition(ifNew, "NOVA: new IFVG setup"' in src
     # odds line plural fixed
@@ -402,7 +402,7 @@ def test_tp1_is_the_kill_zone_extreme():
     src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
     assert 'f_kzT(int dir, bool sig, float stp, float t1, float t2, float kx) =>' in src
     assert '[isA, isB, isC] = f_kzT(-1, isSig, isStp, isT1, isT2, kzL)' in src
-    assert '= f_trk(-1, isSig, isStp, isA, isB2, isC3, false, bS, cS)' in src
+    assert '= f_trk(-1, isSig, isStp, isA, isB2, isC3, inOteS, bS, cS)' in src
     assert 'math.abs(kx - close) >= rrMin * math.abs(close - stp)' in src
     assert 'kT3 = array.from(hAT3, hBT3, hCT3, hDT3, lAT3, lBT3, lCT3, lDT3, evT3)' in src
     assert src.count('request.security(') == 7
@@ -518,7 +518,7 @@ def test_one_trade_record_for_screen_card_and_marks():
     # the 10 AM goes through the same one-setup screen and keeps its TP2 / TP3
     assert 'kT3 = array.from(hAT3, hBT3, hCT3, hDT3, lAT3, lBT3, lCT3, lDT3, evT3)' in src and 'fIdx := fI\n' in src
     # one chance at the 10 AM is used only by an accepted setup
-    assert src.index('tenDone := true') > src.index('if tg.size() == 0 or math.abs(tg.get(0) - ePx)')
+    assert src.index('tenDone := true') > src.index('if evCode != 1 and (tg.size() == 0 or math.abs(tg.get(0) - ePx)')
     # 4H at entry: with / against / not set
     assert 'cAgainst = kW4.get(cI) == -1' in src
     # the card never shows a hidden setup
@@ -595,3 +595,23 @@ def test_midnight_open_is_a_key_level():
     assert 'cHs.push(cMo)' in src and 'cLs.push(cMo)' in src
     assert src[src.index('showMo = input.bool'):].count('= input.') == 1   # appended last: saved settings keep their slots
     assert '"Midnight open " + f_fmt(moPx)' in src
+
+
+def test_strategy_changes_2026_12_16():
+    """Pedro 2026-12-16: window from 9:45; IFVG main and the 10 AM RB (the shadow bot's rules) second; OTE a filter;
+    IFVG outside the kill zones marked grey (watch only); honest tested numbers on the card; risk per micro."""
+    src = companion_pine({'as_of': '2026-12-16', 'book': 'LIVE'})
+    assert 'input.session("0945-1100", "New York AM"' in src
+    # 10 AM RB = H-027 RB model
+    assert 'for lv in array.from(pdL, aL, lL, onL, preL, r9L)' in src
+    assert 'math.min(open, close) - low >= math.max(body, 2.0)' in src
+    assert 'if not tenL and close >= o10 + 1 and runL <= o10 - 5' in src
+    assert 'rbLoLv < o10 and sd >= 4 and sd <= 60' in src
+    assert 'evT1 := ePx + evDir * 2 * r1' in src and 'evT2 := ePx + evDir * 3 * r1' in src
+    # OTE is a filter: no OTE setups, an "in OTE" tag on IFVG
+    assert 'oteAsSetup = false' in src and 'if oteOn and oteAsSetup and iz' in src
+    assert 'in OTE ✓' in src and 'f_oteTag(fIdx)' in src and 'f_oteTag(i) + " · entry "' in src
+    # outside the kill zones: grey, watch only, not tracked
+    assert 'if ifvOn and touch and rej and not oteWin' in src and 'outside kill zone · watch only' in src
+    assert 'if sig or outKz' in src
+    assert '" risk a micro"' in src
