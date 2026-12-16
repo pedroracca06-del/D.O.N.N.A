@@ -140,9 +140,10 @@ biasFlipped = htfB != nz(htfB[1]) and nz(htfB[1]) != 0
 // ---------- kill zones: every setup (IFVG, 10 AM, OTE) is only called inside one ----------
 // Pedro 2026-12-16: the NY AM kill zone stays 09:30-11:00, but he only takes trades from 09:45 -- setups before 09:45
 // are marked grey (watch only), like the ones outside the kill zones
+// a candle counts by its CLOSE (Pedro 2026-12-16: the 1m candle closing at 09:45 is in)
 amFrom = 585
 f_inKz() =>
-    (asiaOn and not na(time(timeframe.period, kzAsia, tz))) or not na(time(timeframe.period, kzLon, tz)) or (not na(time(timeframe.period, kzNyAm, tz)) and hour(time, tz) * 60 + minute(time, tz) >= amFrom) or not na(time(timeframe.period, kzNyPm, tz))
+    (asiaOn and not na(time(timeframe.period, kzAsia, tz))) or not na(time(timeframe.period, kzLon, tz)) or (not na(time(timeframe.period, kzNyAm, tz)) and hour(time_close, tz) * 60 + minute(time_close, tz) >= amFrom) or not na(time(timeframe.period, kzNyPm, tz))
 
 // ---------- the engine (runs on engTf; returns only finished candles, so it never repaints) ----------
 // Liquidity levels, in this order: PDH, PDL, Asia H/L, London H/L, yesterday's NY PM H/L, last 1H swing H/L.

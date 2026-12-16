@@ -602,7 +602,7 @@ def test_strategy_changes_2026_12_16():
     IFVG outside the kill zones marked grey (watch only); honest tested numbers on the card; risk per micro."""
     src = companion_pine({'as_of': '2026-12-16', 'book': 'LIVE'})
     assert 'input.session("0930-1100", "New York AM"' in src and 'amFrom = 585' in src
-    assert 'hour(time, tz) * 60 + minute(time, tz) >= amFrom' in src   # trades from 09:45 inside the 09:30 kill zone
+    assert 'hour(time_close, tz) * 60 + minute(time_close, tz) >= amFrom' in src   # trades from 09:45 inside the 09:30 kill zone
     # 10 AM RB = H-027 RB model
     assert 'for lv in array.from(pdL, aL, lL, onL, preL, r9L)' in src
     assert 'math.min(open, close) - low >= math.max(body, 2.0)' in src
