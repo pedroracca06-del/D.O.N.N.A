@@ -40,7 +40,7 @@ def test_odds_panel_is_baked_from_the_journal():
 
 def test_odds_with_an_empty_journal_say_so():
     src = companion_pine({'as_of': '2026-12-10', 'book': 'LIVE'})
-    assert 'oddsAll = 0' in src and 'float oIF_avgW = na' in src and 'need 10 of your trades of this setup' in src
+    assert 'oddsAll = 0' in src and 'float oIF_avgW = na' in src and '(noData ? "" : ' in src
     assert 'No closed trades with a setup yet' in src
 
 
@@ -118,7 +118,7 @@ def test_position_tool_setup_with_tp1_to_tp3():
     # setups only in the 08:00-11:30 window; only today's shows on the card
     assert 'inWin' not in src and 'engToday = evCode != 0 and (evDay == etDay or time - evT < 43200000)' in src
     # one card, bigger text by default, adjustable
-    assert src.count('table.new(') == 2 and 'var table motto = table.new(mottoAt,' in src and 'position.top_center' not in src and 'input.string("Normal", "Text size"' in src
+    assert src.count('table.new(') == 2 and 'var table motto = table.new(mottoAt,' in src and 'input.string("Normal", "Text size"' in src
 
 
 def test_fvg_boxes_follow_nephew_sam_settings():
@@ -213,7 +213,7 @@ def test_nova_keeps_its_own_record_of_every_setup():
     src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
     # Pedro 2026-12-11: stopped setups leave the chart but stay in NOVA's record on the card
     assert 'rL += 1' in src and 'rR -= 1.0' in src and 'rR += rr1' in src   # each tracker still scores itself
-    assert 'NOVA setups over 7.5 yrs of MNQ: ~37% win, -0.12R a trade after costs' in src
+    assert 'NOVA setups, 7.5 yrs: ~37% win, -0.12R after costs' in src
     assert ' + 2, bgcolor' in src   # two extra card rows: NOVA's record and the OTE record
 
 
@@ -419,10 +419,10 @@ def test_todays_odds_from_the_history_research():
     # Pedro 2026-12-14: "history repeating" -> H-CTX1 base rates (MNQ 2019-2026) on the card, rows 5 and 6
     src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
     assert 'showCtx   = input.bool(true, "Today\'s odds (from 7.5 years of MNQ history)"' in src
-    assert 'by 4 PM on 88% of days like this' in src and 'NY PM takes out the AM high' in src
-    assert 'NY beyond London high " + f_fmt(cxLH) + " 78%' in src and 'NY beyond London low " + f_fmt(cxLL) + " 69%' in src
+    assert 'by 4 PM 88%' in src and 'NY PM takes out the AM high' in src
+    assert 'NY beyond London H " + f_fmt(cxLH) + " 78%' in src and 'NY beyond London L " + f_fmt(cxLL) + " 69%' in src
     assert 'by11 ? (b == 0 ? 79 : b == 1 ? 42 : b == 2 ? 20 : 1) : (b == 0 ? 84 : b == 1 ? 56 : b == 2 ? 35 : 7)' in src
-    assert 'table.cell(card, 0, 5, sit == ""' in src and '"Odds from the 9:30 open:  "' in src
+    assert 'if sit != ""' in src and '"From 9:30:  "' in src
     # no PM-direction call: that one was a coin flip in the research
     assert 'PM goes the same way' not in src
     assert src.count('request.security(') == 7
@@ -448,7 +448,7 @@ def test_never_reads_a_timeframe_below_the_chart():
 def test_no_silly_odds_from_one_or_two_trades():
     # Pedro 2026-12-15: "your odds 98% win +3.99R (rough, 1 trade)"
     src = companion_pine({'as_of': '2026-12-15', 'book': 'LIVE_EVAL'})
-    assert 'noData = n < 10 or oddsAll == 0' in src and 'need 10 of your trades of this setup' in src
+    assert 'noData = n < 10 or oddsAll == 0' in src and 'if oddsTxt != ""' in src
 
 
 def test_each_chart_shows_only_its_own_timeframe():
@@ -571,3 +571,14 @@ def test_tp_and_stop_show_point_distance():
     for v in ('tp', 't2', 't3'):
         assert 'f_pts(%s, e)' % v in src
     assert 'f_pts(cE, cS)' in src and 'f_pts(cT1, cE)' in src
+
+
+def test_card_is_compact():
+    """Pedro 2026-12-16: "our dashboard lowk too big and spacious" -- no row only for the flip level, no "need 10" or
+    "nothing yet" filler rows; the daily reminder sits in the middle, away from the card."""
+    src = companion_pine({'as_of': '2026-12-16', 'book': 'LIVE'})
+    assert 'biasTxt + (flipTxt == "" ? "" : "   " + flipTxt)' in src
+    assert 'table.cell(card, 0, 1,' not in src
+    assert 'need 10 of your trades' not in src and 'nothing from the 7.5-year playbook' not in src
+    assert 'if oddsTxt != ""' in src
+    assert 'position.bottom_center' in src and 'position.top_center' in src

@@ -1314,8 +1314,8 @@ showCtx   = input.bool(true, "Today's odds (from 7.5 years of MNQ history)", gro
 showCtxLv = input.bool(true, "... and an odds tag on each key level (PDH/PDL, Asia, London)", group = grpP)
 // Pedro 2026-12-16: his reminder, top center of the chart (a new input goes LAST so saved settings keep their place)
 showMotto = input.bool(true, "Daily reminder at the top of the chart", group = grpP)
-// same side as the NOVA card, other end: top center ran into the card (Pedro 2026-12-16 screenshot)
-mottoAt = cardPos == "Bottom right" ? position.top_right : cardPos == "Top left" ? position.bottom_left : cardPos == "Bottom left" ? position.top_left : position.bottom_right
+// in the middle, at the other end from the NOVA card (top center ran into the card; Pedro 2026-12-16: "the 3 words in the middle")
+mottoAt = cardPos == "Bottom right" or cardPos == "Bottom left" ? position.top_center : position.bottom_center
 var table motto = table.new(mottoAt, 1, 2, bgcolor = color.new(cPanel, 0), border_width = 0, frame_color = color.new(#3a3a3a, 0), frame_width = 1)
 if barstate.islast and showMotto
     table.cell(motto, 0, 0, "PATIENCE  |  PERSEVERANCE  |  STRENGTH", text_color = cGold, text_size = szMain)
@@ -1448,10 +1448,9 @@ if barstate.islast and showCard
     biasTxt = htfB == 1 ? "4H BULLISH ▲" : htfB == -1 ? "4H BEARISH ▼" : "4H bias not set"
     flipTxt = htfB == 1 and not na(lastSL4) ? "flips below " + f_fmt(lastSL4) : htfB == -1 and not na(lastSH4) ? "flips above " + f_fmt(lastSH4) : ""
     table.cell(card, 0, 0, "NOVA", text_color = cAccent, text_size = szMain, text_halign = text.align_left)
-    table.cell(card, 1, 0, biasTxt, text_color = htfB == 1 ? cGreen : htfB == -1 ? cRed : cMuted, text_size = szMain, text_halign = text.align_right)
+    // compact (Pedro 2026-12-16: "dashboard lowk too big and spacious"): the flip level sits on the header row
+    table.cell(card, 1, 0, biasTxt + (flipTxt == "" ? "" : "   " + flipTxt), text_color = htfB == 1 ? cGreen : htfB == -1 ? cRed : cMuted, text_size = szMain, text_halign = text.align_right)
     table.merge_cells(card, 1, 0, 3, 0)
-    table.cell(card, 0, 1, flipTxt, text_color = cMuted, text_size = szSub, text_halign = text.align_right)
-    table.merge_cells(card, 0, 1, 3, 1)
     // the setup row: the latest of NOVA's 10 AM (engine) and the IFVG on this chart
     engToday = evCode != 0 and (evDay == etDay or time - evT < 43200000)
     selT = cI >= 0 ? kT.get(cI) : na
@@ -1508,29 +1507,32 @@ if barstate.islast and showCard
             // 1 or 2 journal trades give silly odds ("98% win, +3.99R") -- need 10 of this setup first (2026-12-15)
             noData = n < 10 or oddsAll == 0
             evTxt = na(ev) ? "" : "  ·  " + (ev >= 0 ? "+" : "") + str.tostring(ev, "#.##") + "R per trade"
-            oddsTxt = (cBrk ? "⚠ " + brkName + " just broke against this trade  ·  " : "") + (noData ? "your odds: need 10 of your trades of this setup (have " + str.tostring(n) + ")" : "your odds " + str.tostring(math.round(p * 100)) + "% win" + evTxt + (n < 20 ? "  (rough, " + str.tostring(n) + (n == 1 ? " trade)" : " trades)") : ""))
+            oddsTxt = (cBrk ? "⚠ " + brkName + " just broke against this trade" + (noData ? "" : "  ·  ") : "") + (noData ? "" : "your odds " + str.tostring(math.round(p * 100)) + "% win" + evTxt + (n < 20 ? "  (rough, " + str.tostring(n) + (n == 1 ? " trade)" : " trades)") : ""))
             oddsCol = cBrk ? cGold : noData or na(edge) ? cMuted : edge >= 0.05 ? cGreen : edge <= -0.05 ? cRed : cGold
-            table.cell(card, 0, 4, oddsTxt, text_color = oddsCol, text_size = szSub, text_halign = text.align_left)
-            table.merge_cells(card, 0, 4, 3, 4)
+            // nothing shown until 10 trades of this setup (a "need 10" line only took space)
+            if oddsTxt != ""
+                table.cell(card, 0, 4, oddsTxt, text_color = oddsCol, text_size = szSub, text_halign = text.align_left)
+                table.merge_cells(card, 0, 4, 3, 4)
     if barstate.islast and showCard and showCtx
         lonDone = cxM >= 300 and cxM < 1080 and not na(cxLH) and not na(cxAH)
         string sit = ""
         if cxS2 == 1
-            sit := "Today: London high swept + closed back below → London mid " + f_fmt((cxLH + cxLL) / 2) + " by 4 PM on 88% of days like this"
+            sit := "London H swept, closed back below → London mid " + f_fmt((cxLH + cxLL) / 2) + " by 4 PM 88%"
         else if cxS2 == -1
-            sit := "Today: London low swept + closed back above → London mid " + f_fmt((cxLH + cxLL) / 2) + " by 4 PM 88%  ·  London high " + f_fmt(cxLH) + " 67%"
+            sit := "London L swept, closed back above → London mid " + f_fmt((cxLH + cxLL) / 2) + " by 4 PM 88%  ·  London H " + f_fmt(cxLH) + " 67%"
         else if cxM >= 660 and cxM < 960 and not na(cxAmO) and cxAmC > cxAmO
-            sit := "Today: NY AM closed up → NY PM takes out the AM high " + f_fmt(cxAmH) + " on 65% of days like this"
+            sit := "NY AM closed up → NY PM takes out the AM high " + f_fmt(cxAmH) + " 65%"
         else if lonDone and cxLH > cxAH and cxLL >= cxAL
-            sit := "Today: London broke only the Asia high → NY beyond London high " + f_fmt(cxLH) + " 78%  ·  back to Asia low " + f_fmt(cxAL) + " 58%"
+            sit := "London broke only Asia H → NY beyond London H " + f_fmt(cxLH) + " 78%  ·  Asia L " + f_fmt(cxAL) + " 58%"
         else if lonDone and cxLL < cxAL and cxLH <= cxAH
-            sit := "Today: London broke only the Asia low → NY beyond London low " + f_fmt(cxLL) + " 69%  ·  back to Asia high " + f_fmt(cxAH) + " 59%"
-        table.cell(card, 0, 5, sit == "" ? "Today: nothing from the 7.5-year playbook yet" : sit, text_color = sit == "" ? cMuted : cAccent, text_size = szSub, text_halign = text.align_left)
-        table.merge_cells(card, 0, 5, 3, 5)
+            sit := "London broke only Asia L → NY beyond London L " + f_fmt(cxLL) + " 69%  ·  Asia H " + f_fmt(cxAH) + " 59%"
+        if sit != ""
+            table.cell(card, 0, 5, sit, text_color = cAccent, text_size = szSub, text_halign = text.align_left)
+            table.merge_cells(card, 0, 5, 3, 5)
         if not na(cxNO) and cxTv.size() > 0
             up = f_cxTgt(true)
             dn = f_cxTgt(false)
-            table.cell(card, 0, 6, "Odds from the 9:30 open:  " + up + (up != "" and dn != "" ? "   ·   " : "") + dn, text_color = cMuted, text_size = szSub, text_halign = text.align_left)
+            table.cell(card, 0, 6, "From 9:30:  " + up + (up != "" and dn != "" ? "   ·   " : "") + dn, text_color = cMuted, text_size = szSub, text_halign = text.align_left)
             table.merge_cells(card, 0, 6, 3, 6)
 __CARD_STATS__
 
@@ -1538,7 +1540,7 @@ __CARD_STATS__
         // every setup: IFVG + OTE (this chart) + 10 AM (engine); scored at TP1 (success) or the stop
         // the honest long-run figure, not this chart's short history (Pedro 2026-12-15; research H-NV1: 34,000 setups,
         // May 2019 - Nov 2026, scored like this tracker, after $2.50 a round trip -- every year negative)
-        recTxt = "NOVA setups over 7.5 yrs of MNQ: ~37% win, -0.12R a trade after costs  ·  heads-ups, not signals"
+        recTxt = "NOVA setups, 7.5 yrs: ~37% win, -0.12R after costs  ·  heads-ups, not signals"
         table.cell(card, 0, __CARD_ROWS__, recTxt, text_color = cGold, text_size = szSub, text_halign = text.align_left)
         table.merge_cells(card, 0, __CARD_ROWS__, 3, __CARD_ROWS__)
         // a live setup that is not on screen (the trade there is still running after TP1): one gold line, so the
