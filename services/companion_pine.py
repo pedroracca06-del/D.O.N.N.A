@@ -922,6 +922,9 @@ f_ifvLeg(int dir) =>
     bool outKz = false
     float t3 = na
     float be = na
+    float ent = na
+    var int armBar = na
+    var float armPv = na
     sess = f_sessLv()
     // internal liquidity: every 2-each-side swing high (longs) / low (shorts) not yet traded through
     var array<float> ivA = array.new<float>()
@@ -942,6 +945,12 @@ f_ifvLeg(int dir) =>
     hiW = ta.highest(high, oteBars + 1)
     loW = ta.lowest(low, oteBars + 1)
     p2 = dir == 1 ? p2h : p2l
+    // the stop side: the last 2-each-side swing low (longs) / high (shorts) -- Pedro 2026-12-16: the stop goes past the
+    // swing that formed just before the inversion, not past the sweep
+    var float stopPv = na
+    sp2 = dir == 1 ? p2l : p2h
+    if not na(sp2)
+        stopPv := sp2
     if not na(p2)
         ivA.push(p2)
     while ivA.size() > 200
@@ -977,6 +986,8 @@ f_ifvLeg(int dir) =>
         if not armed
             if bar_index > aBar and (dir == 1 ? close > dT : close < dB)
                 armed := true
+                armBar := bar_index
+                armPv := stopPv
                 far := dir == 1 ? high : low
                 ext := dir == 1 ? low : high
         else
@@ -984,17 +995,20 @@ f_ifvLeg(int dir) =>
             // big gaps: 2 x a 110-pt gap is never reached, so "away" is capped at ifvAwayMx x the 15m ATR (2026-12-14)
             awayD = math.min(ifvAway * (dT - dB), ifvAwayMx * nz(atr15, 1e9))
             away = dir == 1 ? far >= dT + awayD : far <= dB - awayD
-            touch = away and (dir == 1 ? low <= dT : high >= dB)
-            rej = dir == 1 ? close >= dB and close > open : close <= dT and close < open
-            if ifvOn and touch and rej and oteWin
-                // a little room under the retrace low, like Pedro's stops (Asia 21:07: his 25,730 vs 25,741.75)
-                stp := ext - dir * (syminfo.mintick + ifvBuf * nz(atr15))
-                rk = math.abs(close - stp)
+            // Pedro 2026-12-16 (9:41 short): the entry is INSIDE the inverted gap -- a limit at its near edge, filled on
+            // the first tap after the inversion candle (no candle close needed); the stop goes 1 tick past the last
+            // swing before the inversion (or past the gap's far edge when that swing is not beyond it)
+            touch = bar_index > armBar and (dir == 1 ? low <= dT : high >= dB)
+            if ifvOn and touch and oteWin
+                ent := dir == 1 ? dT : dB
+                swOk = not na(armPv) and (dir == 1 ? armPv < dB : armPv > dT)
+                stp := (swOk ? armPv : (dir == 1 ? dB : dT)) - dir * syminfo.mintick
+                rk = math.abs(ent - stp)
                 for v in sw
-                    if (dir == 1 ? v > close : v < close) and math.abs(v - close) >= rrMin * rk and (na(t1) or (dir == 1 ? v < t1 : v > t1))
+                    if (dir == 1 ? v > ent : v < ent) and math.abs(v - ent) >= rrMin * rk and (na(t1) or (dir == 1 ? v < t1 : v > t1))
                         t1 := v
                 for v in array.from(far, legX)
-                    if not na(v) and (dir == 1 ? v > close : v < close) and math.abs(v - close) >= rrMin * rk and (na(t1) or (dir == 1 ? v < t1 : v > t1))
+                    if not na(v) and (dir == 1 ? v > ent : v < ent) and math.abs(v - ent) >= rrMin * rk and (na(t1) or (dir == 1 ? v < t1 : v > t1))
                         t1 := v
                 t2 := not na(t1) and not na(legX) and (dir == 1 ? legX > t1 : legX < t1) ? legX : na
                 // targets from structure, not R (Pedro 2026-12-16: "make market prove itself"): BE when price takes
@@ -1002,23 +1016,23 @@ f_ifvLeg(int dir) =>
                 // the next session levels past it (PDH/PDL, Asia, London, NY AM, NY PM, midnight open)
                 ins = array.new<float>()
                 for v in ivA
-                    if dir == 1 ? v > close : v < close
+                    if dir == 1 ? v > ent : v < ent
                         ins.push(v)
                 ins.sort(dir == 1 ? order.ascending : order.descending)
                 t1 := na
                 for v in ins
-                    if na(t1) and math.abs(v - close) >= rrMin * rk
+                    if na(t1) and math.abs(v - ent) >= rrMin * rk
                         t1 := v
                 if not na(t1) and ins.size() > 0 and ins.get(0) != t1
                     be := ins.get(0)
                 sl = array.new<float>()
                 for v in sess
-                    if not na(v) and (dir == 1 ? v > close : v < close)
+                    if not na(v) and (dir == 1 ? v > ent : v < ent)
                         sl.push(v)
                 sl.sort(dir == 1 ? order.ascending : order.descending)
                 if na(t1)
                     for v in sl
-                        if na(t1) and math.abs(v - close) >= rrMin * rk
+                        if na(t1) and math.abs(v - ent) >= rrMin * rk
                             t1 := v
                 t2 := na
                 t3 := na
@@ -1059,7 +1073,7 @@ f_ifvLeg(int dir) =>
                         dB := gB.get(j)
     if not na(A) and not na(p2) and bar_index - 2 >= aBar + 2
         sw.push(p2)
-    [sig, stp, zT, zB, t1, t2, outKz, t3, be]
+    [sig, stp, zT, zB, t1, t2, outKz, t3, be, ent]
 
 // one OTE trade per direction: drawn like the setups above, scored like NOVA's record
 // one trade per kind and side, tracked on its own timeframe's candles (so every chart scores it the same way)
@@ -1097,7 +1111,7 @@ f_tgt(array<float> hs, array<float> ls, int d, float t1, float t2, float t3ref) 
 
 // states: 0 live, 1 stopped, 2 TP1 hit and running (stop at entry), 3 back at entry after TP1, 4 no result (no TP1),
 // 5 TP3 = full target, 6 ended after TP1 by the 6 h limit, the session change or a newer setup (not back at entry)
-f_trk(int dir, bool sig, float stp, float t1, float t2, float t3, bool ifz, bool blocked, bool cancel, float be) =>
+f_trk(int dir, bool sig, float stp, float t1, float t2, float t3, bool ifz, bool blocked, bool cancel, float be, float ent) =>
     var float E = na
     var float BEL = na
     var bool beOn = false
@@ -1118,8 +1132,9 @@ f_trk(int dir, bool sig, float stp, float t1, float t2, float t3, bool ifz, bool
     bool fin = false
     bool took = false
     bool tp1Now = false
+    e0 = na(ent) ? close : ent
     if sig and not blocked
-        took := not na(t1) and math.abs(t1 - close) >= rrMin * math.abs(close - stp) and math.abs(close - stp) > 0
+        took := not na(t1) and math.abs(t1 - e0) >= rrMin * math.abs(e0 - stp) and math.abs(e0 - stp) > 0
     // the open trade is judged on this candle FIRST, even when a new one is taken on it (2026-12-15 sweep: a stop on
     // the same candle as a new signal was skipped, and the loss vanished)
     if not na(E) and (st == 0 or st == 2)
@@ -1171,7 +1186,7 @@ f_trk(int dir, bool sig, float stp, float t1, float t2, float t3, bool ifz, bool
             rX += 1
         counted := true
     if took
-        E := close
+        E := e0
         S := stp
         T1 := t1
         T2 := t2
@@ -1184,6 +1199,12 @@ f_trk(int dir, bool sig, float stp, float t1, float t2, float t3, bool ifz, bool
         w4 := htfB == 0 ? 0 : htfB == dir ? 1 : -1
         fz := ifz
         counted := false
+        // a limit filled on this candle that also reached the stop: a loss right away (the stop wins inside a candle)
+        if not na(ent) and (dir == 1 ? low <= S : high >= S)
+            st := 1
+            rL += 1
+            rR -= 1.0
+            counted := true
     [st, hits, t0, E, S, T1, T2, T3, w4, fz, rW, rL, rX, rR]
 
 // all four (OTE long / short, IFVG long / short) on one timeframe; bL / bS block new longs / shorts,
@@ -1191,8 +1212,8 @@ f_trk(int dir, bool sig, float stp, float t1, float t2, float t3, bool ifz, bool
 f_core(bool bL, bool bS, bool cL, bool cS) =>
     [olSig, olStp, olTop, olBot, olT1, olT2, olIfz, olZ1, olZ2] = f_oteLeg(1)
     [osSig, osStp, osTop, osBot, osT1, osT2, osIfz, osZ1, osZ2] = f_oteLeg(-1)
-    [ilSig, ilStp, ilTop, ilBot, ilT1, ilT2, ilOut, ilT3, ilBe] = f_ifvLeg(1)
-    [isSig, isStp, isTop, isBot, isT1, isT2, isOut, isT3, isBe] = f_ifvLeg(-1)
+    [ilSig, ilStp, ilTop, ilBot, ilT1, ilT2, ilOut, ilT3, ilBe, ilEnt] = f_ifvLeg(1)
+    [isSig, isStp, isTop, isBot, isT1, isT2, isOut, isT3, isBe, isEnt] = f_ifvLeg(-1)
     inOteL = not na(olZ1) and close >= math.min(olZ1, olZ2) and close <= math.max(olZ1, olZ2)
     inOteS = not na(osZ1) and close >= math.min(osZ1, osZ2) and close <= math.max(osZ1, osZ2)
     inKzC = f_inKz()
@@ -1254,10 +1275,10 @@ f_core(bool bL, bool bS, bool cL, bool cS) =>
     isB2 = na(isT2) ? f_bey(cLs, -1, isA) : isT2
     ilC3 = na(ilT3) ? f_bey(cHs, 1, ilB2) : ilT3
     isC3 = na(isT3) ? f_bey(cLs, -1, isB2) : isT3
-    [aSt, aH, aT0, aE, aS, aT1, aT2, aT3, aW4, aFz, aRW, aRL, aRX, aRR] = f_trk(1, olSig, olStp, olA, olB2, olC3, olIfz, bL, cL, na)
-    [bSt, bH, bT0, bE, bS2, bT1, bT2, bT3, bW4, bFz, bRW, bRL, bRX, bRR] = f_trk(-1, osSig, osStp, osA, osB2, osC3, osIfz, bS, cS, na)
-    [cSt, cH, cT0, cE, cS2, cT1, cT2, cT3, cW4, cFz, cRW, cRL, cRX, cRR] = f_trk(1, ilSig, ilStp, ilA, ilB2, ilC3, inOteL, bL, cL, ilBe)
-    [dSt, dH, dT0, dE, dS, dT1, dT2, dT3, dW4, dFz, dRW, dRL, dRX, dRR] = f_trk(-1, isSig, isStp, isA, isB2, isC3, inOteS, bS, cS, isBe)
+    [aSt, aH, aT0, aE, aS, aT1, aT2, aT3, aW4, aFz, aRW, aRL, aRX, aRR] = f_trk(1, olSig, olStp, olA, olB2, olC3, olIfz, bL, cL, na, na)
+    [bSt, bH, bT0, bE, bS2, bT1, bT2, bT3, bW4, bFz, bRW, bRL, bRX, bRR] = f_trk(-1, osSig, osStp, osA, osB2, osC3, osIfz, bS, cS, na, na)
+    [cSt, cH, cT0, cE, cS2, cT1, cT2, cT3, cW4, cFz, cRW, cRL, cRX, cRR] = f_trk(1, ilSig, ilStp, ilA, ilB2, ilC3, inOteL, bL, cL, ilBe, ilEnt)
+    [dSt, dH, dT0, dE, dS, dT1, dT2, dT3, dW4, dFz, dRW, dRL, dRX, dRR] = f_trk(-1, isSig, isStp, isA, isB2, isC3, inOteS, bS, cS, isBe, isEnt)
     [aSt[1], aH[1], aT0[1], aE[1], aS[1], aT1[1], aT2[1], aT3[1], aW4[1], aFz[1], aRW[1], aRL[1], aRX[1], aRR[1], bSt[1], bH[1], bT0[1], bE[1], bS2[1], bT1[1], bT2[1], bT3[1], bW4[1], bFz[1], bRW[1], bRL[1], bRX[1], bRR[1], cSt[1], cH[1], cT0[1], cE[1], cS2[1], cT1[1], cT2[1], cT3[1], cW4[1], cFz[1], cRW[1], cRL[1], cRX[1], cRR[1], dSt[1], dH[1], dT0[1], dE[1], dS[1], dT1[1], dT2[1], dT3[1], dW4[1], dFz[1], dRW[1], dRL[1], dRX[1], dRR[1], ilOut[1], isOut[1]]
 
 // the higher timeframe's live / new setups, as the entry timeframe sees them

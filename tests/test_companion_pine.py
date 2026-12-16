@@ -248,7 +248,7 @@ def test_ote_runs_on_the_chart_timeframe_on_its_own_track():
     # stop never inside the zone; TP1 = the first swing back toward the 0, TP2 = the 0, TP3 = next unswept swing
     assert 'prot = dir == 1 ? math.min(low, l79) : math.max(high, l79)' in src and 'float t2 = B' in src
     # longs and shorts each get their own trade, drawing and record; the card shows the latest
-    assert 'f_trk(1, olSig, olStp, olA, olB2, olC3, olIfz, bL, cL, na)' in src and 'f_trk(-1, osSig, osStp, osA, osB2, osC3, osIfz, bS, cS, na)' in src
+    assert 'f_trk(1, olSig, olStp, olA, olB2, olC3, olIfz, bL, cL, na, na)' in src and 'f_trk(-1, osSig, osStp, osA, osB2, osC3, osIfz, bS, cS, na, na)' in src
     assert 'CARD_TOP_ROWS' not in src
     assert 'alertcondition(oteNew, "NOVA: new OTE setup"' in src
     # colours: IFVG / 10 AM black and green like Pedro's position tool; OTE light green and red
@@ -282,12 +282,12 @@ def test_ifvg_runs_on_the_chart_like_pedros_model():
     # inversion = a body close through it; then away, touch, reject
     assert 'if bar_index > aBar and (dir == 1 ? close > dT : close < dB)' in src
     assert 'awayD = math.min(ifvAway * (dT - dB), ifvAwayMx * nz(atr15, 1e9))' in src
-    assert 'rej = dir == 1 ? close >= dB and close > open : close <= dT and close < open' in src
-    assert 'if ifvOn and touch and rej and oteWin' in src and 'stp := ext - dir * (syminfo.mintick + ifvBuf * nz(atr15))' in src
+    assert 'ent := dir == 1 ? dT : dB' in src   # 2026-12-16: limit inside the gap on the tap, no rejection close
+    assert 'if ifvOn and touch and oteWin' in src and 'stp := (swOk ? armPv : (dir == 1 ? dB : dT)) - dir * syminfo.mintick' in src
     # TP1 = the first swing that pays at least rrMin x the risk
-    assert 'math.abs(v - close) >= rrMin * rk' in src
+    assert 'math.abs(v - ent) >= rrMin * rk' in src
     # drawn black and green, its own trades, counted in NOVA's record, shown in the setup row
-    assert 'f_trk(1, ilSig, ilStp, ilA, ilB2, ilC3, inOteL, bL, cL, ilBe)' in src and 'f_planLbl(f_nm(fIdx)' in src
+    assert 'f_trk(1, ilSig, ilStp, ilA, ilB2, ilC3, inOteL, bL, cL, ilBe, ilEnt)' in src and 'f_planLbl(f_nm(fIdx)' in src
     assert 'cName = cCode == 3 ? "OTE" : cCode == 2 ? "IFVG" : evName' in src
     assert 'alertcondition(ifNew, "NOVA: new IFVG setup"' in src
     # odds line plural fixed
@@ -403,7 +403,7 @@ def test_tp1_is_the_kill_zone_extreme():
     assert 'f_kzT(int dir, bool sig, float stp, float t1, float t2, float kx) =>' in src
     # 2026-12-16: superseded for IFVG by structure targets (BE / internal swing / session levels); kept for OTE
     assert '[osA, osB, osC] = f_kzT(-1, osSig, osStp, osT1, osT2, kzL)' in src
-    assert '= f_trk(-1, isSig, isStp, isA, isB2, isC3, inOteS, bS, cS, isBe)' in src
+    assert '= f_trk(-1, isSig, isStp, isA, isB2, isC3, inOteS, bS, cS, isBe, isEnt)' in src
     assert 'math.abs(kx - close) >= rrMin * math.abs(close - stp)' in src
     assert 'kT3 = array.from(hAT3, hBT3, hCT3, hDT3, lAT3, lBT3, lCT3, lDT3, evT3)' in src
     assert src.count('request.security(') == 7
@@ -625,10 +625,10 @@ def test_ifvg_targets_from_structure():
     src = companion_pine({'as_of': '2026-12-16', 'book': 'LIVE'})
     assert 'f_sessLv() =>' in src and 'array.from(pdHs, pdLs, asH, asL, loH, loL, amH, amL, pmHs, pmLs, moS)' in src
     assert 'var array<float> ivA = array.new<float>()' in src and 'ivA.push(p2)' in src
-    assert 'if na(t1) and math.abs(v - close) >= rrMin * rk' in src and 'be := ins.get(0)' in src
-    assert '[sig, stp, zT, zB, t1, t2, outKz, t3, be]' in src
+    assert 'if na(t1) and math.abs(v - ent) >= rrMin * rk' in src and 'be := ins.get(0)' in src
+    assert '[sig, stp, zT, zB, t1, t2, outKz, t3, be, ent]' in src
     assert 'ilB2 = na(ilT2) ? f_bey(cHs, 1, ilA) : ilT2' in src
-    assert 'f_trk(int dir, bool sig, float stp, float t1, float t2, float t3, bool ifz, bool blocked, bool cancel, float be) =>' in src
+    assert 'f_trk(int dir, bool sig, float stp, float t1, float t2, float t3, bool ifz, bool blocked, bool cancel, float be, float ent) =>' in src
     assert 'st := beOn ? 4 : 1' in src and 'S := E' in src
     assert '[ilA, ilB, ilC] = f_kzT(1, ilSig' not in src
 
@@ -637,3 +637,12 @@ def test_card_shows_break_even():
     """Pedro 2026-12-16 ("stop is at the high ??", card showed stop = entry, 0 pts): after the BE move the card says so."""
     src = companion_pine({'as_of': '2026-12-16', 'book': 'LIVE'})
     assert '"   stop at entry (BE)"' in src
+
+
+def test_ifvg_entry_inside_the_gap_stop_past_the_swing():
+    """Pedro 2026-12-16 (9:41 short): "stop should be right there and entry inside the ifvg"."""
+    src = companion_pine({'as_of': '2026-12-16', 'book': 'LIVE'})
+    assert 'touch = bar_index > armBar and (dir == 1 ? low <= dT : high >= dB)' in src
+    assert 'ent := dir == 1 ? dT : dB' in src
+    assert 'stp := (swOk ? armPv : (dir == 1 ? dB : dT)) - dir * syminfo.mintick' in src
+    assert 'E := e0' in src and 'if not na(ent) and (dir == 1 ? low <= S : high >= S)' in src
