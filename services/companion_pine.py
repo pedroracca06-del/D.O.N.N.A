@@ -1339,8 +1339,9 @@ if keyNow != fKey and not holdKey
         srcMs = f_srcMs(fIdx)
         x1 = kT.get(fIdx) + srcMs
         x2 = math.max(x1 + posLen * tfMs, time + 5 * tfMs)
-        fRb := box.new(x1, e, x2, sp, xloc = xloc.bar_time, border_color = ote ? color.new(#f23645, 40) : color.new(#000000, 0), border_width = ote ? 1 : 2, bgcolor = ote ? color.new(#f23645, 70) : color.new(#000000, 25))
-        fWb := box.new(x1, e, x2, tp, xloc = xloc.bar_time, border_color = ote ? color.new(#089981, 40) : color.new(#0e6b4f, 0), border_width = ote ? 1 : 2, bgcolor = ote ? color.new(#089981, 70) : color.new(#0e6b4f, 15))
+        // see-through grey / green so the candles under the setup stay visible (Pedro 2026-12-16: "i can hardly see my bullish candles")
+        fRb := box.new(x1, e, x2, sp, xloc = xloc.bar_time, border_color = ote ? color.new(#f23645, 40) : color.new(#787b86, 20), border_width = ote ? 1 : 2, bgcolor = ote ? color.new(#f23645, 70) : color.new(#787b86, 78))
+        fWb := box.new(x1, e, x2, tp, xloc = xloc.bar_time, border_color = ote ? color.new(#089981, 40) : color.new(#089981, 30), border_width = ote ? 1 : 2, bgcolor = ote ? color.new(#089981, 70) : color.new(#089981, 82))
         fTg := label.new(x1, d == 1 ? math.min(sp, e) : math.max(sp, e), f_planLbl(f_nm(fIdx), d, e, sp, tp, "  ·  " + f_tagOf(fIdx) + f_oteTag(fIdx) + (f_vs5(fIdx) ? "  ·  ⚠ against " + tagHi : "") + (kW4.get(fIdx) == 1 ? "  ·  with 4H" : kW4.get(fIdx) == -1 ? "  ·  against 4H" : "") + (fIdx == 8 and evSmt ? "  ·  SMT" : "") + (fIdx == 8 and evBrk ? "  ·  ⚠ " + brkName + " broke" : "")), xloc = xloc.bar_time, style = d == 1 ? label.style_label_up : label.style_label_down, color = color.new(d == 1 ? #089981 : #f23645, 0), textcolor = color.white, size = szSub)
         fTxt0 := label.get_text(fTg)
         nvB.push(fRb)
