@@ -631,3 +631,9 @@ def test_ifvg_targets_from_structure():
     assert 'f_trk(int dir, bool sig, float stp, float t1, float t2, float t3, bool ifz, bool blocked, bool cancel, float be) =>' in src
     assert 'st := beOn ? 4 : 1' in src and 'S := E' in src
     assert '[ilA, ilB, ilC] = f_kzT(1, ilSig' not in src
+
+
+def test_card_shows_break_even():
+    """Pedro 2026-12-16 ("stop is at the high ??", card showed stop = entry, 0 pts): after the BE move the card says so."""
+    src = companion_pine({'as_of': '2026-12-16', 'book': 'LIVE'})
+    assert '"   stop at entry (BE)"' in src

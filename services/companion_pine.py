@@ -1729,7 +1729,7 @@ if barstate.islast and showCard
         setCol = cSt == 1 ? cMuted : cSt >= 2 and cSt != 4 ? cGreen : cText
         table.cell(card, 0, 2, setTxt, text_color = setCol, text_size = szMain, text_halign = text.align_left)
         table.merge_cells(card, 0, 2, 3, 2)
-        planTxt = "entry " + f_fmt(cE) + "   stop " + f_fmt(cS) + " (" + f_pts(cE, cS) + ")   TP1 " + (na(cT1) ? "none clean" : f_fmt(cT1) + " (" + f_pts(cT1, cE) + ")") + (na(cRR) ? "" : "   " + str.tostring(cRR, "#.#") + "R") + "   $" + str.tostring(math.abs(cE - cS) * 2, "#") + " risk a micro"
+        planTxt = "entry " + f_fmt(cE) + (cS == cE ? "   stop at entry (BE)" : "   stop " + f_fmt(cS) + " (" + f_pts(cE, cS) + ")") + "   TP1 " + (na(cT1) ? "none clean" : f_fmt(cT1) + " (" + f_pts(cT1, cE) + ")") + (na(cRR) ? "" : "   " + str.tostring(cRR, "#.#") + "R") + (cS == cE ? "" : "   $" + str.tostring(math.abs(cE - cS) * 2, "#") + " risk a micro")
         table.cell(card, 0, 3, planTxt, text_color = cMuted, text_size = szSub, text_halign = text.align_left)
         table.merge_cells(card, 0, 3, 3, 3)
         if showOdds
