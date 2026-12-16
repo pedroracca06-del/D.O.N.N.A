@@ -1314,7 +1314,9 @@ showCtx   = input.bool(true, "Today's odds (from 7.5 years of MNQ history)", gro
 showCtxLv = input.bool(true, "... and an odds tag on each key level (PDH/PDL, Asia, London)", group = grpP)
 // Pedro 2026-12-16: his reminder, top center of the chart (a new input goes LAST so saved settings keep their place)
 showMotto = input.bool(true, "Daily reminder at the top of the chart", group = grpP)
-var table motto = table.new(position.top_center, 1, 2, bgcolor = color.new(cPanel, 0), border_width = 0, frame_color = color.new(#3a3a3a, 0), frame_width = 1)
+// same side as the NOVA card, other end: top center ran into the card (Pedro 2026-12-16 screenshot)
+mottoAt = cardPos == "Bottom right" ? position.top_right : cardPos == "Top left" ? position.bottom_left : cardPos == "Bottom left" ? position.top_left : position.bottom_right
+var table motto = table.new(mottoAt, 1, 2, bgcolor = color.new(cPanel, 0), border_width = 0, frame_color = color.new(#3a3a3a, 0), frame_width = 1)
 if barstate.islast and showMotto
     table.cell(motto, 0, 0, "PATIENCE  |  PERSEVERANCE  |  STRENGTH", text_color = cGold, text_size = szMain)
     table.cell(motto, 0, 1, "Slow progress is better than no progress", text_color = cAccent, text_size = szSub)

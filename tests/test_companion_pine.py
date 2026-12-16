@@ -118,7 +118,7 @@ def test_position_tool_setup_with_tp1_to_tp3():
     # setups only in the 08:00-11:30 window; only today's shows on the card
     assert 'inWin' not in src and 'engToday = evCode != 0 and (evDay == etDay or time - evT < 43200000)' in src
     # one card, bigger text by default, adjustable
-    assert src.count('table.new(') == 2 and 'var table motto = table.new(position.top_center' in src and 'input.string("Normal", "Text size"' in src
+    assert src.count('table.new(') == 2 and 'var table motto = table.new(mottoAt,' in src and 'position.top_center' not in src and 'input.string("Normal", "Text size"' in src
 
 
 def test_fvg_boxes_follow_nephew_sam_settings():
