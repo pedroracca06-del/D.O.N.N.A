@@ -1006,7 +1006,11 @@ f_ifvLeg(int dir) =>
             else if ifvOn and touch and oteWin
                 ent := close
                 swOk = not na(armPv) and (dir == 1 ? armPv < dB : armPv > dT)
-                stp := (swOk ? armPv : (dir == 1 ? dB : dT)) - dir * syminfo.mintick
+                // past the furthest of: that swing, the gap's far edge and the tapping candle's own wick (2026-12-17:
+                // a 1m short got a 2-pt stop because the tap candle closed at the top of the gap)
+                far0 = swOk ? armPv : (dir == 1 ? dB : dT)
+                far1 = dir == 1 ? math.min(far0, low) : math.max(far0, high)
+                stp := far1 - dir * syminfo.mintick
                 rk = math.abs(ent - stp)
                 for v in sw
                     if (dir == 1 ? v > ent : v < ent) and math.abs(v - ent) >= rrMin * rk and (na(t1) or (dir == 1 ? v < t1 : v > t1))
