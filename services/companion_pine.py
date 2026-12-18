@@ -1092,7 +1092,12 @@ f_ifvLeg(int dir) =>
                             t3 := v
                 zT := dT
                 zB := dB
-                sig := true
+                // Pedro 2026-12-18 ("not accurate": a 5m IFVG long with a 146-pt stop): the stop must be 3-60 pts, the
+                // same range the IFVG was tested with (H-030); a wider one is not a setup and uses this gap up
+                if rk >= 3 and rk <= 60
+                    sig := true
+                else
+                    A := na
             far := dir == 1 ? math.max(far, high) : math.min(far, low)
     if sig or outKz
         A := na

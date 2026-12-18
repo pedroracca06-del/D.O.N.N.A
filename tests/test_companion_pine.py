@@ -668,3 +668,9 @@ def test_ten_am_protected_stop_dol_target_and_open_limit():
     assert 'if na(dol) and math.abs(v - ePx) >= r1' in src and 'else if math.abs(dol - ePx) < 2 * r1' in src
     assert '"  ·  or limit at the 10:00 open " + f_fmt(o10c)' in src
     assert src.index('var float o10c = na') < src.index('or limit at the 10:00 open')
+
+
+def test_ifvg_stop_is_3_to_60_points():
+    """Pedro 2026-12-18: NOVA drew a 5m IFVG long with a 146-pt stop. Tested range (H-030) is 3-60 pts."""
+    src = companion_pine({'as_of': '2026-12-18', 'book': 'LIVE'})
+    assert 'if rk >= 3 and rk <= 60\n                    sig := true\n                else\n                    A := na' in src
