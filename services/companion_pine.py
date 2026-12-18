@@ -88,8 +88,8 @@ grpP = "NOVA card"
 showCard   = input.bool(true, "NOVA card", group = grpP)
 cardPos    = input.string("Top right", "Card position", options = ["Top right", "Bottom right", "Top left", "Bottom left"], group = grpP)
 htfLen     = input.int(3, "4H swing strength (bars each side)", minval = 2, maxval = 10, group = grpP)
-showOdds   = input.bool(true, "Your odds (from your journal)", group = grpP)
-showStats  = input.bool(true, "Your stats (Live + Eval, also in NOVA Pocket)", group = grpP)
+showOdds   = input.bool(false, "Your odds (from your journal)", group = grpP)
+showStats  = input.bool(false, "Your stats (Live + Eval, also in NOVA Pocket)", group = grpP)
 showStConf = input.bool(false, "Stats: top confluences", group = grpP)
 showStTgt  = input.bool(false, "Stats: targets reached", group = grpP)
 
@@ -429,6 +429,11 @@ f_engine() =>
     var float rbHiLv = na
     var bool tenL = false
     var bool tenS = false
+    var bool penL = false
+    var bool penS = false
+    var float penStL = na
+    var float penStS = na
+    float tenPx = na
     if newSess
         onH := high
         onL := low
@@ -456,6 +461,8 @@ f_engine() =>
         rbHiLv := na
         tenL := false
         tenS := false
+        penL := false
+        penS := false
     float rbStop = na
     bool tenUp = false
     bool tenDn = false
@@ -474,6 +481,18 @@ f_engine() =>
         for lv in array.from(pdH, aH, lH, onH, preH, r9H)
             if not na(lv) and high > lv and close < lv and high - math.max(open, close) >= math.max(body, 2.0)
                 rbHiLv := na(rbHiLv) ? lv : math.max(rbHiLv, lv)
+        // H-032 (Pedro 2026-12-18): when the market stop is over 60 pts, a limit at the 10:00 open (until 11:00) if the
+        // open to the stop is 4-60 pts -- 616 trades, +0.19R, positive in every period (market only: 558, +0.16R)
+        if penL and low <= o10 - syminfo.mintick
+            penL := false
+            tenUp := true
+            rbStop := penStL
+            tenPx := o10
+        if penS and not tenUp and high >= o10 + syminfo.mintick
+            penS := false
+            tenDn := true
+            rbStop := penStS
+            tenPx := o10
         if show10 and not na(o10) and nowM >= 600 and nowM <= 655
             if not tenL and close >= o10 + 1 and runL <= o10 - 5
                 tenL := true
@@ -482,6 +501,9 @@ f_engine() =>
                 if not na(rbLoLv) and rbLoLv < o10 and sd >= 4 and sd <= 60
                     tenUp := true
                     rbStop := pL
+                else if not na(rbLoLv) and rbLoLv < o10 and o10 - pL >= 4 and o10 - pL <= 60
+                    penL := true
+                    penStL := pL
             if not tenUp and not tenS and close <= o10 - 1 and runH >= o10 + 5
                 tenS := true
                 pH = (na(hlH) ? runH : hlH) + syminfo.mintick
@@ -489,6 +511,9 @@ f_engine() =>
                 if not na(rbHiLv) and rbHiLv > o10 and sd >= 4 and sd <= 60
                     tenDn := true
                     rbStop := pH
+                else if not na(rbHiLv) and rbHiLv > o10 and pH - o10 >= 4 and pH - o10 <= 60
+                    penS := true
+                    penStS := pH
     // the setup
     var int evCode = 0
     var int evDir = 0
@@ -510,6 +535,8 @@ f_engine() =>
     bool fresh = false
     bool tp1Bar = false
     float ePx = close
+    if not na(tenPx)
+        ePx := tenPx
     sCode = evCode
     sDir = evDir
     sStop = evStop
@@ -672,9 +699,11 @@ f_swDraw(int k, float lvl, float ext, int fromT) =>
     f_hisL(label.new(x2, lvl, nm + " swept", xloc = xloc.bar_time, style = label.style_label_left, color = color.new(sc, 15), textcolor = color.white, size = szSub))
     // hover (tap on iPad / phone): which level was taken, where and when (Pedro 2026-12-14)
     f_hisL(label.new(fromT, ext, "✕", xloc = xloc.bar_time, style = k % 2 == 0 ? label.style_label_down : label.style_label_up, color = color.new(#000000, 100), textcolor = sc, size = szSub, tooltip = nm + " swept  ·  " + f_fmt(lvl) + "  ·  " + str.format_time(fromT, "HH:mm", tz) + (k % 2 == 0 ? "\nprice went above it and closed back below" : "\nprice went below it and closed back above")))
+// Pedro 2026-12-18 (clutter): key levels only -- no tag / ✕ for 1H swing highs and lows (k 8 / 9)
 if newSweep and showSweep
-    f_swDraw(swIdx, swLvl, swExt, swFromT)
-    if sw2Idx >= 0
+    if swIdx != 8 and swIdx != 9
+        f_swDraw(swIdx, swLvl, swExt, swFromT)
+    if sw2Idx >= 0 and sw2Idx != 8 and sw2Idx != 9
         f_swDraw(sw2Idx, sw2Lvl, sw2Ext, sw2FromT)
 keySwept = newSweep
 
@@ -1608,6 +1637,35 @@ if fIdx >= 0 and not na(fRb) and keyNow == fKey
         box.set_bgcolor(fWb, color.new(#0e6b4f, mSt == 1 or mSt == 4 ? 75 : 45))
         fMk := 9
         fDone := true
+// Pedro 2026-12-18 (clutter): a finished setup is cleared when the next kill zone starts (Asia 20:00, London 02:00,
+// NY AM 09:30, NY PM 13:30), so an Asia setup is not still on the chart in New York
+kzHm = hour(time, tz) * 60 + minute(time, tz)
+if fDone and not showPast and not na(fRb) and (kzHm == 1200 or kzHm == 120 or kzHm == 570 or kzHm == 810)
+    for b in nvB
+        box.delete(b)
+    for l in nvL
+        label.delete(l)
+    for n in nvN
+        line.delete(n)
+    nvB.clear()
+    nvL.clear()
+    nvN.clear()
+    box.delete(fRb)
+    box.delete(fWb)
+    label.delete(fTg)
+    line.delete(fL2)
+    line.delete(fL3)
+    label.delete(fG1)
+    label.delete(fG2)
+    label.delete(fG3)
+    fRb := na
+    fWb := na
+    fTg := na
+    fL2 := na
+    fL3 := na
+    fG1 := na
+    fG2 := na
+    fG3 := na
 // the card: that one, or (nothing live) the most recent setup of any kind
 int cI = fI
 if cI < 0
@@ -1619,8 +1677,8 @@ if cI < 0
 // ---------- today's odds: base rates from 7.5 years of MNQ (Pedro 2026-12-14: "history repeating itself") ----------
 // Research H-CTX1 (NOVA-Work-Progress/research): every number held in 2019-22 and 2023-24 and was confirmed once on
 // 2025-26 (MNQ 1m, 1,802 days). Odds for context, not signals. Levels come from this chart's candles (5m or lower).
-showCtx   = input.bool(true, "Today's odds (from 7.5 years of MNQ history)", group = grpP)
-showCtxLv = input.bool(true, "... and an odds tag on each key level (PDH/PDL, Asia, London)", group = grpP)
+showCtx   = input.bool(false, "Today's odds (from 7.5 years of MNQ history)", group = grpP)
+showCtxLv = input.bool(false, "... and an odds tag on each key level (PDH/PDL, Asia, London)", group = grpP)
 // Pedro 2026-12-16: his reminder, top center of the chart (a new input goes LAST so saved settings keep their place)
 showMotto = input.bool(true, "Daily reminder at the top of the chart", group = grpP)
 // in the middle, at the other end from the NOVA card (top center ran into the card; Pedro 2026-12-16: "the 3 words in the middle")
@@ -1852,11 +1910,7 @@ if barstate.islast and showCard
         if sit != ""
             table.cell(card, 0, 5, sit, text_color = cAccent, text_size = szSub, text_halign = text.align_left)
             table.merge_cells(card, 0, 5, 3, 5)
-        if not na(cxNO) and cxTv.size() > 0
-            up = f_cxTgt(true)
-            dn = f_cxTgt(false)
-            table.cell(card, 0, 6, "From 9:30:  " + up + (up != "" and dn != "" ? "   ·   " : "") + dn, text_color = cMuted, text_size = szSub, text_halign = text.align_left)
-            table.merge_cells(card, 0, 6, 3, 6)
+        // (the "From 9:30" targets row was removed: Pedro 2026-12-18, clutter)
 __CARD_STATS__
 
     if barstate.islast and showCard
@@ -1864,9 +1918,8 @@ __CARD_STATS__
         // the honest long-run figure, not this chart's short history (Pedro 2026-12-15; research H-NV1: 34,000 setups,
         // May 2019 - Nov 2026, scored like this tracker, after $2.50 a round trip -- every year negative)
         // research H-027 (2019-08 .. 2026-11, 5m rules, costs in): the honest long-run numbers (Pedro 2026-12-16)
-        recTxt = "Tested 2019-26: 10 AM RB 42% win, +0.16R a trade (last 18 mo +0.09R)  ·  IFVG with 1H trend +0.13R  ·  heads-ups, not signals"
-        table.cell(card, 0, __CARD_ROWS__, recTxt, text_color = cGold, text_size = szSub, text_halign = text.align_left)
-        table.merge_cells(card, 0, __CARD_ROWS__, 3, __CARD_ROWS__)
+        // (the "Tested 2019-26" line was removed from the card: Pedro 2026-12-18, clutter; the numbers are in research
+        // H-027 / H-030 / H-031 / H-032)
         // a live setup that is not on screen (the trade there is still running after TP1): one gold line, so the
         // "any new setup" alert always has something to point at (2026-12-15 sweep H1)
         int wI = -1

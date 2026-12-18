@@ -213,7 +213,7 @@ def test_nova_keeps_its_own_record_of_every_setup():
     src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
     # Pedro 2026-12-11: stopped setups leave the chart but stay in NOVA's record on the card
     assert 'rL += 1' in src and 'rR -= 1.0' in src and 'rR += rr1' in src   # each tracker still scores itself
-    assert 'Tested 2019-26: 10 AM RB 42% win, +0.16R a trade' in src
+    assert 'Tested 2019-26:' not in src   # removed from the card (Pedro 2026-12-18, clutter)
     assert ' + 2, bgcolor' in src   # two extra card rows: NOVA's record and the OTE record
 
 
@@ -300,7 +300,7 @@ def test_chart_stays_clean_by_default():
     # ... "it's not about turning off Fvg ... it's us figuring out a solution to see better": gaps stay, lighter;
     # the card moves out of the newest candles (where setups print) and drops the stats block by default
     assert 'fvgDraw   = input.string("All (like Nephew Sam)"' in src and 'color.new(#089981, 88)' in src
-    assert 'cardPos    = input.string("Top right"' in src  # Pedro 2026-12-15: back to the top right and 'showStats  = input.bool(true' in src  # on since 2026-12-15 (Pedro: put the stats board on)
+    assert 'cardPos    = input.string("Top right"' in src  # Pedro 2026-12-15: back to the top right and 'showStats  = input.bool(false' in src  # off by default since 2026-12-18 (Pedro: clutter, 7 trades)
 
 
 def test_live_setup_labels_sit_at_the_entry_candle():
@@ -419,11 +419,11 @@ def test_after_a_setup_finishes_the_one_shown_stays_not_a_hidden_one():
 def test_todays_odds_from_the_history_research():
     # Pedro 2026-12-14: "history repeating" -> H-CTX1 base rates (MNQ 2019-2026) on the card, rows 5 and 6
     src = companion_pine({'as_of': '2026-12-14', 'book': 'PAPER'})
-    assert 'showCtx   = input.bool(true, "Today\'s odds (from 7.5 years of MNQ history)"' in src
+    assert 'showCtx   = input.bool(false, "Today\'s odds (from 7.5 years of MNQ history)"' in src
     assert 'by 4 PM 88%' in src and 'NY PM takes out the AM high' in src
     assert 'NY beyond London H " + f_fmt(cxLH) + " 78%' in src and 'NY beyond London L " + f_fmt(cxLL) + " 69%' in src
     assert 'by11 ? (b == 0 ? 79 : b == 1 ? 42 : b == 2 ? 20 : 1) : (b == 0 ? 84 : b == 1 ? 56 : b == 2 ? 35 : 7)' in src
-    assert 'if sit != ""' in src and '"From 9:30:  "' in src
+    assert 'if sit != ""' in src and '"From 9:30:  "' not in src
     # no PM-direction call: that one was a coin flip in the research
     assert 'PM goes the same way' not in src
     assert src.count('request.security(') == 8
@@ -432,9 +432,9 @@ def test_todays_odds_from_the_history_research():
 def test_stats_board_on_for_live_and_eval():
     # Pedro 2026-12-15: show his stats board (Live + Eval); NOVA's own line = the 7.5-year truth
     src = companion_pine({'as_of': '2026-12-15', 'book': 'LIVE_EVAL'})
-    assert 'showStats  = input.bool(true, "Your stats (Live + Eval' in src
+    assert 'showStats  = input.bool(false, "Your stats (Live + Eval' in src
     assert 'YOUR STATS (Live + Eval)' in src and 'as of 12-15' in src
-    assert 'heads-ups, not signals' in src
+    assert 'heads-ups, not signals' not in src   # the line left the card 2026-12-18
 
 
 def test_never_reads_a_timeframe_below_the_chart():
@@ -466,7 +466,7 @@ def test_each_chart_shows_only_its_own_timeframe():
 def test_odds_tags_on_each_key_level():
     # Pedro 2026-12-15: "what level would the chart most likely hit when" -> a tag on every key level
     src = companion_pine({'as_of': '2026-12-15', 'book': 'LIVE_EVAL'})
-    assert 'showCtxLv = input.bool(true, "... and an odds tag on each key level' in src
+    assert 'showCtxLv = input.bool(false, "... and an odds tag on each key level' in src
     assert 'var array<label> cxLb = array.new<label>()' in src and 'f_cxLbl(int j) =>' in src
     assert 'done = cxTh.get(j) or cxM >= 960 or cxM < 570' in src and 'label.set_text(lb, done ? "" : f_cxLbl(j))' in src
 
@@ -560,7 +560,7 @@ def test_daily_reminder_on_the_chart():
     src = companion_pine({'as_of': '2026-12-16', 'book': 'LIVE_EVAL'})
     assert '"PATIENCE  |  PERSEVERANCE  |  STRENGTH"' in src and '"Slow progress is better than no progress"' in src
     # the new input comes after every existing one, so Pedro's saved settings stay on the right inputs
-    assert src.index('showMotto = input.bool(true') > src.index('showCtxLv = input.bool(true')
+    assert src.index('showMotto = input.bool(true') > src.index('showCtxLv = input.bool(')
     assert src[src.index('showMotto = input.bool'):].count('= input.') == 2   # new inputs only ever go at the end
 
 
@@ -674,3 +674,19 @@ def test_ifvg_stop_is_3_to_60_points():
     """Pedro 2026-12-18: NOVA drew a 5m IFVG long with a 146-pt stop. Tested range (H-030) is 3-60 pts."""
     src = companion_pine({'as_of': '2026-12-18', 'book': 'LIVE'})
     assert 'if rk >= 3 and rk <= 60\n                    sig := true\n                else\n                    A := na' in src
+
+
+def test_clutter_cut_and_ten_am_limit_at_the_open():
+    """Pedro 2026-12-18: key-level sweep tags only, finished setups cleared at the next kill zone, odds / stats off by
+    default; 10 AM: a limit at the 10:00 open when the market stop is over 60 pts (H-032)."""
+    src = companion_pine({'as_of': '2026-12-18', 'book': 'LIVE_EVAL'})
+    assert 'if swIdx != 8 and swIdx != 9' in src and 'if sw2Idx >= 0 and sw2Idx != 8 and sw2Idx != 9' in src
+    assert 'if fDone and not showPast and not na(fRb) and (kzHm == 1200 or kzHm == 120 or kzHm == 570 or kzHm == 810)' in src
+    assert 'showOdds   = input.bool(false,' in src
+    assert 'else if not na(rbLoLv) and rbLoLv < o10 and o10 - pL >= 4 and o10 - pL <= 60' in src
+    assert 'else if not na(rbHiLv) and rbHiLv > o10 and pH - o10 >= 4 and pH - o10 <= 60' in src
+    assert 'if penL and low <= o10 - syminfo.mintick' in src and 'tenPx := o10' in src
+    assert 'if not na(tenPx)\n        ePx := tenPx' in src
+    # the limit fill is checked before a new signal on the same candle, and only until 11:00
+    assert src.index('if penL and low <= o10') < src.index('if show10 and not na(o10) and nowM >= 600')
+    assert src.index('if nowM >= 590 and nowM < 660') < src.index('if penL and low <= o10')
