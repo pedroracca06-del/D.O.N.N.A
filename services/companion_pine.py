@@ -136,6 +136,13 @@ if not na(htfSH)
 if not na(htfSL)
     lastSL4 := htfSL
 biasFlipped = htfB != nz(htfB[1]) and nz(htfB[1]) != 0
+// ---------- 1H trend (Pedro 2026-12-18: "we keep trading against the trend and hoping the market makes us right") ----------
+// Same structure read on the 1-hour chart (2-candle swings): an uptrend after a 1H close above the last 1H swing high
+// (a higher high, the last swing low holding as the higher low) until a 1H close below the last swing low. Only finished
+// 1H candles count. IFVG setups against it are not called at all: no box, no label, no alert ("hide completely").
+// No clear trend yet -> both ways. H-030 (2019-26): with the 1H trend +0.13R a trade on 1m entries, positive in every
+// period; against it -0.04R. The most consistent filter tested, not proven (n ~30 a year).
+[tTr, tSH, tSL] = request.security(syminfo.tickerid, "60", f_htf(2), lookahead = barmerge.lookahead_on)
 
 // ---------- kill zones: every setup (IFVG, 10 AM, OTE) is only called inside one ----------
 // Pedro 2026-12-16: the NY AM kill zone stays 09:30-11:00, but he only takes trades from 09:45 -- setups before 09:45
@@ -403,7 +410,11 @@ f_engine() =>
     // 10 AM RB (Pedro 2026-12-16; the same rules as the shadow bot, research H-025..H-027): from 09:50 price runs at
     // least 5 pts past the 10:00 open and sweeps a level beyond it with a 5m rejection-block candle (wick >= body and
     // >= 2 pts, closed back over the level); the first 5m close back across the open is the entry (by 10:55);
-    // stop 1 tick past the run (4-60 pts); TP1 2R, TP2 3R, TP3 the next level past 3R. One call a day per side.
+    // stop 1 tick past the PROTECTED low/high = the higher low (lower high) the 5m candles made after the run's
+    // extreme, or the extreme itself when the signal candle made it (Pedro 2026-12-18, H-031: +0.16R a trade over 558
+    // trades vs +0.17R / 469 with the stop past the sweep; positive in every period) (4-60 pts); TP1 2R (BE / partial),
+    // then the DOL = the first liquidity level at least 1R away (TP1 = the DOL when it is closer than 2R; 3R when there
+    // is none). The 10:00 open is shown as the limit alternative ("no one rule between lmt and market"). One a day.
     var float onH = na
     var float onL = na
     var float preH = na
@@ -412,6 +423,8 @@ f_engine() =>
     var float r9L = na
     var float runH = na
     var float runL = na
+    var float hlL = na
+    var float hlH = na
     var float rbLoLv = na
     var float rbHiLv = na
     var bool tenL = false
@@ -437,6 +450,8 @@ f_engine() =>
     if newDay
         runH := na
         runL := na
+        hlL := na
+        hlH := na
         rbLoLv := na
         rbHiLv := na
         tenL := false
@@ -445,8 +460,13 @@ f_engine() =>
     bool tenUp = false
     bool tenDn = false
     if nowM >= 590 and nowM < 660
+        newLo = na(runL) or low < runL
+        newHi = na(runH) or high > runH
         runH := math.max(nz(runH, high), high)
         runL := math.min(nz(runL, low), low)
+        // the protected low: lowest low AFTER the candle that made the run's low (reset when a new low is made)
+        hlL := newLo ? na : math.min(nz(hlL, low), low)
+        hlH := newHi ? na : math.max(nz(hlH, high), high)
         body = math.abs(close - open)
         for lv in array.from(pdL, aL, lL, onL, preL, r9L)
             if not na(lv) and low < lv and close > lv and math.min(open, close) - low >= math.max(body, 2.0)
@@ -457,16 +477,18 @@ f_engine() =>
         if show10 and not na(o10) and nowM >= 600 and nowM <= 655
             if not tenL and close >= o10 + 1 and runL <= o10 - 5
                 tenL := true
-                sd = close - (runL - syminfo.mintick)
+                pL = (na(hlL) ? runL : hlL) - syminfo.mintick
+                sd = close - pL
                 if not na(rbLoLv) and rbLoLv < o10 and sd >= 4 and sd <= 60
                     tenUp := true
-                    rbStop := runL - syminfo.mintick
+                    rbStop := pL
             if not tenUp and not tenS and close <= o10 - 1 and runH >= o10 + 5
                 tenS := true
-                sd = (runH + syminfo.mintick) - close
+                pH = (na(hlH) ? runH : hlH) + syminfo.mintick
+                sd = pH - close
                 if not na(rbHiLv) and rbHiLv > o10 and sd >= 4 and sd <= 60
                     tenDn := true
-                    rbStop := runH + syminfo.mintick
+                    rbStop := pH
     // the setup
     var int evCode = 0
     var int evDir = 0
@@ -554,13 +576,27 @@ f_engine() =>
             evT2 := tg.size() > 1 ? tg.get(1) : na
             evT3 := tg.size() > 2 ? tg.get(2) : na
             if evCode == 1
+                // TP1 2R (BE / partial), final target the DOL (Pedro 2026-12-18: "the tp is still the dol")
                 r1 = math.abs(ePx - evStop)
-                evT1 := ePx + evDir * 2 * r1
-                evT2 := ePx + evDir * 3 * r1
-                evT3 := na
+                float dol = na
+                float dol2 = na
                 for v in tg
-                    if na(evT3) and (evDir == 1 ? v > evT2 : v < evT2)
-                        evT3 := v
+                    if na(dol) and math.abs(v - ePx) >= r1
+                        dol := v
+                    else if not na(dol) and na(dol2) and math.abs(v - dol) >= 1
+                        dol2 := v
+                if na(dol)
+                    evT1 := ePx + evDir * 2 * r1
+                    evT2 := ePx + evDir * 3 * r1
+                    evT3 := na
+                else if math.abs(dol - ePx) < 2 * r1
+                    evT1 := dol
+                    evT2 := dol
+                    evT3 := dol
+                else
+                    evT1 := ePx + evDir * 2 * r1
+                    evT2 := dol
+                    evT3 := na(dol2) ? dol : dol2
     else if evState == 0 and not na(evEntry)
         if evDir == 1 ? low <= evStop : high >= evStop
             evState := 1
@@ -608,6 +644,10 @@ evRR = riskPts > 0 and not na(evT1) ? math.abs(evT1 - evEntry) / riskPts : na
 engMs = timeframe.in_seconds(engEff) * 1000
 // entry time: the open after the setup candle closed
 entT = na(evT) ? na : evT + engMs
+// the 10:00 open on this chart (the limit alternative for the 10 AM RB)
+var float o10c = na
+if hour(time, tz) == 10 and minute(time, tz) == 0
+    o10c := open
 
 // ---------- liquidity sweeps (from the engine, so every timeframe shows the same ones) ----------
 f_swName(int k) => k == 0 ? "PDH" : k == 1 ? "PDL" : k == 2 ? "Asia high" : k == 3 ? "Asia low" : k == 4 ? "London high" : k == 5 ? "London low" : k == 6 ? "NY PM high" : k == 7 ? "NY PM low" : k == 8 ? "1H high" : k == 9 ? "1H low" : "Midnight open"
@@ -1283,10 +1323,10 @@ f_core(bool bL, bool bS, bool cL, bool cS) =>
     isB2 = na(isT2) ? f_bey(cLs, -1, isA) : isT2
     ilC3 = na(ilT3) ? f_bey(cHs, 1, ilB2) : ilT3
     isC3 = na(isT3) ? f_bey(cLs, -1, isB2) : isT3
-    [aSt, aH, aT0, aE, aS, aT1, aT2, aT3, aW4, aFz, aRW, aRL, aRX, aRR] = f_trk(1, olSig, olStp, olA, olB2, olC3, olIfz, bL, cL, na, na)
-    [bSt, bH, bT0, bE, bS2, bT1, bT2, bT3, bW4, bFz, bRW, bRL, bRX, bRR] = f_trk(-1, osSig, osStp, osA, osB2, osC3, osIfz, bS, cS, na, na)
-    [cSt, cH, cT0, cE, cS2, cT1, cT2, cT3, cW4, cFz, cRW, cRL, cRX, cRR] = f_trk(1, ilSig, ilStp, ilA, ilB2, ilC3, inOteL, bL, cL, ilBe, ilEnt)
-    [dSt, dH, dT0, dE, dS, dT1, dT2, dT3, dW4, dFz, dRW, dRL, dRX, dRR] = f_trk(-1, isSig, isStp, isA, isB2, isC3, inOteS, bS, cS, isBe, isEnt)
+    [aSt, aH, aT0, aE, aS, aT1, aT2, aT3, aW4, aFz, aRW, aRL, aRX, aRR] = f_trk(1, olSig, olStp, olA, olB2, olC3, olIfz, bL or tTr == -1, cL, na, na)
+    [bSt, bH, bT0, bE, bS2, bT1, bT2, bT3, bW4, bFz, bRW, bRL, bRX, bRR] = f_trk(-1, osSig, osStp, osA, osB2, osC3, osIfz, bS or tTr == 1, cS, na, na)
+    [cSt, cH, cT0, cE, cS2, cT1, cT2, cT3, cW4, cFz, cRW, cRL, cRX, cRR] = f_trk(1, ilSig, ilStp, ilA, ilB2, ilC3, inOteL, bL or tTr == -1, cL, ilBe, ilEnt)
+    [dSt, dH, dT0, dE, dS, dT1, dT2, dT3, dW4, dFz, dRW, dRL, dRX, dRR] = f_trk(-1, isSig, isStp, isA, isB2, isC3, inOteS, bS or tTr == 1, cS, isBe, isEnt)
     [aSt[1], aH[1], aT0[1], aE[1], aS[1], aT1[1], aT2[1], aT3[1], aW4[1], aFz[1], aRW[1], aRL[1], aRX[1], aRR[1], bSt[1], bH[1], bT0[1], bE[1], bS2[1], bT1[1], bT2[1], bT3[1], bW4[1], bFz[1], bRW[1], bRL[1], bRX[1], bRR[1], cSt[1], cH[1], cT0[1], cE[1], cS2[1], cT1[1], cT2[1], cT3[1], cW4[1], cFz[1], cRW[1], cRL[1], cRX[1], cRR[1], dSt[1], dH[1], dT0[1], dE[1], dS[1], dT1[1], dT2[1], dT3[1], dW4[1], dFz[1], dRW[1], dRL[1], dRX[1], dRR[1], ilOut[1], isOut[1]]
 
 // the higher timeframe's live / new setups, as the entry timeframe sees them
@@ -1483,7 +1523,7 @@ if keyNow != fKey and not holdKey
         // see-through grey / green so the candles under the setup stay visible (Pedro 2026-12-16: "i can hardly see my bullish candles")
         fRb := box.new(x1, e, x2, sp, xloc = xloc.bar_time, border_color = ote ? color.new(#f23645, 40) : color.new(#787b86, 20), border_width = ote ? 1 : 2, bgcolor = ote ? color.new(#f23645, 70) : color.new(#787b86, 78))
         fWb := box.new(x1, e, x2, tp, xloc = xloc.bar_time, border_color = ote ? color.new(#089981, 40) : color.new(#089981, 30), border_width = ote ? 1 : 2, bgcolor = ote ? color.new(#089981, 70) : color.new(#089981, 82))
-        fTg := label.new(x1, d == 1 ? math.min(sp, e) : math.max(sp, e), f_planLbl(f_nm(fIdx), d, e, sp, tp, "  ·  " + f_tagOf(fIdx) + f_oteTag(fIdx) + (f_vs5(fIdx) ? "  ·  ⚠ against " + tagHi : "") + (kW4.get(fIdx) == 1 ? "  ·  with 4H" : kW4.get(fIdx) == -1 ? "  ·  against 4H" : "") + (fIdx == 8 and evSmt ? "  ·  SMT" : "") + (fIdx == 8 and evBrk ? "  ·  ⚠ " + brkName + " broke" : "")), xloc = xloc.bar_time, style = d == 1 ? label.style_label_up : label.style_label_down, color = color.new(d == 1 ? #089981 : #f23645, 0), textcolor = color.white, size = szSub)
+        fTg := label.new(x1, d == 1 ? math.min(sp, e) : math.max(sp, e), f_planLbl(f_nm(fIdx), d, e, sp, tp, "  ·  " + f_tagOf(fIdx) + f_oteTag(fIdx) + (f_vs5(fIdx) ? "  ·  ⚠ against " + tagHi : "") + (kW4.get(fIdx) == 1 ? "  ·  with 4H" : kW4.get(fIdx) == -1 ? "  ·  against 4H" : "") + (fIdx == 8 and not na(o10c) ? "  ·  or limit at the 10:00 open " + f_fmt(o10c) : "") + (fIdx == 8 and evSmt ? "  ·  SMT" : "") + (fIdx == 8 and evBrk ? "  ·  ⚠ " + brkName + " broke" : "")), xloc = xloc.bar_time, style = d == 1 ? label.style_label_up : label.style_label_down, color = color.new(d == 1 ? #089981 : #f23645, 0), textcolor = color.white, size = szSub)
         fTxt0 := label.get_text(fTg)
         nvB.push(fRb)
         nvB.push(fWb)
@@ -1726,7 +1766,8 @@ if barstate.islast and showCard
     flipTxt = htfB == 1 and not na(lastSL4) ? "flips below " + f_fmt(lastSL4) : htfB == -1 and not na(lastSH4) ? "flips above " + f_fmt(lastSH4) : ""
     table.cell(card, 0, 0, "NOVA", text_color = cAccent, text_size = szMain, text_halign = text.align_left)
     // compact (Pedro 2026-12-16: "dashboard lowk too big and spacious"): the flip level sits on the header row
-    table.cell(card, 1, 0, biasTxt + (flipTxt == "" ? "" : "   " + flipTxt), text_color = htfB == 1 ? cGreen : htfB == -1 ? cRed : cMuted, text_size = szMain, text_halign = text.align_right)
+    dTxt = tTr == 1 ? "1H UP ▲  ·  " : tTr == -1 ? "1H DOWN ▼  ·  " : "1H no trend  ·  "
+    table.cell(card, 1, 0, dTxt + biasTxt + (flipTxt == "" ? "" : "   " + flipTxt), text_color = htfB == 1 ? cGreen : htfB == -1 ? cRed : cMuted, text_size = szMain, text_halign = text.align_right)
     table.merge_cells(card, 1, 0, 3, 0)
     // the setup row: the latest of NOVA's 10 AM (engine) and the IFVG on this chart
     engToday = evCode != 0 and (evDay == etDay or time - evT < 43200000)
@@ -1818,7 +1859,7 @@ __CARD_STATS__
         // the honest long-run figure, not this chart's short history (Pedro 2026-12-15; research H-NV1: 34,000 setups,
         // May 2019 - Nov 2026, scored like this tracker, after $2.50 a round trip -- every year negative)
         // research H-027 (2019-08 .. 2026-11, 5m rules, costs in): the honest long-run numbers (Pedro 2026-12-16)
-        recTxt = "Tested 2019-26: 10 AM RB 45% win, +0.17R a trade (last 18 mo +0.05R)  ·  IFVG ~0R  ·  heads-ups, not signals"
+        recTxt = "Tested 2019-26: 10 AM RB 42% win, +0.16R a trade (last 18 mo +0.09R)  ·  IFVG with 1H trend +0.13R  ·  heads-ups, not signals"
         table.cell(card, 0, __CARD_ROWS__, recTxt, text_color = cGold, text_size = szSub, text_halign = text.align_left)
         table.merge_cells(card, 0, __CARD_ROWS__, 3, __CARD_ROWS__)
         // a live setup that is not on screen (the trade there is still running after TP1): one gold line, so the

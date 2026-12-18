@@ -70,7 +70,7 @@ def test_indicator_is_display_only_and_has_every_part():
         assert banned not in src
     # two security calls, both non-repainting: the 4H structure and the setup engine
     # 4H bias, the engine, the SMT pair inside the engine, and the 15m ATR for the OTE chop filter
-    assert src.count('request.security(') == 7
+    assert src.count('request.security(') == 8
     assert '"240", f_htf(htfLen), lookahead = barmerge.lookahead_on' in src
     assert 'engEff, f_engine(), lookahead = barmerge.lookahead_on' in src and '[swId[1], swIdx[1]' in src
     for part in ('o10', 'IFVG', 'swept', '4H BULLISH', 'var table card', 'alertcondition('):
@@ -213,7 +213,7 @@ def test_nova_keeps_its_own_record_of_every_setup():
     src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
     # Pedro 2026-12-11: stopped setups leave the chart but stay in NOVA's record on the card
     assert 'rL += 1' in src and 'rR -= 1.0' in src and 'rR += rr1' in src   # each tracker still scores itself
-    assert 'Tested 2019-26: 10 AM RB 45% win, +0.17R a trade' in src
+    assert 'Tested 2019-26: 10 AM RB 42% win, +0.16R a trade' in src
     assert ' + 2, bgcolor' in src   # two extra card rows: NOVA's record and the OTE record
 
 
@@ -248,7 +248,7 @@ def test_ote_runs_on_the_chart_timeframe_on_its_own_track():
     # stop never inside the zone; TP1 = the first swing back toward the 0, TP2 = the 0, TP3 = next unswept swing
     assert 'prot = dir == 1 ? math.min(low, l79) : math.max(high, l79)' in src and 'float t2 = B' in src
     # longs and shorts each get their own trade, drawing and record; the card shows the latest
-    assert 'f_trk(1, olSig, olStp, olA, olB2, olC3, olIfz, bL, cL, na, na)' in src and 'f_trk(-1, osSig, osStp, osA, osB2, osC3, osIfz, bS, cS, na, na)' in src
+    assert 'f_trk(1, olSig, olStp, olA, olB2, olC3, olIfz, bL or tTr == -1, cL, na, na)' in src and 'f_trk(-1, osSig, osStp, osA, osB2, osC3, osIfz, bS or tTr == 1, cS, na, na)' in src
     assert 'CARD_TOP_ROWS' not in src
     assert 'alertcondition(oteNew, "NOVA: new OTE setup"' in src
     # colours: IFVG / 10 AM black and green like Pedro's position tool; OTE light green and red
@@ -287,7 +287,7 @@ def test_ifvg_runs_on_the_chart_like_pedros_model():
     # TP1 = the first swing that pays at least rrMin x the risk
     assert 'math.abs(v - ent) >= rrMin * rk' in src
     # drawn black and green, its own trades, counted in NOVA's record, shown in the setup row
-    assert 'f_trk(1, ilSig, ilStp, ilA, ilB2, ilC3, inOteL, bL, cL, ilBe, ilEnt)' in src and 'f_planLbl(f_nm(fIdx)' in src
+    assert 'f_trk(1, ilSig, ilStp, ilA, ilB2, ilC3, inOteL, bL or tTr == -1, cL, ilBe, ilEnt)' in src and 'f_planLbl(f_nm(fIdx)' in src
     assert 'cName = cCode == 3 ? "OTE" : cCode == 2 ? "IFVG" : evName' in src
     assert 'alertcondition(ifNew, "NOVA: new IFVG setup"' in src
     # odds line plural fixed
@@ -383,7 +383,7 @@ def test_tp1_tp2_tp3_marks_are_back():
     assert 't2 = kT2.get(fIdx)' in src and 't3 = kT3.get(fIdx)' in src
     assert '"TP1 " + f_fmt(tp)' in src and '"TP2 " + f_fmt(t2)' in src and '"TP3 " + f_fmt(t3)' in src
     assert 'line.delete(fL2)' in src and 'label.delete(fG3)' in src
-    assert src.count('request.security(') == 7
+    assert src.count('request.security(') == 8
 
 
 def test_setup_on_screen_stays_until_its_stop_or_tp1():
@@ -403,10 +403,10 @@ def test_tp1_is_the_kill_zone_extreme():
     assert 'f_kzT(int dir, bool sig, float stp, float t1, float t2, float kx) =>' in src
     # 2026-12-16: superseded for IFVG by structure targets (BE / internal swing / session levels); kept for OTE
     assert '[osA, osB, osC] = f_kzT(-1, osSig, osStp, osT1, osT2, kzL)' in src
-    assert '= f_trk(-1, isSig, isStp, isA, isB2, isC3, inOteS, bS, cS, isBe, isEnt)' in src
+    assert '= f_trk(-1, isSig, isStp, isA, isB2, isC3, inOteS, bS or tTr == 1, cS, isBe, isEnt)' in src
     assert 'math.abs(kx - close) >= rrMin * math.abs(close - stp)' in src
     assert 'kT3 = array.from(hAT3, hBT3, hCT3, hDT3, lAT3, lBT3, lCT3, lDT3, evT3)' in src
-    assert src.count('request.security(') == 7
+    assert src.count('request.security(') == 8
 
 
 def test_after_a_setup_finishes_the_one_shown_stays_not_a_hidden_one():
@@ -426,7 +426,7 @@ def test_todays_odds_from_the_history_research():
     assert 'if sit != ""' in src and '"From 9:30:  "' in src
     # no PM-direction call: that one was a coin flip in the research
     assert 'PM goes the same way' not in src
-    assert src.count('request.security(') == 7
+    assert src.count('request.security(') == 8
 
 
 def test_stats_board_on_for_live_and_eval():
@@ -578,7 +578,7 @@ def test_card_is_compact():
     """Pedro 2026-12-16: "our dashboard lowk too big and spacious" -- no row only for the flip level, no "need 10" or
     "nothing yet" filler rows; the daily reminder sits in the middle, away from the card."""
     src = companion_pine({'as_of': '2026-12-16', 'book': 'LIVE'})
-    assert 'biasTxt + (flipTxt == "" ? "" : "   " + flipTxt)' in src
+    assert 'dTxt + biasTxt + (flipTxt == "" ? "" : "   " + flipTxt)' in src
     assert 'table.cell(card, 0, 1,' not in src
     assert 'need 10 of your trades' not in src and 'nothing from the 7.5-year playbook' not in src
     assert 'if oddsTxt != ""' in src
@@ -609,7 +609,7 @@ def test_strategy_changes_2026_12_16():
     assert 'math.min(open, close) - low >= math.max(body, 2.0)' in src
     assert 'if not tenL and close >= o10 + 1 and runL <= o10 - 5' in src
     assert 'rbLoLv < o10 and sd >= 4 and sd <= 60' in src
-    assert 'evT1 := ePx + evDir * 2 * r1' in src and 'evT2 := ePx + evDir * 3 * r1' in src
+    assert 'evT1 := ePx + evDir * 2 * r1' in src and 'evT2 := dol' in src
     # OTE is a filter: no OTE setups, an "in OTE" tag on IFVG
     assert 'oteAsSetup = false' in src and 'if oteOn and oteAsSetup and iz' in src
     assert 'in OTE ✓' in src and 'f_oteTag(fIdx)' in src and 'f_oteTag(i) + " · entry "' in src
@@ -646,3 +646,25 @@ def test_ifvg_entry_inside_the_gap_stop_past_the_swing():
     assert 'ent := close' in src and 'failed = dir == 1 ? close < dB : close > dT' in src
     assert 'far1 = dir == 1 ? math.min(far0, low) : math.max(far0, high)' in src and 'stp := far1 - dir * syminfo.mintick' in src
     assert 'E := e0' in src and 'if not na(ent) and ent != close and (dir == 1 ? low <= S : high >= S)' in src
+
+
+def test_ifvg_only_with_the_1h_trend():
+    """Pedro 2026-12-18: NOVA kept calling IFVG shorts in a clear uptrend. Against a clear 1H trend -> not called (H-030)."""
+    src = companion_pine({'as_of': '2026-12-18', 'book': 'LIVE'})
+    assert '[tTr, tSH, tSL] = request.security(syminfo.tickerid, "60", f_htf(2), lookahead = barmerge.lookahead_on)' in src
+    assert 'inOteL, bL or tTr == -1, cL, ilBe, ilEnt)' in src and 'inOteS, bS or tTr == 1, cS, isBe, isEnt)' in src
+    assert 'olIfz, bL or tTr == -1, cL, na, na)' in src and 'osIfz, bS or tTr == 1, cS, na, na)' in src
+    assert '"1H UP ▲  ·  "' in src and '"1H DOWN ▼  ·  "' in src
+    # declared before f_core reads it
+    assert src.index('[tTr, tSH, tSL]') < src.index('f_core(bool bL')
+
+
+def test_ten_am_protected_stop_dol_target_and_open_limit():
+    """Pedro 2026-12-18 (H-031): stop past the protected higher low, TP1 2R then the DOL, the 10:00 open as the limit."""
+    src = companion_pine({'as_of': '2026-12-18', 'book': 'LIVE'})
+    assert 'hlL := newLo ? na : math.min(nz(hlL, low), low)' in src and 'pL = (na(hlL) ? runL : hlL) - syminfo.mintick' in src
+    assert 'pH = (na(hlH) ? runH : hlH) + syminfo.mintick' in src and 'rbStop := pL' in src and 'rbStop := pH' in src
+    assert 'runL - syminfo.mintick' not in src
+    assert 'if na(dol) and math.abs(v - ePx) >= r1' in src and 'else if math.abs(dol - ePx) < 2 * r1' in src
+    assert '"  ·  or limit at the 10:00 open " + f_fmt(o10c)' in src
+    assert src.index('var float o10c = na') < src.index('or limit at the 10:00 open')

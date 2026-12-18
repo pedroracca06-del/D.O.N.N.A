@@ -115,6 +115,13 @@ async def companion_tv_alerts():
     return {'alerts': tv_alerts.list_alerts()}
 
 
+@router.get('/companion/guard')
+async def companion_guard():
+    """Pedro's trade-rule notes (services/trade_guard.py), newest first, for the Today banner."""
+    from services import trade_guard
+    return {'notes': trade_guard.notes()}
+
+
 # ── dashboard (no token) ──────────────────────────────────────────────────
 
 @router.get('/companion/status')

@@ -874,6 +874,8 @@ _ACTIVE_FETCH_TARGETS = (
     '/companion/status', '/journal/trade/update',
     # the setup-alert banner on Today (ui/tv_alert_banner.py, 2026-12-15): read-only list of TradingView alerts
     '/companion/tv-alerts',
+    # the trade-rules banner on Today (ui/trade_guard_banner.py, 2026-12-18): read-only notes after a closed trade
+    '/companion/guard',
     # Journal "Import trades" (2026-12-10, ui/trade_import_assets.py): the
     # read-only CSV preview that already existed in main.py, and the new
     # POST /journal/import/commit (ui/import_api.py) that saves the previewed

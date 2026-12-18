@@ -240,10 +240,13 @@ async def companion_fills(request: Request, x_nova_companion_token: str | None =
         trade['source'] = 'auto:tradingview-' + broker
         trade['import_id'] = batch
         added.append(trade)
+    guard = None
     if added:
         main.save_journal(list(existing) + added)
+        from services import trade_guard   # Pedro's trade rules -> phone + Today banner (notifications only)
+        guard = trade_guard.on_trades_logged(list(existing) + added, added)
     return {
-        'status': 'ok', 'book': book, 'added': len(added), 'skipped_duplicates': skipped,
+        'guard': guard, 'status': 'ok', 'book': book, 'added': len(added), 'skipped_duplicates': skipped,
         'open_positions': [{'contract': p['contract'], 'qty': p['qty']} for p in still_open],
         'rejected': rejected,
         'trades': [{**{k: t.get(k) for k in ('trade_date', 'ticker', 'direction', 'entry_time', 'exit_time',
