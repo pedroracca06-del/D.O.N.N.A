@@ -434,6 +434,16 @@ f_engine() =>
     var float penStL = na
     var float penStS = na
     float tenPx = na
+    // the day's high / low since 18:00: a target at or beyond it is unswept liquidity (Pedro 2026-12-18: "nova was
+    // targetting a high already swept")
+    var float dHi = na
+    var float dLo = na
+    if newSess
+        dHi := high
+        dLo := low
+    else
+        dHi := math.max(nz(dHi, high), high)
+        dLo := math.min(nz(dLo, low), low)
     if newSess
         onH := high
         onL := low
@@ -518,6 +528,51 @@ f_engine() =>
                 else if not na(rbHiLv) and rbHiLv > o10 and tTr != 1 and pH - o10 >= 4 and pH - o10 <= 60
                     penS := true
                     penStS := pH
+    // ---------- RB setups (Pedro 2026-12-18: "have nova get the rb set ups and the rb itself") ----------
+    // A 5m rejection block inside a kill zone: the candle trades through a key level (previous day, Asia, London,
+    // yesterday's NY PM H/L or the midnight open, either side) and closes back, the rejecting wick at least its body and
+    // 2 pts, not against the 1H trend. Entry: a limit at the RB's body (its open / close edge) when price comes back
+    // within 6 candles; stop 1 tick past the wick (3-60 pts); TP1 2R, then the DOL. Outside 09:50-11:00, where the
+    // 10 AM RB already uses the RB.
+    var float rbE = na
+    var float rbS = na
+    var int rbD = 0
+    var int rbBar = na
+    bool rbGo = false
+    float rbFillS = na
+    int rbFillD = 0
+    if newDay
+        rbE := na
+    if not na(rbE) and bar_index > rbBar
+        if rbD == 1 ? low <= rbS : high >= rbS
+            rbE := na
+        else if rbD == 1 ? low <= rbE : high >= rbE
+            rbGo := true
+            rbFillS := rbS
+            rbFillD := rbD
+            tenPx := rbE
+            rbE := na
+        else if bar_index - rbBar >= 6 or not f_inKz()
+            rbE := na
+    if f_inKz() and not (nowM >= 590 and nowM < 660) and na(rbE) and not rbGo
+        rbBody = math.abs(close - open)
+        bool rbBull = false
+        bool rbBear = false
+        for lv in array.from(pdL, aL, lL, pmL, mo, pdH, aH, lH, pmH)
+            if not na(lv) and low < lv and close > lv and math.min(open, close) - low >= math.max(rbBody, 2.0)
+                rbBull := true
+            if not na(lv) and high > lv and close < lv and high - math.max(open, close) >= math.max(rbBody, 2.0)
+                rbBear := true
+        if rbBull and not rbBear and tTr != -1 and math.min(open, close) - (low - syminfo.mintick) <= 60 and math.min(open, close) - (low - syminfo.mintick) >= 3
+            rbE := math.min(open, close)
+            rbS := low - syminfo.mintick
+            rbD := 1
+            rbBar := bar_index
+        else if rbBear and not rbBull and tTr != 1 and (high + syminfo.mintick) - math.max(open, close) <= 60 and (high + syminfo.mintick) - math.max(open, close) >= 3
+            rbE := math.max(open, close)
+            rbS := high + syminfo.mintick
+            rbD := -1
+            rbBar := bar_index
     // the setup
     var int evCode = 0
     var int evDir = 0
@@ -556,6 +611,13 @@ f_engine() =>
         evZTop := na
         evZBot := na
         fresh := true
+    else if rbGo and canNew
+        evCode := 4
+        evDir := rbFillD
+        evStop := rbFillS
+        evZTop := na
+        evZBot := na
+        fresh := true
     if fresh
         pool = array.from(pdH, pdL, aH, aL, lH, lL, pmH, pmL, sw1H, sw1L, mo)
         for v in swHs
@@ -574,7 +636,7 @@ f_engine() =>
         minGap = math.abs(ePx - evStop) * 0.5
         for v in pool
             // targets must be past the entry, and at least half the risk away (a TP inside 0.5R is noise)
-            if not na(v) and (evDir == 1 ? v > ePx : v < ePx) and math.abs(v - ePx) >= minGap
+            if not na(v) and (evDir == 1 ? v > ePx : v < ePx) and math.abs(v - ePx) >= minGap and ((evCode != 1 and evCode != 4) or (evDir == 1 ? v >= dHi : v <= dLo))
                 dup = false
                 for w in tg
                     if math.abs(w - v) < 1
@@ -584,7 +646,7 @@ f_engine() =>
         tg.sort(evDir == 1 ? order.ascending : order.descending)
         // Pedro 2026-12-11: no setup whose TP1 pays less than rrMin x the risk (default 1:1)
         // (the 10 AM RB uses fixed 2R / 3R targets, so it is never skipped for want of a level)
-        if evCode != 1 and (tg.size() == 0 or math.abs(tg.get(0) - ePx) < rrMin * math.abs(ePx - evStop))
+        if evCode != 1 and evCode != 4 and (tg.size() == 0 or math.abs(tg.get(0) - ePx) < rrMin * math.abs(ePx - evStop))
             evCode := sCode
             evDir := sDir
             evStop := sStop
@@ -606,15 +668,20 @@ f_engine() =>
             evT1 := tg.size() > 0 ? tg.get(0) : na
             evT2 := tg.size() > 1 ? tg.get(1) : na
             evT3 := tg.size() > 2 ? tg.get(2) : na
-            if evCode == 1
+            if evCode == 1 or evCode == 4
                 // TP1 2R (BE / partial), final target the DOL (Pedro 2026-12-18: "the tp is still the dol")
                 r1 = math.abs(ePx - evStop)
                 float dol = na
                 float dol2 = na
+                // Pedro 2026-12-18 ("DOL here is the NY AM high"): the 10 AM's draw is the other side of the morning --
+                // the NY AM high (09:30 to now) for a long, the NY AM low for a short -- when it is at least 1R away
+                amX = evDir == 1 ? math.max(nz(r9H, high), nz(runH, high)) : math.min(nz(r9L, low), nz(runL, low))
+                if evCode == 1 and (evDir == 1 ? amX > ePx : amX < ePx) and math.abs(amX - ePx) >= r1
+                    dol := amX
                 for v in tg
                     if na(dol) and math.abs(v - ePx) >= r1
                         dol := v
-                    else if not na(dol) and na(dol2) and math.abs(v - dol) >= 1
+                    else if not na(dol) and na(dol2) and (evDir == 1 ? v > dol + 1 : v < dol - 1)
                         dol2 := v
                 if na(dol)
                     evT1 := ePx + evDir * 2 * r1
@@ -660,7 +727,7 @@ f_engine() =>
             evEndT := time
     [swId[1], swIdx[1], swLvl[1], swExt[1], swFromT[1], swT[1], sw2Idx[1], sw2Lvl[1], sw2Ext[1], sw2FromT[1], evCode[1], evDir[1], evT[1], evEntry[1], evStop[1], evT1[1], evT2[1], evT3[1], evZTop[1], evZBot[1], evState[1], evHits[1], evEndT[1], evSwept[1], evBrk[1], evBrkIdx[1], evSmt[1]]
 [swId, swIdx, swLvl, swExt, swFromT, swT, sw2Idx, sw2Lvl, sw2Ext, sw2FromT, evCode, evDir, evT, evEntry, evStop, evT1, evT2, evT3, evZTop, evZBot, evState, evHits, evEndT, evSwept, evBrk, evBrkIdx, evSmt] = request.security(syminfo.tickerid, engEff, f_engine(), lookahead = barmerge.lookahead_on)
-evName = evCode == 1 ? "10 AM RB" : evCode == 2 ? "IFVG" : "none yet"
+evName = evCode == 1 ? "10 AM RB" : evCode == 4 ? "RB" : evCode == 2 ? "IFVG" : "none yet"
 newSetup = not na(evT) and evT != nz(evT[1])
 newSweep = swId != nz(swId[1]) and swId > 0
 evDay = na(evT) ? na : dayofmonth(evT, tz)
@@ -999,6 +1066,10 @@ f_ifvLeg(int dir) =>
     float ent = na
     var int armBar = na
     var float armPv = na
+    var bool cont = false
+    // same-way gaps (bullish FVGs for a long): the FVG a continuation pullback rejects; gone once a candle closes through it
+    var array<float> sT = array.new<float>()
+    var array<float> sB = array.new<float>()
     sess = f_sessLv()
     // internal liquidity: every 2-each-side swing high (longs) / low (shorts) not yet traded through
     var array<float> ivA = array.new<float>()
@@ -1040,6 +1111,20 @@ f_ifvLeg(int dir) =>
         gT.push(low)
         gB.push(high[2])
         gI.push(bar_index)
+    if dir == 1 and bar_index > 2 and low > high[2] and low - high[2] >= fvgMin
+        sT.push(low)
+        sB.push(high[2])
+    if dir == -1 and bar_index > 2 and high < low[2] and low[2] - high >= fvgMin
+        sT.push(low[2])
+        sB.push(high)
+    if sT.size() > 0
+        for j = sT.size() - 1 to 0
+            if dir == 1 ? close < sB.get(j) : close > sT.get(j)
+                sT.remove(j)
+                sB.remove(j)
+    while sT.size() > 50
+        sT.shift()
+        sB.shift()
     if gT.size() > 0
         for j = gT.size() - 1 to 0
             if (dir == 1 ? close > gT.get(j) : close < gB.get(j)) or bar_index - gI.get(j) > 600
@@ -1060,11 +1145,13 @@ f_ifvLeg(int dir) =>
         if not armed
             if bar_index > aBar and (dir == 1 ? close > dT : close < dB)
                 armed := true
-                armBar := bar_index
+                // continuation (Pedro 2026-12-18, his 14:42 long): the entry is the close of the candle that closes back
+                // through the pullback's gap -- no retap; reversal still waits for the tap
+                armBar := cont ? bar_index - 1 : bar_index
                 armPv := stopPv
                 far := dir == 1 ? high : low
                 ext := dir == 1 ? low : high
-        else
+        if armed and bar_index > armBar
             ext := dir == 1 ? math.min(ext, low) : math.max(ext, high)
             // big gaps: 2 x a 110-pt gap is never reached, so "away" is capped at ifvAwayMx x the 15m ATR (2026-12-14)
             awayD = math.min(ifvAway * (dT - dB), ifvAwayMx * nz(atr15, 1e9))
@@ -1082,7 +1169,13 @@ f_ifvLeg(int dir) =>
                 swOk = not na(armPv) and (dir == 1 ? armPv < dB : armPv > dT)
                 // past the furthest of: that swing, the gap's far edge and the tapping candle's own wick (2026-12-17:
                 // a 1m short got a 2-pt stop because the tap candle closed at the top of the gap)
-                far0 = swOk ? armPv : (dir == 1 ? dB : dT)
+                // continuation: under the FVG the pullback was rejecting (the same-way gap holding the sweep), else the sweep
+                float supE = na
+                if cont and sT.size() > 0
+                    for j = 0 to sT.size() - 1
+                        if sB.get(j) <= A and sT.get(j) >= A
+                            supE := dir == 1 ? sB.get(j) : sT.get(j)
+                far0 = cont ? (na(supE) ? A : (dir == 1 ? math.min(supE, A) : math.max(supE, A))) : swOk ? armPv : (dir == 1 ? dB : dT)
                 far1 = dir == 1 ? math.min(far0, low) : math.max(far0, high)
                 stp := far1 - dir * syminfo.mintick
                 rk = math.abs(ent - stp)
@@ -1139,8 +1232,10 @@ f_ifvLeg(int dir) =>
     // the 1H trend, a pullback that takes the last internal swing low (high for shorts) -- equal lows / a 2-each-side
     // swing -- arms the same IFVG as a sweep of the last oteMin minutes: the pullback's gap closed through, then the tap
     contSw = tTr == dir and not na(stopPv) and (dir == 1 ? low < stopPv : high > stopPv)
-    if not sig and not outKz and ((not na(priorX) and (dir == 1 ? low < priorX : high > priorX)) or contSw)
+    priorSw = not na(priorX) and (dir == 1 ? low < priorX : high > priorX)
+    if not sig and not outKz and (priorSw or contSw)
         A := dir == 1 ? low : high
+        cont := contSw and not priorSw
         aBar := bar_index
         armed := false
         sw.clear()
@@ -1951,7 +2046,7 @@ alertcondition(oteNew, "NOVA: new OTE setup", "NOVA heads-up: after a liquidity 
 // every new setup, also one that waits while a trade after TP1 keeps the screen (2026-12-15 sweep H1): the card
 // shows it on its "also live" line. Pedro 2026-12-15 ("why only 1 min?"): the alerts also carry the 5m setups and the
 // 10 AM when the chart is below 5m -- one alert on the 1m chart covers everything; the chart still draws only its own
-anyNew = nHC or nHD or nLC or nLD or nHA or nHB or nLA or nLB or (newSetup and evCode == 1)
+anyNew = nHC or nHD or nLC or nLD or nHA or nHB or nLA or nLB or (newSetup and (evCode == 1 or evCode == 4))
 alertcondition(anyNew, "NOVA: any new setup", "NOVA heads-up: a new setup (IFVG / OTE / 10 AM). The card has entry, stop and TP1.")
 // the same setups as one readable line each, for ONE TradingView alert: "NOVA Companion" -> "Any alert() function
 // call", with NOVA's webhook so it also reaches NOVA Pocket and the PC's browser (Pedro 2026-12-15)
@@ -1969,35 +2064,6 @@ if alMsg != ""
     alert(alMsg, alert.freq_once_per_bar)
 alertcondition(biasFlipped, "NOVA: 4H bias flipped", "NOVA heads-up: the 4-hour structure flipped the HTF bias.")
 alertcondition(keySwept, "NOVA: liquidity swept", "NOVA heads-up: a key level or 1H swing was swept and closed back.")
-
-// ---------- rejection blocks (Pedro 2026-12-18: "you don't show a single rejection block") ----------
-// A 5m candle inside a kill zone that trades through a key level (previous day, Asia, London, NY AM, NY PM H/L or the
-// midnight open, either side) and closes back, with the rejecting wick at least its body and 2 pts. Marked as a box
-// over the wick (green = bullish RB under price, red = bearish RB above), the same on every chart timeframe.
-showRb = input.bool(true, "Mark rejection blocks (5m candle sweeps a key level and closes back, in the kill zones)", group = grpP)
-f_rb5() =>
-    lv = f_sessLv()
-    var array<float> pv = array.new<float>()
-    float dn = na
-    float up = na
-    body = math.abs(close - open)
-    if f_inKz() and pv.size() > 0
-        for v in pv
-            if not na(v) and low < v and close > v and math.min(open, close) - low >= math.max(body, 2.0)
-                dn := na(dn) ? v : math.min(dn, v)
-            if not na(v) and high > v and close < v and high - math.max(open, close) >= math.max(body, 2.0)
-                up := na(up) ? v : math.max(up, v)
-    pv := array.copy(lv)
-    [dn[1], up[1], open[1], high[1], low[1], close[1], time[1]]
-[rbDn, rbUp, rbO, rbH, rbL, rbC, rbT] = request.security(syminfo.tickerid, "5", f_rb5(), lookahead = barmerge.lookahead_on)
-var array<box> rbBoxes = array.new<box>()
-if showRb and not na(rbT) and rbT != nz(rbT[1]) and (not na(rbDn) or not na(rbUp))
-    if not na(rbDn)
-        rbBoxes.push(box.new(rbT, math.min(rbO, rbC), rbT + 30 * 60000, rbL, xloc = xloc.bar_time, border_color = color.new(#089981, 20), bgcolor = color.new(#089981, 80), text = "RB", text_color = color.new(#089981, 0), text_size = size.small, text_halign = text.align_right, text_valign = text.align_bottom))
-    if not na(rbUp)
-        rbBoxes.push(box.new(rbT, rbH, rbT + 30 * 60000, math.max(rbO, rbC), xloc = xloc.bar_time, border_color = color.new(#f23645, 20), bgcolor = color.new(#f23645, 80), text = "RB", text_color = color.new(#f23645, 0), text_size = size.small, text_halign = text.align_right, text_valign = text.align_top))
-    while rbBoxes.size() > 60
-        box.delete(rbBoxes.shift())
 '''
 
 

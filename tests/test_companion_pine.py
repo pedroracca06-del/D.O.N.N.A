@@ -70,7 +70,7 @@ def test_indicator_is_display_only_and_has_every_part():
         assert banned not in src
     # two security calls, both non-repainting: the 4H structure and the setup engine
     # 4H bias, the engine, the SMT pair inside the engine, and the 15m ATR for the OTE chop filter
-    assert src.count('request.security(') == 9
+    assert src.count('request.security(') == 8
     assert '"240", f_htf(htfLen), lookahead = barmerge.lookahead_on' in src
     assert 'engEff, f_engine(), lookahead = barmerge.lookahead_on' in src and '[swId[1], swIdx[1]' in src
     for part in ('o10', 'IFVG', 'swept', '4H BULLISH', 'var table card', 'alertcondition('):
@@ -201,7 +201,7 @@ def test_under_one_r_setups_hidden_and_stopped_setups_leave():
     src = companion_pine({'as_of': '2026-12-11', 'book': 'LIVE'})
     # Pedro 2026-12-11: "dont show trade that produce less than a 1/1"
     assert 'rrMin     = input.float(1.0' in src
-    assert 'if evCode != 1 and (tg.size() == 0 or math.abs(tg.get(0) - ePx) < rrMin * math.abs(ePx - evStop))' in src
+    assert 'if evCode != 1 and evCode != 4 and (tg.size() == 0 or math.abs(tg.get(0) - ePx) < rrMin * math.abs(ePx - evStop))' in src
     # 2026-12-14: a finished setup stays (marked) until a newer one takes the screen
     assert 'hideEng' not in src and 'keyNow = fI >= 0 ? str.tostring(fI)' in src
     assert 'focusT' not in src
@@ -232,7 +232,7 @@ def test_ote_runs_on_the_chart_timeframe_on_its_own_track():
     assert 'oteBars = math.max(2, math.round(oteMin * 60 / timeframe.in_seconds()))' in src
     assert 'f_oteLeg(1)' in src and 'f_oteLeg(-1)' in src and 'f_ote(' not in src
     # OTE no longer takes NOVA's setup slot: the engine only calls IFVG and 10 AM
-    assert 'evCode := 3' not in src and 'evName = evCode == 1 ? "10 AM RB" : evCode == 2 ? "IFVG" : "none yet"' in src
+    assert 'evCode := 3' not in src and 'evName = evCode == 1 ? "10 AM RB" : evCode == 4 ? "RB" : evCode == 2 ? "IFVG" : "none yet"' in src
     # "its the sweep": the 1 takes the low/high of the last hour; no minimum size, no break of structure
     assert 'priorLo = ta.lowest(low, oteBars)[1]' in src and 'dir == 1 ? low < priorLo : high > priorHi' in src
     assert 'if not na(A) and (dir == 1 ? low < A : high > A)' in src
@@ -383,7 +383,7 @@ def test_tp1_tp2_tp3_marks_are_back():
     assert 't2 = kT2.get(fIdx)' in src and 't3 = kT3.get(fIdx)' in src
     assert '"TP1 " + f_fmt(tp)' in src and '"TP2 " + f_fmt(t2)' in src and '"TP3 " + f_fmt(t3)' in src
     assert 'line.delete(fL2)' in src and 'label.delete(fG3)' in src
-    assert src.count('request.security(') == 9
+    assert src.count('request.security(') == 8
 
 
 def test_setup_on_screen_stays_until_its_stop_or_tp1():
@@ -406,7 +406,7 @@ def test_tp1_is_the_kill_zone_extreme():
     assert '= f_trk(-1, isSig, isStp, isA, isB2, isC3, inOteS, bS or tTr == 1, cS, isBe, isEnt)' in src
     assert 'math.abs(kx - close) >= rrMin * math.abs(close - stp)' in src
     assert 'kT3 = array.from(hAT3, hBT3, hCT3, hDT3, lAT3, lBT3, lCT3, lDT3, evT3)' in src
-    assert src.count('request.security(') == 9
+    assert src.count('request.security(') == 8
 
 
 def test_after_a_setup_finishes_the_one_shown_stays_not_a_hidden_one():
@@ -426,7 +426,7 @@ def test_todays_odds_from_the_history_research():
     assert 'if sit != ""' in src and '"From 9:30:  "' not in src
     # no PM-direction call: that one was a coin flip in the research
     assert 'PM goes the same way' not in src
-    assert src.count('request.security(') == 9
+    assert src.count('request.security(') == 8
 
 
 def test_stats_board_on_for_live_and_eval():
@@ -519,7 +519,7 @@ def test_one_trade_record_for_screen_card_and_marks():
     # the 10 AM goes through the same one-setup screen and keeps its TP2 / TP3
     assert 'kT3 = array.from(hAT3, hBT3, hCT3, hDT3, lAT3, lBT3, lCT3, lDT3, evT3)' in src and 'fIdx := fI\n' in src
     # one chance at the 10 AM is used only by an accepted setup
-    assert src.index('tenDone := true') > src.index('if evCode != 1 and (tg.size() == 0 or math.abs(tg.get(0) - ePx)')
+    assert src.index('tenDone := true') > src.index('if evCode != 1 and evCode != 4 and (tg.size() == 0 or math.abs(tg.get(0) - ePx)')
     # 4H at entry: with / against / not set
     assert 'cAgainst = kW4.get(cI) == -1' in src
     # the card never shows a hidden setup
@@ -545,7 +545,7 @@ def test_one_readable_alert_per_new_setup_for_the_webhook():
     assert 'alert(alMsg, alert.freq_once_per_bar)' in src
     assert '"NOVA · " + f_nm(i)' in src and '" · entry " + f_fmt(kE.get(i))' in src
     assert 'if kSt.get(i) == 0 and not f_hid(i)' not in src   # 5m and the 10 AM ping on a 1m chart too
-    assert 'anyNew = nHC or nHD or nLC or nLD or nHA or nHB or nLA or nLB or (newSetup and evCode == 1)' in src
+    assert 'anyNew = nHC or nHD or nLC or nLD or nHA or nHB or nLA or nLB or (newSetup and (evCode == 1 or evCode == 4))' in src
 
 
 def test_5m_setups_reach_the_1m_chart():
@@ -561,7 +561,7 @@ def test_daily_reminder_on_the_chart():
     assert '"PATIENCE  |  PERSEVERANCE  |  STRENGTH"' in src and '"Slow progress is better than no progress"' in src
     # the new input comes after every existing one, so Pedro's saved settings stay on the right inputs
     assert src.index('showMotto = input.bool(true') > src.index('showCtxLv = input.bool(')
-    assert src[src.index('showMotto = input.bool'):].count('= input.') == 3   # new inputs only ever go at the end
+    assert src[src.index('showMotto = input.bool'):].count('= input.') == 2   # new inputs only ever go at the end
 
 
 def test_tp_and_stop_show_point_distance():
@@ -594,7 +594,7 @@ def test_midnight_open_is_a_key_level():
     assert 'pool = array.from(pdH, pdL, aH, aL, lH, lL, pmH, pmL, sw1H, sw1L, mo)' in src
     assert 'k == 9 ? "1H low" : "Midnight open"' in src
     assert 'cHs.push(cMo)' in src and 'cLs.push(cMo)' in src
-    assert src[src.index('showMo = input.bool'):].count('= input.') == 2   # appended last: saved settings keep their slots
+    assert src[src.index('showMo = input.bool'):].count('= input.') == 1   # appended last: saved settings keep their slots
     assert '"Midnight open " + f_fmt(moPx)' in src
 
 
@@ -700,15 +700,17 @@ def test_ten_am_not_against_the_1h_trend():
     assert src.index('[tTr, tSH, tSL]') < src.index('f_engine() =>')
 
 
-def test_rejection_blocks_and_old_highs_for_the_ten_am():
-    """Pedro 2026-12-18: mark rejection blocks; the 10:05 RB on the London HIGH (swept from above) is a 10 AM long."""
+def test_rb_setups_and_old_highs_for_the_ten_am():
+    """Pedro 2026-12-18: NOVA calls RB setups (no RB boxes -- he has an RB indicator); the 10:05 RB on the London HIGH
+    (swept from above) is a 10 AM long."""
     src = companion_pine({'as_of': '2026-12-18', 'book': 'LIVE_EVAL'})
     assert 'for lv in array.from(pdL, aL, lL, onL, preL, r9L, pdH, aH, lH, onH, preH, r9H)' in src
-    assert 'for lv in array.from(pdH, aH, lH, onH, preH, r9H, pdL, aL, lL, onL, preL, r9L)' in src
-    assert 'showRb = input.bool(true, "Mark rejection blocks' in src
-    assert 'request.security(syminfo.tickerid, "5", f_rb5(), lookahead = barmerge.lookahead_on)' in src
-    assert '[dn[1], up[1], open[1], high[1], low[1], close[1], time[1]]' in src   # finished 5m candles only
-    assert src.index('showRb = input.bool') > src.index('showMo = input.bool')     # new input last
+    assert 'showRb' not in src and 'rbBoxes' not in src
+    assert 'for lv in array.from(pdL, aL, lL, pmL, mo, pdH, aH, lH, pmH)' in src
+    assert 'if f_inKz() and not (nowM >= 590 and nowM < 660) and na(rbE) and not rbGo' in src
+    assert 'else if rbGo and canNew\n        evCode := 4' in src
+    assert 'evCode == 4 ? "RB"' in src and 'if evCode == 1 or evCode == 4' in src
+    assert '(newSetup and (evCode == 1 or evCode == 4))' in src
 
 
 def test_ifvg_continuation_is_part_of_ifvg():
@@ -716,5 +718,25 @@ def test_ifvg_continuation_is_part_of_ifvg():
     low (high) arms the same IFVG (gap closed through, then the tap)."""
     src = companion_pine({'as_of': '2026-12-18', 'book': 'LIVE_EVAL'})
     assert 'contSw = tTr == dir and not na(stopPv) and (dir == 1 ? low < stopPv : high > stopPv)' in src
-    assert 'if not sig and not outKz and ((not na(priorX) and (dir == 1 ? low < priorX : high > priorX)) or contSw)' in src
+    assert 'priorSw = not na(priorX) and (dir == 1 ? low < priorX : high > priorX)' in src
+    assert 'if not sig and not outKz and (priorSw or contSw)' in src and 'cont := contSw and not priorSw' in src
+    # Pedro 2026-12-18 (14:42 long, "A and B"): continuation enters on the inversion close, stop under the rejected FVG
+    assert 'armBar := cont ? bar_index - 1 : bar_index' in src and 'if armed and bar_index > armBar' in src
+    assert 'if sB.get(j) <= A and sT.get(j) >= A' in src
+    assert 'far0 = cont ? (na(supE) ? A : (dir == 1 ? math.min(supE, A) : math.max(supE, A))) : swOk ? armPv : (dir == 1 ? dB : dT)' in src
     assert src.index('var float stopPv = na') < src.index('contSw = ')
+
+
+def test_ten_am_dol_is_the_ny_am_high():
+    """Pedro 2026-12-18: the 10 AM long's DOL is the NY AM high (the highs swept before the drop), not PDH."""
+    src = companion_pine({'as_of': '2026-12-18', 'book': 'LIVE_EVAL'})
+    assert 'amX = evDir == 1 ? math.max(nz(r9H, high), nz(runH, high)) : math.min(nz(r9L, low), nz(runL, low))' in src
+    assert 'if evCode == 1 and (evDir == 1 ? amX > ePx : amX < ePx) and math.abs(amX - ePx) >= r1' in src
+
+
+def test_ten_am_and_rb_targets_are_unswept():
+    """Pedro 2026-12-18: "nova was targetting a high already swept" -- 10 AM / RB targets at or beyond the day's high
+    (low) since 18:00 only."""
+    src = companion_pine({'as_of': '2026-12-18', 'book': 'LIVE_EVAL'})
+    assert 'dHi := math.max(nz(dHi, high), high)' in src
+    assert '((evCode != 1 and evCode != 4) or (evDir == 1 ? v >= dHi : v <= dLo))' in src
