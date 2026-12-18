@@ -498,20 +498,22 @@ f_engine() =>
                 tenL := true
                 pL = (na(hlL) ? runL : hlL) - syminfo.mintick
                 sd = close - pL
-                if not na(rbLoLv) and rbLoLv < o10 and sd >= 4 and sd <= 60
+                // H-032b (Pedro 2026-12-18, a 10 AM short in a 1H uptrend): not against the 1H trend -- with it +0.22R
+                // (251), against it +0.16R and flat in 2 of 3 periods
+                if not na(rbLoLv) and rbLoLv < o10 and tTr != -1 and sd >= 4 and sd <= 60
                     tenUp := true
                     rbStop := pL
-                else if not na(rbLoLv) and rbLoLv < o10 and o10 - pL >= 4 and o10 - pL <= 60
+                else if not na(rbLoLv) and rbLoLv < o10 and tTr != -1 and o10 - pL >= 4 and o10 - pL <= 60
                     penL := true
                     penStL := pL
             if not tenUp and not tenS and close <= o10 - 1 and runH >= o10 + 5
                 tenS := true
                 pH = (na(hlH) ? runH : hlH) + syminfo.mintick
                 sd = pH - close
-                if not na(rbHiLv) and rbHiLv > o10 and sd >= 4 and sd <= 60
+                if not na(rbHiLv) and rbHiLv > o10 and tTr != 1 and sd >= 4 and sd <= 60
                     tenDn := true
                     rbStop := pH
-                else if not na(rbHiLv) and rbHiLv > o10 and pH - o10 >= 4 and pH - o10 <= 60
+                else if not na(rbHiLv) and rbHiLv > o10 and tTr != 1 and pH - o10 >= 4 and pH - o10 <= 60
                     penS := true
                     penStS := pH
     // the setup

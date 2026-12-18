@@ -608,7 +608,7 @@ def test_strategy_changes_2026_12_16():
     assert 'for lv in array.from(pdL, aL, lL, onL, preL, r9L)' in src
     assert 'math.min(open, close) - low >= math.max(body, 2.0)' in src
     assert 'if not tenL and close >= o10 + 1 and runL <= o10 - 5' in src
-    assert 'rbLoLv < o10 and sd >= 4 and sd <= 60' in src
+    assert 'rbLoLv < o10 and tTr != -1 and sd >= 4 and sd <= 60' in src
     assert 'evT1 := ePx + evDir * 2 * r1' in src and 'evT2 := dol' in src
     # OTE is a filter: no OTE setups, an "in OTE" tag on IFVG
     assert 'oteAsSetup = false' in src and 'if oteOn and oteAsSetup and iz' in src
@@ -683,10 +683,18 @@ def test_clutter_cut_and_ten_am_limit_at_the_open():
     assert 'if swIdx != 8 and swIdx != 9' in src and 'if sw2Idx >= 0 and sw2Idx != 8 and sw2Idx != 9' in src
     assert 'if fDone and not showPast and not na(fRb) and (kzHm == 1200 or kzHm == 120 or kzHm == 570 or kzHm == 810)' in src
     assert 'showOdds   = input.bool(false,' in src
-    assert 'else if not na(rbLoLv) and rbLoLv < o10 and o10 - pL >= 4 and o10 - pL <= 60' in src
-    assert 'else if not na(rbHiLv) and rbHiLv > o10 and pH - o10 >= 4 and pH - o10 <= 60' in src
+    assert 'else if not na(rbLoLv) and rbLoLv < o10 and tTr != -1 and o10 - pL >= 4 and o10 - pL <= 60' in src
+    assert 'else if not na(rbHiLv) and rbHiLv > o10 and tTr != 1 and pH - o10 >= 4 and pH - o10 <= 60' in src
     assert 'if penL and low <= o10 - syminfo.mintick' in src and 'tenPx := o10' in src
     assert 'if not na(tenPx)\n        ePx := tenPx' in src
     # the limit fill is checked before a new signal on the same candle, and only until 11:00
     assert src.index('if penL and low <= o10') < src.index('if show10 and not na(o10) and nowM >= 600')
     assert src.index('if nowM >= 590 and nowM < 660') < src.index('if penL and low <= o10')
+
+
+def test_ten_am_not_against_the_1h_trend():
+    """Pedro 2026-12-18: NOVA called a 10 AM short in a 1H uptrend. H-032b: not against the 1H trend."""
+    src = companion_pine({'as_of': '2026-12-18', 'book': 'LIVE_EVAL'})
+    assert 'if not na(rbLoLv) and rbLoLv < o10 and tTr != -1 and sd >= 4 and sd <= 60' in src
+    assert 'if not na(rbHiLv) and rbHiLv > o10 and tTr != 1 and sd >= 4 and sd <= 60' in src
+    assert src.index('[tTr, tSH, tSL]') < src.index('f_engine() =>')
