@@ -475,10 +475,12 @@ f_engine() =>
         hlL := newLo ? na : math.min(nz(hlL, low), low)
         hlH := newHi ? na : math.max(nz(hlH, high), high)
         body = math.abs(close - open)
-        for lv in array.from(pdL, aL, lL, onL, preL, r9L)
+        // Pedro 2026-12-18 (his 10:05 RB long on the London HIGH, swept from above): old highs below the open are
+        // liquidity for a long too (old lows above it for a short); rbLoLv < o10 below keeps only levels under the open
+        for lv in array.from(pdL, aL, lL, onL, preL, r9L, pdH, aH, lH, onH, preH, r9H)
             if not na(lv) and low < lv and close > lv and math.min(open, close) - low >= math.max(body, 2.0)
                 rbLoLv := na(rbLoLv) ? lv : math.min(rbLoLv, lv)
-        for lv in array.from(pdH, aH, lH, onH, preH, r9H)
+        for lv in array.from(pdH, aH, lH, onH, preH, r9H, pdL, aL, lL, onL, preL, r9L)
             if not na(lv) and high > lv and close < lv and high - math.max(open, close) >= math.max(body, 2.0)
                 rbHiLv := na(rbHiLv) ? lv : math.max(rbHiLv, lv)
         // H-032 (Pedro 2026-12-18): when the market stop is over 60 pts, a limit at the 10:00 open (until 11:00) if the
@@ -902,7 +904,8 @@ f_oteLeg(int dir) =>
     [sig, stp, zTop, zBot, t1, t2, ifz, cz1, cz2]
 
 // ---------- IFVG on this chart's timeframe (Pedro 2026-12-13, his screenshots + DodgysDD's inversion model) ----------
-// 1. a sweep: a candle takes the low (high) of the last oteMin minutes;
+// 1. a sweep: a candle takes the low (high) of the last oteMin minutes -- or, with the 1H trend, the last internal
+//    2-each-side swing low (high) on a pullback (IFVG continuation, 2026-12-18);
 // 2. the leg into that sweep (from the last 5-each-side swing) has its main FVG -- the open one nearest the sweep
 //    (ifvGap "Nearest", default since 2026-12-14) or the largest one ("Biggest");
 // 3. a candle body closes back through that FVG (the inversion);
@@ -1132,7 +1135,11 @@ f_ifvLeg(int dir) =>
             far := dir == 1 ? math.max(far, high) : math.min(far, low)
     if sig or outKz
         A := na
-    if not sig and not outKz and not na(priorX) and (dir == 1 ? low < priorX : high > priorX)
+    // IFVG continuation (DodgysDD; Pedro 2026-12-18: "thats a part of ifvg ... dodgys ifvg continuation model"): with
+    // the 1H trend, a pullback that takes the last internal swing low (high for shorts) -- equal lows / a 2-each-side
+    // swing -- arms the same IFVG as a sweep of the last oteMin minutes: the pullback's gap closed through, then the tap
+    contSw = tTr == dir and not na(stopPv) and (dir == 1 ? low < stopPv : high > stopPv)
+    if not sig and not outKz and ((not na(priorX) and (dir == 1 ? low < priorX : high > priorX)) or contSw)
         A := dir == 1 ? low : high
         aBar := bar_index
         armed := false
@@ -1962,6 +1969,35 @@ if alMsg != ""
     alert(alMsg, alert.freq_once_per_bar)
 alertcondition(biasFlipped, "NOVA: 4H bias flipped", "NOVA heads-up: the 4-hour structure flipped the HTF bias.")
 alertcondition(keySwept, "NOVA: liquidity swept", "NOVA heads-up: a key level or 1H swing was swept and closed back.")
+
+// ---------- rejection blocks (Pedro 2026-12-18: "you don't show a single rejection block") ----------
+// A 5m candle inside a kill zone that trades through a key level (previous day, Asia, London, NY AM, NY PM H/L or the
+// midnight open, either side) and closes back, with the rejecting wick at least its body and 2 pts. Marked as a box
+// over the wick (green = bullish RB under price, red = bearish RB above), the same on every chart timeframe.
+showRb = input.bool(true, "Mark rejection blocks (5m candle sweeps a key level and closes back, in the kill zones)", group = grpP)
+f_rb5() =>
+    lv = f_sessLv()
+    var array<float> pv = array.new<float>()
+    float dn = na
+    float up = na
+    body = math.abs(close - open)
+    if f_inKz() and pv.size() > 0
+        for v in pv
+            if not na(v) and low < v and close > v and math.min(open, close) - low >= math.max(body, 2.0)
+                dn := na(dn) ? v : math.min(dn, v)
+            if not na(v) and high > v and close < v and high - math.max(open, close) >= math.max(body, 2.0)
+                up := na(up) ? v : math.max(up, v)
+    pv := array.copy(lv)
+    [dn[1], up[1], open[1], high[1], low[1], close[1], time[1]]
+[rbDn, rbUp, rbO, rbH, rbL, rbC, rbT] = request.security(syminfo.tickerid, "5", f_rb5(), lookahead = barmerge.lookahead_on)
+var array<box> rbBoxes = array.new<box>()
+if showRb and not na(rbT) and rbT != nz(rbT[1]) and (not na(rbDn) or not na(rbUp))
+    if not na(rbDn)
+        rbBoxes.push(box.new(rbT, math.min(rbO, rbC), rbT + 30 * 60000, rbL, xloc = xloc.bar_time, border_color = color.new(#089981, 20), bgcolor = color.new(#089981, 80), text = "RB", text_color = color.new(#089981, 0), text_size = size.small, text_halign = text.align_right, text_valign = text.align_bottom))
+    if not na(rbUp)
+        rbBoxes.push(box.new(rbT, rbH, rbT + 30 * 60000, math.max(rbO, rbC), xloc = xloc.bar_time, border_color = color.new(#f23645, 20), bgcolor = color.new(#f23645, 80), text = "RB", text_color = color.new(#f23645, 0), text_size = size.small, text_halign = text.align_right, text_valign = text.align_top))
+    while rbBoxes.size() > 60
+        box.delete(rbBoxes.shift())
 '''
 
 
